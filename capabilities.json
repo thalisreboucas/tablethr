@@ -506,6 +506,45 @@
                     "type": {
                         "bool": true
                     }
+                },
+                "showAs": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "value",
+                                "displayName": "Valor"
+                            },
+                            {
+                                "value": "pctTotal",
+                                "displayName": "% do total geral"
+                            },
+                            {
+                                "value": "pctCol",
+                                "displayName": "% da coluna"
+                            },
+                            {
+                                "value": "pctRow",
+                                "displayName": "% da linha"
+                            },
+                            {
+                                "value": "pctParent",
+                                "displayName": "% do grupo (linha-pai)"
+                            },
+                            {
+                                "value": "ytd",
+                                "displayName": "Acumulado no ano (YTD)"
+                            },
+                            {
+                                "value": "mm3",
+                                "displayName": "Média móvel 3 meses"
+                            }
+                        ]
+                    }
+                },
+                "neutralBand": {
+                    "type": {
+                        "numeric": true
+                    }
                 }
             }
         },
@@ -794,6 +833,36 @@
                     }
                 },
                 "levelSubtotalEnabled": {
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
+        },
+        "scenarios": {
+            "displayName": "Cenários",
+            "properties": {
+                "ac": {
+                    "type": {
+                        "text": true
+                    }
+                },
+                "pl": {
+                    "type": {
+                        "text": true
+                    }
+                },
+                "py": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showAbs": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showPct": {
                     "type": {
                         "bool": true
                     }

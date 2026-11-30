@@ -25,6 +25,8 @@ import {
     TotalColumnMode,
     TotalsPosition,
     AverageBase,
+    ScenarioOptions,
+    ShowAs,
     VisualMode
 } from "./types/financialTypes";
 
@@ -125,6 +127,16 @@ const TPOS_ITEMS: powerbi.IEnumMember[] = [
 const ABASE_ITEMS: powerbi.IEnumMember[] = [
     { value: "months", displayName: "Meses com dados" },
     { value: "columns", displayName: "Colunas exibidas" }
+];
+
+const SHOWAS_ITEMS: powerbi.IEnumMember[] = [
+    { value: "value", displayName: "Valor" },
+    { value: "pctTotal", displayName: "% do total geral" },
+    { value: "pctCol", displayName: "% da coluna" },
+    { value: "pctRow", displayName: "% da linha" },
+    { value: "pctParent", displayName: "% do grupo (linha-pai)" },
+    { value: "ytd", displayName: "Acumulado no ano (YTD)" },
+    { value: "mm3", displayName: "Média móvel 3 meses" }
 ];
 
 const BLANK_ITEMS: powerbi.IEnumMember[] = [
@@ -411,6 +423,14 @@ class AnalysisCardSettings extends FormattingSettingsCard {
         value: true
     });
 
+    showAs = new formattingSettings.ItemDropdown({ name: "showAs", displayName: "Mostrar valores como", items: SHOWAS_ITEMS, value: SHOWAS_ITEMS[0] });
+
+    neutralBand = new formattingSettings.NumUpDown({
+        name: "neutralBand",
+        displayName: "Faixa neutra das variações (± %, 0 = desligada)",
+        value: 0
+    });
+
     boldAnalysis = new formattingSettings.ToggleSwitch({
         name: "boldAnalysis",
         displayName: "Linha em negrito: AV / AH / YoY também",
@@ -434,6 +454,8 @@ class AnalysisCardSettings extends FormattingSettingsCard {
         this.display,
         this.decimals,
         this.sameMonths,
+        this.showAs,
+        this.neutralBand,
         this.boldAnalysis,
         this.toggles
     ];
@@ -516,6 +538,17 @@ class SubTotalsCardSettings extends FormattingSettingsCard {
     slices: Array<FormattingSettingsSlice> = [this.rowSubtotals, this.columnSubtotals];
 }
 
+class ScenarioCardSettings extends FormattingSettingsCard {
+    ac = new formattingSettings.TextInput({ name: "ac", displayName: "Medida do Realizado (AC)", value: "", placeholder: "ex.: Realizado (vazio = desligado)" });
+    pl = new formattingSettings.TextInput({ name: "pl", displayName: "Medida do Orçado / Plano (PL)", value: "", placeholder: "ex.: Orçado" });
+    py = new formattingSettings.ToggleSwitch({ name: "py", displayName: "Comparar com o ano anterior (ΔPY)", value: false });
+    showAbs = new formattingSettings.ToggleSwitch({ name: "showAbs", displayName: "Mostrar diferença em valor", value: true });
+    showPct = new formattingSettings.ToggleSwitch({ name: "showPct", displayName: "Mostrar diferença em %", value: true });
+    name: string = "scenarios";
+    displayName: string = "Cenários (Real × Orçado × Ano anterior)";
+    slices: Array<FormattingSettingsSlice> = [this.ac, this.pl, this.py, this.showAbs, this.showPct];
+}
+
 export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     editor = new EditorCardSettings();
     layout = new LayoutCardSettings();
@@ -523,7 +556,29 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     analysis = new AnalysisCardSettings();
     grid = new GridCardSettings();
     subTotals = new SubTotalsCardSettings();
-    cards = [this.editor, this.layout, this.totals, this.analysis, this.grid, this.subTotals];
+    scenarios = new ScenarioCardSettings();
+    cards = [this.editor, this.layout, this.totals, this.analysis, this.scenarios, this.grid, this.subTotals];
+
+    public get showAs(): ShowAs {
+        return pick(SHOWAS_ITEMS, this.analysis.showAs.value, "value") as ShowAs;
+    }
+
+    public get neutralBand(): number {
+        const n = Number(this.analysis.neutralBand.value);
+        return Number.isFinite(n) && n > 0 ? Math.min(n, 100) : 0;
+    }
+
+    public get scenarioOptions(): ScenarioOptions | null {
+        const ac = String(this.scenarios.ac.value ?? "").trim();
+        if (!ac) return null;
+        return {
+            ac,
+            pl: String(this.scenarios.pl.value ?? "").trim() || undefined,
+            py: !!this.scenarios.py.value,
+            showAbs: this.scenarios.showAbs.value !== false,
+            showPct: this.scenarios.showPct.value !== false
+        };
+    }
 
     public get statementType(): StatementType {
         return pick(TYPE_ITEMS, this.layout.statementType.value, "dre") as StatementType;

@@ -22,7 +22,8 @@ import {
     StatementType,
     TotalsPatch,
     TotalsPosition,
-    AverageBase
+    AverageBase,
+    ShowAs
 } from "../types/financialTypes";
 import { cloneSpec, serializeSpec } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
@@ -51,7 +52,15 @@ export interface HostBridge {
         spec: FinancialSpec,
         visiblePeriods: string[] | null,
         analysisOverride?: AnalysisOverride | null,
-        flags?: { adjustments: boolean; totalColumn?: boolean; averageColumn?: boolean; groupYears?: boolean; totalsPosition?: TotalsPosition }
+        flags?: {
+            adjustments: boolean;
+            totalColumn?: boolean;
+            averageColumn?: boolean;
+            groupYears?: boolean;
+            totalsPosition?: TotalsPosition;
+            showAs?: ShowAs;
+            collapsedYears?: number[];
+        }
     ) => ProcessedModel;
     save: (spec: FinancialSpec) => void;
     setStatementType: (type: StatementType) => void;
@@ -103,6 +112,8 @@ export interface FinancialStudioAppProps {
     averageBase?: AverageBase;
     /** Linha em negrito: AV / AH / YoY também. */
     boldAnalysis?: boolean;
+    /** Mostrar valores como (padrão do painel). */
+    showAsDefault?: ShowAs;
     canEdit: boolean;
     advancedEdit: boolean;
     selectedIds: Set<string>;
@@ -177,6 +188,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     totalsPosition = "both",
     averageBase = "months",
     boldAnalysis = true,
+    showAsDefault = "value",
     canEdit,
     advancedEdit,
     selectedIds,
@@ -290,6 +302,16 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     // ---- Agrupar colunas por ano (dentro do visual) ----
     const [groupYears, setGroupYears] = React.useState(groupYearsDefault);
     React.useEffect(() => setGroupYears(groupYearsDefault), [groupYearsDefault]);
+    /** Anos fechados numa coluna só, com os outros abertos por mês (clique no ano). */
+    const [collapsedYears, setCollapsedYears] = React.useState<number[]>([]);
+    const changeGroupYears = (on: boolean): void => {
+        setCollapsedYears([]);
+        setGroupYears(on);
+    };
+    // ---- Mostrar valores como (% do total, acumulado...) ----
+    const [showAsOverride, setShowAsOverride] = React.useState<ShowAs | null>(null);
+    React.useEffect(() => setShowAsOverride(null), [settingsKey]);
+    const effShowAs: ShowAs = showAsOverride ?? showAsDefault;
 
     // Ver com ou sem provisões / valores modificados (só na visualização).
     const [showAdjustments, setShowAdjustments] = React.useState(true);
@@ -298,10 +320,12 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             bridge.process(effectiveSpec, visiblePeriods, studioOpen ? null : analysisOverride, {
                 adjustments: studioOpen || showAdjustments,
                 groupYears: !studioOpen && groupYears,
+                showAs: studioOpen ? "value" : effShowAs,
+                collapsedYears: studioOpen || groupYears || !collapsedYears.length ? undefined : collapsedYears,
                 ...(studioOpen || !totalsOverride ? {} : { totalColumn: effTotal, averageColumn: effAverage, totalsPosition: effPosition })
             }),
         // eslint-disable-next-line
-        [effectiveSpec, bridge, dataVersion, visiblePeriods, settingsKey, analysisOverride, studioOpen, showAdjustments, totalsOverride, groupYears]
+        [effectiveSpec, bridge, dataVersion, visiblePeriods, settingsKey, analysisOverride, studioOpen, showAdjustments, totalsOverride, groupYears, effShowAs, collapsedYears]
     );
     const yoyMissing = effAnalysis.yoy && model.warnings.some(w => w.startsWith("YoY"));
 
@@ -494,7 +518,22 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         analysis: { vertical: !!effAnalysis.vertical, horizontal: !!effAnalysis.horizontal, yoy: !!effAnalysis.yoy },
         onAnalysis: (k, on) => setAnalysisOverride(prev => ({ ...(prev ?? {}), [k]: on })),
         totalTitle: statementType === "balance" ? "Coluna Saldo: último período" : "Coluna Total: soma dos períodos visíveis",
-        yoyMissing
+        yoyMissing,
+        showAs: effShowAs,
+        onShowAs: v => setShowAsOverride(v)
+    };
+
+    /** Clique no ano do cabeçalho: fecha os meses numa coluna, ou abre de novo. */
+    const toggleYear = (year: number): void => {
+        if (groupYears) {
+            const all = Array.from(
+                new Set(model.columns.flatMap(c => c.path.filter(p => /^\d{4}$/.test(p)).map(Number)))
+            );
+            setGroupYears(false);
+            setCollapsedYears(all.filter(y => y !== year));
+            return;
+        }
+        setCollapsedYears(prev => (prev.includes(year) ? prev.filter(y => y !== year) : [...prev, year]));
     };
 
     /** Exporta o que está na tela: Excel formatado (padrão) ou PDF paginado. */
@@ -511,12 +550,13 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     // Sem meses para agrupar (ex.: drill do Power BI subiu para Ano): desliga o agrupamento,
     // para as colunas não voltarem agrupadas sem o usuário pedir quando descer de novo.
     React.useEffect(() => {
-        if (!model.yearGroup && groupYears && !studioOpen) setGroupYears(false);
+        if (!model.yearGroup && (groupYears || collapsedYears.length) && !studioOpen) changeGroupYears(false);
         // eslint-disable-next-line
     }, [model.yearGroup]);
     // Na Matriz os controles ficam na barra da própria tabela.
     const topDrill = !mxTable && !bsSides && !!(rowDrill || colDrill || showYearGroup || hasTree);
-    const saveVisible = canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault);
+    const saveVisible =
+        canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
     /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
     const topTools =
         topDrill || (analysisToggles && !isMatrix && !bsSides) || (exportOk && !isMatrix && !studioOpen) || model.hasAdjustments || saveVisible || (hasTree && !mxTable && bsSides);
@@ -580,7 +620,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                                 <RowExpandControl allCollapsed={allCollapsed} onExpand={expandAll} onCollapse={collapseAll} />
                             ) : null}
                             {showYearGroup ? (
-                                <ColumnGroupControl grouped={model.yearGroup === "grouped"} onChange={setGroupYears} />
+                                <ColumnGroupControl grouped={model.yearGroup === "grouped"} onChange={changeGroupYears} />
                             ) : colDrill ? (
                                 <DrillControl role="columns" drill={colDrill} onDrill={bridge.drill} />
                             ) : null}
@@ -597,11 +637,13 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                                         column: effTotal,
                                         average: effAverage,
                                         position: effPosition,
-                                        groupYears
+                                        groupYears,
+                                        ...(showAsOverride ? { showAs: showAsOverride } : {})
                                     });
                                     if (analysisOverride) bridge.setAnalysis(analysisOverride);
                                     setTotalsOverride(null);
                                     setAnalysisOverride(null);
+                                    setShowAsOverride(null);
                                 }}
                             >
                                 ✓ Salvar como padrão
@@ -667,7 +709,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     yearGroup={showYearGroup ? model.yearGroup : undefined}
                     totalsPosition={totalsPosition}
                     averageBase={averageBase}
-                    onGroupYears={setGroupYears}
+                    onGroupYears={changeGroupYears}
+                    onYearToggle={toggleYear}
                     onDrill={bridge.drill}
                     onDrillInto={bridge.drillInto}
                 />
@@ -732,6 +775,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             {!bsSides && !mxTable && (!isMatrix || mConfig.view !== "chart") ? (
             <FinancialGrid
                 model={viewModel}
+                onYearToggle={studioOpen ? undefined : toggleYear}
                 headerMarks={isMatrix ? headerMarks : undefined}
                 headerMenus={isMatrix}
                 drillableHeaders={!isMatrix && !!colDrill?.canDown}

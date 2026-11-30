@@ -199,6 +199,8 @@ export interface TotalsPatch {
     averageBase?: AverageBase;
     /** Colunas por ano ao abrir (salva em Tipo de tabela). */
     groupYears?: boolean;
+    /** Mostrar valores como (salva em Análises). */
+    showAs?: ShowAs;
 }
 
 export type TotalsPosition = "end" | "year" | "both";
@@ -718,6 +720,10 @@ export interface MatrixColumnConfig {
     targetColumnId?: string;
     targetValue?: number;
     rules?: ConditionalRule[];
+    /** Mapa de calor (cor de fundo pela intensidade do valor). */
+    heatmap?: boolean;
+    /** Ícones ▲ ▼ antes do número. */
+    icons?: boolean;
 }
 
 /** Visão salva: aparece como chip com a contagem de linhas. */
@@ -766,6 +772,12 @@ export interface MatrixConfig {
     chartTop: number;
     /** Gráficos dentro das colunas (barra, seta, tendência). */
     microCharts: MicroChartConfig[];
+    /** Ordem das colunas arrastadas pelo usuário (ids). */
+    columnOrder?: string[];
+    /** Escala dos números: inteiro, mil ou milhões. */
+    numberScale?: "none" | "thousands" | "millions";
+    /** Top N + Outros (0 = desligado). */
+    topN?: number;
 }
 
 export const DEFAULT_MATRIX_CONFIG: MatrixConfig = {

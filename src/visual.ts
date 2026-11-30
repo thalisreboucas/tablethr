@@ -157,6 +157,10 @@ export class Visual implements IVisual {
                     groupYears: !!flags?.groupYears,
                     totalsPosition: flags?.totalsPosition ?? fs.totalsPosition,
                     averageBase: fs.averageBase,
+                    showAs: flags?.showAs ?? fs.showAs,
+                    neutralBand: fs.neutralBand,
+                    scenarios: fs.scenarioOptions,
+                    collapsedYears: flags?.collapsedYears,
                     analysis:
                         fs.mode === "matrix"
                             ? { ...fs.analysisOptions, ...(analysisOverride ?? {}), display: "columns" }
@@ -188,6 +192,9 @@ export class Visual implements IVisual {
                 if (Object.keys(props).length) merge.push({ objectName: "totals", selector: null as unknown as powerbi.data.Selector, properties: props });
                 if (patch.groupYears !== undefined) {
                     merge.push({ objectName: "layout", selector: null as unknown as powerbi.data.Selector, properties: { groupYears: patch.groupYears } });
+                }
+                if (patch.showAs !== undefined) {
+                    merge.push({ objectName: "analysis", selector: null as unknown as powerbi.data.Selector, properties: { showAs: patch.showAs } });
                 }
                 if (merge.length) this.host.persistProperties({ merge });
             },
@@ -532,6 +539,7 @@ export class Visual implements IVisual {
                 totalsPosition: this.formattingSettings.totalsPosition,
                 averageBase: this.formattingSettings.averageBase,
                 boldAnalysis: this.formattingSettings.boldAnalysis,
+                showAsDefault: this.formattingSettings.showAs,
                 locale: this.host.locale || "pt-BR",
                 statementType: this.formattingSettings.statementType,
                 columnOrder: this.formattingSettings.columnOrder,
@@ -562,7 +570,10 @@ export class Visual implements IVisual {
                     this.formattingSettings.statementType,
                     this.formattingSettings.codeHierarchy,
                     this.formattingSettings.yearsDescending,
-                    this.formattingSettings.columnOrder
+                    this.formattingSettings.columnOrder,
+                    this.formattingSettings.showAs,
+                    this.formattingSettings.neutralBand,
+                    this.formattingSettings.scenarioOptions
                 ]),
                 selectedIds: this.selectedIds,
                 selectedCell: this.selectedCell,

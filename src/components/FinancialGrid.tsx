@@ -9,6 +9,8 @@ import { CellValue, ColumnModel, FinancialSpec, GridDensity, ProcessedModel, Pro
 import { BulletChart, DataBar, DetailPanel, SemanticBadge, Sparkline } from "./InCellCharts";
 
 export interface FinancialGridProps {
+    /** Clique no ano do cabeçalho: abre/fecha os meses daquele ano. */
+    onYearToggle?: (year: number) => void;
     model: ProcessedModel;
     spec: FinancialSpec;
     collapsed: Set<string>;
@@ -253,6 +255,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
         const classes = ["fs-cell", "fs-num"];
         if (cell.error) classes.push("fs-error");
         if (cell.display !== null && cell.display < 0) classes.push("fs-negative");
+        if (cell.neutral) classes.push("fs-neutral");
         if (col.derived?.type === "total") classes.push("fs-col-total");
         if (cell.adjusted) classes.push("fs-adjusted");
         if (cell.note) classes.push("fs-has-note");
@@ -596,6 +599,11 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                 const drillable = !!props.drillableHeaders && col?.kind === "data" && !col.derived && !!(col.matrixNodes?.length || col.matrixNode);
                                 if (drillable) cls.push("fs-head-drill");
                                 if (col && referencedColumnIds?.has(col.id)) cls.push("fs-col-ref");
+                                if (col?.scenario) cls.push(`fs-sc-${col.scenario}`);
+                                if (col?.derived && ["dpl", "dplp", "dpy", "dpyp"].includes(col.derived.type)) cls.push("fs-sc-delta");
+                                const yearNum = li === 0 && props.onYearToggle && /^\d{4}$/.test(h.label) && model.yearGroup ? Number(h.label) : null;
+                                const yearClosed = yearNum !== null && !!model.collapsedYears?.includes(yearNum);
+                                if (yearNum !== null) cls.push("fs-year-toggle");
                                 return (
                                     <th
                                         key={`${li}-${hi}`}
@@ -603,7 +611,13 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                         colSpan={h.colSpan}
                                         rowSpan={h.rowSpan}
                                         title={col ? `${col.code} · ${col.label}${col.formula ? `\n= ${col.formula}` : ""}${drillable ? "\nClique para detalhar (drill down)" : ""}` : h.label}
-                                        onClick={e => col && props.onHeaderClick?.(col, e)}
+                                        onClick={e => {
+                                            if (yearNum !== null && (!col || yearClosed || h.colSpan > 1)) {
+                                                props.onYearToggle?.(yearNum);
+                                                return;
+                                            }
+                                            if (col) props.onHeaderClick?.(col, e);
+                                        }}
                                         onDoubleClick={e => col && props.onHeaderDoubleClick?.(col, e)}
                                         onContextMenu={e => {
                                             if (col && props.onHeaderContextMenu) {
@@ -612,7 +626,10 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                             }
                                         }}
                                     >
-                                        <span className="fs-head-text">{h.label}</span>
+                                        <span className="fs-head-text">
+                                            {yearNum !== null ? <span className="fs-year-caret" title={yearClosed ? "Abrir os meses deste ano" : "Fechar os meses deste ano"}>{yearClosed ? "▸ " : "▾ "}</span> : null}
+                                            {h.label}
+                                        </span>
                                         {col?.headerNote ? <small className="fs-head-note" title="Ano incompleto: meses que chegaram">{col.headerNote}</small> : null}
                                         {drillable ? <span className="fs-head-drill-mark" aria-hidden="true">↓</span> : null}
                                         {props.headerMenus && col ? (

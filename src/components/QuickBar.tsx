@@ -5,7 +5,7 @@
  */
 
 import * as React from "react";
-import { TotalsPosition } from "../types/financialTypes";
+import { ShowAs, TotalsPosition } from "../types/financialTypes";
 
 export type AnalysisKey = "vertical" | "horizontal" | "yoy";
 
@@ -23,7 +23,20 @@ export interface QuickBarProps {
     yoyMissing?: boolean;
     /** Visual estreito: tudo num botão com menu. */
     compact?: boolean;
+    /** Mostrar valores como (null = não mostrar o seletor). */
+    showAs?: ShowAs | null;
+    onShowAs?: (v: ShowAs) => void;
 }
+
+export const SHOW_AS: [ShowAs, string, string][] = [
+    ["value", "Valor", "Valores como vêm do relatório"],
+    ["pctTotal", "% do total", "Cada valor sobre o total geral da coluna"],
+    ["pctCol", "% da coluna", "Cada valor sobre o total da sua coluna"],
+    ["pctRow", "% da linha", "Cada período sobre o total da linha"],
+    ["pctParent", "% do grupo", "Cada conta sobre a linha-pai"],
+    ["ytd", "Acumulado (YTD)", "Soma do início do ano até o mês"],
+    ["mm3", "Média móvel 3m", "Média do mês com os dois anteriores"]
+];
 
 const POSITIONS: [TotalsPosition, string, string][] = [
     ["end", "Geral", "Total / Média só no final"],
@@ -38,7 +51,7 @@ const ANALYSES: [AnalysisKey, string, string][] = [
 ];
 
 export const QuickBar: React.FC<QuickBarProps> = props => {
-    const { total, average, position, showPosition, onTotals, analysis, onAnalysis, totalTitle, yoyMissing, compact } = props;
+    const { total, average, position, showPosition, onTotals, analysis, onAnalysis, totalTitle, yoyMissing, compact, showAs, onShowAs } = props;
     const [open, setOpen] = React.useState(false);
     const ref = React.useRef<HTMLDivElement>(null);
     React.useEffect(() => {
@@ -96,15 +109,37 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
         </div>
     ) : null;
 
+    const showAsSel =
+        showAs && onShowAs ? (
+            <label className={`fs-showas${showAs !== "value" ? " active" : ""}`} title="Mostrar valores como">
+                <span>Mostrar</span>
+                <select value={showAs} onChange={e => onShowAs(e.target.value as ShowAs)} aria-label="Mostrar valores como">
+                    {SHOW_AS.map(([k, l, t]) => (
+                        <option key={k} value={k} title={t}>
+                            {l}
+                        </option>
+                    ))}
+                </select>
+            </label>
+        ) : null;
+
     if (!compact) {
         return (
             <>
                 {totals}
                 {analyses}
+                {showAsSel}
             </>
         );
     }
-    const on = [total && "Total", average && "Média", analysis?.vertical && "AV", analysis?.horizontal && "AH", analysis?.yoy && "YoY"].filter(Boolean);
+    const on = [
+        total && "Total",
+        average && "Média",
+        analysis?.vertical && "AV",
+        analysis?.horizontal && "AH",
+        analysis?.yoy && "YoY",
+        showAs && showAs !== "value" && SHOW_AS.find(x => x[0] === showAs)?.[1]
+    ].filter(Boolean);
     return (
         <div className="fs-quick-compact" ref={ref}>
             <div className="fs-months">
@@ -116,6 +151,7 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
                 <div className="fs-dd-menu fs-quick-menu">
                     {totals}
                     {analyses}
+                    {showAsSel}
                 </div>
             ) : null}
         </div>

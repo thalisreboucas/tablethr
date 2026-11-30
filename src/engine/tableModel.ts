@@ -121,7 +121,7 @@ export function buildTable(model: ProcessedModel, config: MatrixConfig, locale: 
         c =>
             (c.kind === "data" && (!c.derived || (c.derived.type === "total" && (perMeasure.get(c.valueSourceIndex) ?? 0) > 1))) ||
             // AV / AH / YoY ligados na barra: colunas de % ao lado do valor.
-            (c.kind === "calculated" && (c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy"))
+            (c.kind === "calculated" && ["av", "ah", "yoy", "dpl", "dplp", "dpy", "dpyp"].includes(c.derived?.type ?? ""))
     );
 
     const cols: TCol[] = [];
@@ -151,7 +151,9 @@ export function buildTable(model: ProcessedModel, config: MatrixConfig, locale: 
         const label = cfg.label || parts[parts.length - 1];
         const group = parts.length > 1 ? parts.slice(0, -1).join(" · ") : undefined;
         const auto = inferType(label, kind, texts, "data");
-        const fmtPercent = c.measureFormat?.type === "percent" || (!!c.derived && c.derived.type !== "total");
+        const dt = c.derived?.type;
+        const fmtPercent =
+            c.measureFormat?.type === "percent" || !!c.showAsPercent || (!!c.derived && dt !== "total" && dt !== "dpl" && dt !== "dpy");
         cols.push({
             id: c.id,
             label,
