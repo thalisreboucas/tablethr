@@ -26,6 +26,8 @@ export interface QuickBarProps {
     /** Mostrar valores como (null = não mostrar o seletor). */
     showAs?: ShowAs | null;
     onShowAs?: (v: ShowAs) => void;
+    /** Opções liberadas no painel (Valor sempre). */
+    showAsChoices?: ShowAs[] | null;
 }
 
 export const SHOW_AS: [ShowAs, string, string][] = [
@@ -51,7 +53,9 @@ const ANALYSES: [AnalysisKey, string, string][] = [
 ];
 
 export const QuickBar: React.FC<QuickBarProps> = props => {
-    const { total, average, position, showPosition, onTotals, analysis, onAnalysis, totalTitle, yoyMissing, compact, showAs, onShowAs } = props;
+    const { total, average, position, showPosition, onTotals, analysis, onAnalysis, totalTitle, yoyMissing, compact, showAs, onShowAs, showAsChoices } = props;
+    // Só as opções liberadas no painel (e a que estiver em uso, para não sumir).
+    const choices = SHOW_AS.filter(([k]) => (showAsChoices ?? []).includes(k) || k === showAs);
     const [open, setOpen] = React.useState(false);
     const ref = React.useRef<HTMLDivElement>(null);
     React.useEffect(() => {
@@ -110,11 +114,19 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
     ) : null;
 
     const showAsSel =
-        showAs && onShowAs ? (
+        showAs && onShowAs && choices.length > 1 && choices.length <= 3 ? (
+            <div className="fs-months fs-showas-seg" role="group" aria-label="Mostrar valores como">
+                {choices.map(([k, l, t]) => (
+                    <button key={k} type="button" className={`fs-month${showAs === k ? " active" : ""}`} title={t} onClick={() => onShowAs(k)}>
+                        {k === "ytd" ? "Acumulado" : l}
+                    </button>
+                ))}
+            </div>
+        ) : showAs && onShowAs && choices.length > 1 ? (
             <label className={`fs-showas${showAs !== "value" ? " active" : ""}`} title="Mostrar valores como">
                 <span>Mostrar</span>
                 <select value={showAs} onChange={e => onShowAs(e.target.value as ShowAs)} aria-label="Mostrar valores como">
-                    {SHOW_AS.map(([k, l, t]) => (
+                    {choices.map(([k, l, t]) => (
                         <option key={k} value={k} title={t}>
                             {l}
                         </option>

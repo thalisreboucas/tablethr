@@ -540,6 +540,7 @@ export class Visual implements IVisual {
                 averageBase: this.formattingSettings.averageBase,
                 boldAnalysis: this.formattingSettings.boldAnalysis,
                 showAsDefault: this.formattingSettings.showAs,
+                showAsChoices: this.formattingSettings.showAsChoices,
                 locale: this.host.locale || "pt-BR",
                 statementType: this.formattingSettings.statementType,
                 columnOrder: this.formattingSettings.columnOrder,

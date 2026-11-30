@@ -114,6 +114,8 @@ export interface FinancialStudioAppProps {
     boldAnalysis?: boolean;
     /** Mostrar valores como (padrão do painel). */
     showAsDefault?: ShowAs;
+    /** Opções do seletor "Mostrar" (null = sem seletor). */
+    showAsChoices?: ShowAs[] | null;
     canEdit: boolean;
     advancedEdit: boolean;
     selectedIds: Set<string>;
@@ -189,6 +191,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     averageBase = "months",
     boldAnalysis = true,
     showAsDefault = "value",
+    showAsChoices = ["value", "ytd"],
     canEdit,
     advancedEdit,
     selectedIds,
@@ -520,7 +523,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         totalTitle: statementType === "balance" ? "Coluna Saldo: último período" : "Coluna Total: soma dos períodos visíveis",
         yoyMissing,
         showAs: effShowAs,
-        onShowAs: v => setShowAsOverride(v)
+        onShowAs: v => setShowAsOverride(v),
+        showAsChoices
     };
 
     /** Clique no ano do cabeçalho: fecha os meses numa coluna, ou abre de novo. */

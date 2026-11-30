@@ -545,6 +545,41 @@
                     "type": {
                         "numeric": true
                     }
+                },
+                "showAsPicker": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showAsYtd": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showAsPctTotal": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showAsPctCol": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showAsPctRow": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showAsPctParent": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showAsMm3": {
+                    "type": {
+                        "bool": true
+                    }
                 }
             }
         },

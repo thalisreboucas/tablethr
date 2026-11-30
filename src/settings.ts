@@ -425,6 +425,18 @@ class AnalysisCardSettings extends FormattingSettingsCard {
 
     showAs = new formattingSettings.ItemDropdown({ name: "showAs", displayName: "Mostrar valores como", items: SHOWAS_ITEMS, value: SHOWAS_ITEMS[0] });
 
+    showAsPicker = new formattingSettings.ToggleSwitch({
+        name: "showAsPicker",
+        displayName: "Seletor \"Mostrar\" na tabela (para quem vê o relatório)",
+        value: true
+    });
+    showAsYtd = new formattingSettings.ToggleSwitch({ name: "showAsYtd", displayName: "Opção: Acumulado (YTD)", value: true });
+    showAsPctTotal = new formattingSettings.ToggleSwitch({ name: "showAsPctTotal", displayName: "Opção: % do total", value: false });
+    showAsPctCol = new formattingSettings.ToggleSwitch({ name: "showAsPctCol", displayName: "Opção: % da coluna", value: false });
+    showAsPctRow = new formattingSettings.ToggleSwitch({ name: "showAsPctRow", displayName: "Opção: % da linha", value: false });
+    showAsPctParent = new formattingSettings.ToggleSwitch({ name: "showAsPctParent", displayName: "Opção: % do grupo", value: false });
+    showAsMm3 = new formattingSettings.ToggleSwitch({ name: "showAsMm3", displayName: "Opção: Média móvel 3m", value: false });
+
     neutralBand = new formattingSettings.NumUpDown({
         name: "neutralBand",
         displayName: "Faixa neutra das variações (± %, 0 = desligada)",
@@ -455,6 +467,13 @@ class AnalysisCardSettings extends FormattingSettingsCard {
         this.decimals,
         this.sameMonths,
         this.showAs,
+        this.showAsPicker,
+        this.showAsYtd,
+        this.showAsPctTotal,
+        this.showAsPctCol,
+        this.showAsPctRow,
+        this.showAsPctParent,
+        this.showAsMm3,
         this.neutralBand,
         this.boldAnalysis,
         this.toggles
@@ -561,6 +580,20 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
 
     public get showAs(): ShowAs {
         return pick(SHOWAS_ITEMS, this.analysis.showAs.value, "value") as ShowAs;
+    }
+
+    /** Opções do seletor "Mostrar" na tabela (null = sem seletor). Valor sempre aparece. */
+    public get showAsChoices(): ShowAs[] | null {
+        const a = this.analysis;
+        if (a.showAsPicker.value === false) return null;
+        const list: ShowAs[] = ["value"];
+        if (a.showAsYtd.value !== false) list.push("ytd");
+        if (a.showAsPctTotal.value) list.push("pctTotal");
+        if (a.showAsPctCol.value) list.push("pctCol");
+        if (a.showAsPctRow.value) list.push("pctRow");
+        if (a.showAsPctParent.value) list.push("pctParent");
+        if (a.showAsMm3.value) list.push("mm3");
+        return list.length > 1 ? list : null;
     }
 
     public get neutralBand(): number {
