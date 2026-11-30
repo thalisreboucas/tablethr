@@ -533,6 +533,17 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
         );
     }
 
+    if (!model.rows.length) {
+        return (
+            <div className="fs-grid fs-empty" style={cssVars}>
+                <div className="fs-empty-box">
+                    <strong>Nenhuma linha para mostrar</strong>
+                    <p>Os filtros do relatório ou o período escolhido não trazem dados. Ajuste o período na barra ou os filtros da página.</p>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div
             className={[
