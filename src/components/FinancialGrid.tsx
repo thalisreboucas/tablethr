@@ -58,6 +58,9 @@ export interface FinancialGridProps {
     onCellHover?: (row: ProcessedRow, col: ColumnModel | null, cell: CellValue | null, e: React.MouseEvent) => void;
     onCellLeave?: () => void;
     onBackgroundClick?: () => void;
+    /** Larguras escolhidas arrastando o cabeçalho ("__label" = coluna das contas, "__all" = todas as de valor). */
+    widths?: Record<string, number>;
+    onWidth?: (key: string, width: number | null, all?: boolean) => void;
 }
 
 const ROW_HEIGHT: Record<GridDensity, number> = { compact: 24, normal: 30, comfortable: 38 };
@@ -522,6 +525,45 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
         "--fs-neg": theme.negativeRed === false ? theme.textColor : theme.negativeColor
     } as React.CSSProperties;
 
+    // ---- Largura das colunas arrastando a borda do cabeçalho ----
+    const [liveW, setLiveW] = React.useState<Record<string, number>>({});
+    const resizer = (key: string, fallback: number): React.ReactNode =>
+        props.onWidth ? (
+            <span
+                className="fs-resize"
+                title="Arraste para mudar a largura · Shift: todas as colunas de valor · duplo clique: volta ao padrão"
+                onClick={e => e.stopPropagation()}
+                onDoubleClick={e => {
+                    e.stopPropagation();
+                    props.onWidth?.(key, null);
+                }}
+                onMouseDown={e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const th = (e.currentTarget.parentElement as HTMLElement | null) ?? null;
+                    const startW = th ? th.getBoundingClientRect().width : fallback;
+                    const all = e.shiftKey && key !== "__label";
+                    const k = all ? "__all" : key;
+                    const startX = e.clientX;
+                    let w = Math.round(startW);
+                    document.body.classList.add("mx-resizing");
+                    const move = (ev: MouseEvent): void => {
+                        w = Math.max(40, Math.round(startW + ev.clientX - startX));
+                        setLiveW(prev => (all ? { __all: w } : { ...prev, [k]: w }));
+                    };
+                    const up = (): void => {
+                        document.removeEventListener("mousemove", move);
+                        document.removeEventListener("mouseup", up);
+                        document.body.classList.remove("mx-resizing");
+                        setLiveW({});
+                        if (Math.abs(w - startW) >= 1) props.onWidth?.(key, w, all);
+                    };
+                    document.addEventListener("mousemove", move);
+                    document.addEventListener("mouseup", up);
+                }}
+            />
+        ) : null;
+
     if (model.isEmpty) {
         return (
             <div className="fs-grid fs-empty" style={cssVars}>
@@ -567,12 +609,16 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
         >
             <table className={`fs-table${props.boldAnalysis !== false ? " fs-bold-analysis" : ""}`} role="grid">
                 <colgroup>
-                    <col style={{ width: theme.labelWidth ?? LABEL_WIDTH }} />
+                    <col style={{ width: liveW.__label ?? props.widths?.__label ?? theme.labelWidth ?? LABEL_WIDTH }} />
                     {model.columns.map(c => (
                         <col
                             key={c.id}
                             style={{
                                 width:
+                                    liveW[c.id] ??
+                                    props.widths?.[c.id] ??
+                                    liveW.__all ??
+                                    props.widths?.__all ??
                                     c.style.width ??
                                     (c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy"
                                         ? Math.round((theme.columnWidth ?? DEFAULT_COL_WIDTH) * 0.62)
@@ -599,6 +645,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                         </button>
                                     ) : null}
                                     <span className="fs-head-label">{model.rowLevelNames.join(" / ") || "Conta"}</span>
+                                    {resizer("__label", (theme.labelWidth ?? LABEL_WIDTH) as number)}
                                 </th>
                             ) : null}
                             {hr.map((h, hi) => {
@@ -648,6 +695,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                                 {props.headerMarks?.[col.id] ?? "▾"}
                                             </span>
                                         ) : null}
+                                        {col && h.colSpan === 1 ? resizer(col.id, (theme.columnWidth ?? DEFAULT_COL_WIDTH) as number) : null}
                                         {editable && col && !col.derived ? (
                                             <span className="fs-col-tools" onClick={e => e.stopPropagation()}>
                                                 <button type="button" title="Inserir coluna à direita" onClick={e => props.onColumnAdd?.(col, e)}>

@@ -775,8 +775,9 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     // ---- Larguras e colunas fixas ----
     const baseWidth = (c: TCol): number => localWidths[c.id] || c.cfg.width || DEFAULT_WIDTH[c.type] || 140;
     // Na Matriz a primeira coluna também mostra os grupos: fica mais larga.
+    // 1ª coluna com grupos: larga por padrão, mas o usuário pode estreitar arrastando.
     const widthOf = (c: TCol): number =>
-        activeGroups.length && c.id === visibleCols[0]?.id ? Math.max(baseWidth(c), 240 + activeGroups.length * 18) : baseWidth(c);
+        activeGroups.length && c.id === visibleCols[0]?.id && !localWidths[c.id] && !c.cfg.width ? Math.max(baseWidth(c), 240 + activeGroups.length * 18) : baseWidth(c);
     const numW = config.rowNumbers ? 40 : 0;
     const lead = (config.expandable ? 28 : 0) + numW;
     const hasLead = lead > 0;
@@ -1176,23 +1177,46 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 {!editor ? (
                     <span
                         className="mx-resize"
-                        title="Arraste para mudar a largura"
+                        title="Arraste para mudar a largura · Shift: todas as colunas de número · duplo clique: volta ao padrão"
                         draggable={false}
                         onClick={e => e.stopPropagation()}
+                        onDoubleClick={e => {
+                            e.stopPropagation();
+                            setLocalWidths(prev => {
+                                const n = { ...prev };
+                                delete n[c.id];
+                                return n;
+                            });
+                            if (canEdit) patchColumn(c.id, { width: undefined });
+                        }}
                         onMouseDown={e => {
                             e.preventDefault();
                             e.stopPropagation();
                             const startX = e.clientX;
                             const startW = widthOf(c);
+                            const all = e.shiftKey && c.kind === "number";
+                            const targets = all ? visibleCols.filter(x => x.kind === "number").map(x => x.id) : [c.id];
                             let w = startW;
+                            document.body.classList.add("mx-resizing");
                             const move = (ev: MouseEvent): void => {
-                                w = Math.max(50, Math.round(startW + ev.clientX - startX));
-                                setLocalWidths(prev => ({ ...prev, [c.id]: w }));
+                                w = Math.max(40, Math.round(startW + ev.clientX - startX));
+                                setLocalWidths(prev => {
+                                    const n = { ...prev };
+                                    targets.forEach(id => (n[id] = w));
+                                    return n;
+                                });
                             };
                             const up = (): void => {
                                 document.removeEventListener("mousemove", move);
                                 document.removeEventListener("mouseup", up);
-                                if (canEdit && w !== startW) patchColumn(c.id, { width: w });
+                                document.body.classList.remove("mx-resizing");
+                                if (!canEdit || w === startW) return;
+                                if (targets.length === 1) patchColumn(c.id, { width: w });
+                                else {
+                                    const next: Record<string, MatrixColumnConfig> = { ...config.columns };
+                                    targets.forEach(id => (next[id] = { ...(next[id] ?? {}), width: w }));
+                                    props.onConfig({ columns: next });
+                                }
                             };
                             document.addEventListener("mousemove", move);
                             document.addEventListener("mouseup", up);

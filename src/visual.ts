@@ -87,6 +87,8 @@ export class Visual implements IVisual {
     private matrixConfig: MatrixConfig = { ...DEFAULT_MATRIX_CONFIG };
     private matrixText = "";
     private viewsText = "";
+    private widthsText = "";
+    private savedWidths: Record<string, number> | undefined = undefined;
     private savedViews: SavedView[] | null = null;
     /** Caches para não recalcular a tabela inteira a cada clique/redimensionamento. */
     private themeKey = "";
@@ -211,6 +213,14 @@ export class Visual implements IVisual {
                     merge.push({ objectName: "analysis", selector: null as unknown as powerbi.data.Selector, properties: { showAs: patch.showAs } });
                 }
                 if (merge.length) this.host.persistProperties({ merge });
+            },
+            saveWidths: widths => {
+                const text = JSON.stringify(widths);
+                this.widthsText = text;
+                this.savedWidths = widths;
+                this.host.persistProperties({
+                    merge: [{ objectName: "financialSpec", selector: null as unknown as powerbi.data.Selector, properties: { widths: text } }]
+                });
             },
             saveViews: views => {
                 const text = JSON.stringify(views);
@@ -436,6 +446,16 @@ export class Visual implements IVisual {
 
             const objects = this.dataView?.metadata?.objects;
             const text = String((objects?.financialSpec?.spec as string | undefined) ?? "");
+            const wText = String((objects?.financialSpec?.widths as string | undefined) ?? "");
+            if (wText !== this.widthsText) {
+                this.widthsText = wText;
+                try {
+                    const w = wText ? JSON.parse(wText) : undefined;
+                    this.savedWidths = w && typeof w === "object" ? (w as Record<string, number>) : undefined;
+                } catch {
+                    this.savedWidths = undefined;
+                }
+            }
             const vText = String((objects?.financialSpec?.viewsSpec as string | undefined) ?? "");
             if (vText !== this.viewsText) {
                 this.viewsText = vText;
@@ -621,6 +641,7 @@ export class Visual implements IVisual {
                 analysisToggles: this.formattingSettings.analysisToggles,
                 buttons: this.formattingSettings.barButtons,
                 savedViews: this.savedViews,
+                savedWidths: this.savedWidths,
                 matrixTheme: this.formattingSettings.matrixTheme,
                 matrixUi: this.formattingSettings.matrixUiOptions,
                 showEditButton: this.formattingSettings.editButton,

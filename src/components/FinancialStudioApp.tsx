@@ -75,6 +75,8 @@ export interface HostBridge {
     setTotals: (patch: TotalsPatch) => void;
     /** Grava a lista de visões salvas no relatório. */
     saveViews: (views: SavedView[]) => void;
+    /** Grava as larguras das colunas do Financeiro. */
+    saveWidths: (widths: Record<string, number>) => void;
     select: (row: ProcessedRow, multi: boolean) => void;
     /** Seleciona várias linhas de uma vez (caixas de seleção da Matriz). Lista vazia limpa. */
     selectRows: (rows: ProcessedRow[]) => void;
@@ -144,6 +146,8 @@ export interface FinancialStudioAppProps {
     buttons?: BarButtons;
     /** Visões salvas no relatório (null = ainda nenhuma: usa as 3 prontas). */
     savedViews?: SavedView[] | null;
+    /** Larguras das colunas do Financeiro (arrastadas no cabeçalho). */
+    savedWidths?: Record<string, number>;
     /** Negativos e cores próprios da Matriz (painel "Matriz: números"). */
     matrixTheme?: Partial<SpecTheme>;
     /** Barra e cabeçalho da Matriz (painel). */
@@ -214,6 +218,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     analysisToggles,
     buttons = ALL_BUTTONS,
     savedViews = null,
+    savedWidths,
     matrixTheme,
     matrixUi,
     showEditButton = false,
@@ -506,6 +511,22 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const allCollapsed = hasTree && model.rows.filter(r => r.hasChildren && r.depth === 0).every(r => collapsed.has(r.id));
     const expandAll = (): void => setCollapsed(new Set());
     const collapseAll = (): void => setCollapsed(new Set(model.rows.filter(r => r.hasChildren).map(r => r.id)));
+
+    // ---- Larguras das colunas (Financeiro / Balanço em tabela) ----
+    const [widthsLocal, setWidthsLocal] = React.useState<Record<string, number> | null>(null);
+    const finWidths = widthsLocal ?? savedWidths ?? {};
+    const changeWidth = (key: string, w: number | null, all?: boolean): void => {
+        const next = { ...finWidths };
+        if (all) {
+            // Shift: todas as colunas de valor com a mesma largura.
+            Object.keys(next).forEach(k => k !== "__label" && delete next[k]);
+            if (w === null) delete next.__all;
+            else next.__all = w;
+        } else if (w === null) delete next[key];
+        else next[key] = w;
+        setWidthsLocal(next);
+        if (canEdit) bridge.saveWidths(next);
+    };
 
     // ---- Visões salvas ----
     const baseViews: SavedView[] = savedViews ?? BUILTIN_VIEWS;
@@ -936,6 +957,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             ) : null}
             {!bsSides && !mxTable && (!isMatrix || mConfig.view !== "chart") ? (
             <FinancialGrid
+                widths={finWidths}
+                onWidth={studioOpen ? undefined : changeWidth}
                 model={viewModel}
                 onYearToggle={studioOpen ? undefined : toggleYear}
                 headerMarks={isMatrix ? headerMarks : undefined}

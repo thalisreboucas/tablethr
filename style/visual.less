@@ -2686,3 +2686,14 @@ mark.mx-hit { background: rgba(255, 91, 0, .22); color: inherit; border-radius: 
 .mxc-delta-na { color: #8A8C93; font-style: italic; }
 .mxc-spark { display: block; margin-top: 4px; }
 .mxc-chk { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: #55575E; cursor: pointer; input { margin: 0; } }
+
+/* Largura das colunas arrastando a borda do cabeçalho (Financeiro e Matriz) */
+.fs-table th.fs-head { position: relative; }
+.fs-table th.fs-head.fs-pin { position: sticky; }
+.fs-resize {
+    position: absolute; top: 0; right: -4px; width: 9px; height: 100%; z-index: 8; cursor: col-resize; user-select: none;
+    &::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 4px; width: 1px; background: rgba(0, 0, 0, .12); }
+    &:hover::after { background: #FF5B00; width: 2px; top: 10%; bottom: 10%; }
+}
+.mx-resize { width: 9px; right: -4px; &::after { background: rgba(0, 0, 0, .12); top: 25%; bottom: 25%; left: 4px; } }
+body.mx-resizing, body.mx-resizing * { cursor: col-resize !important; user-select: none !important; }
