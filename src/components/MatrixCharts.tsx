@@ -6,7 +6,7 @@
  */
 
 import * as React from "react";
-import { MatrixChartDef, MatrixChartKind, MatrixChartLayout } from "../types/financialTypes";
+import { MatrixChartDef, MatrixChartKind, MatrixChartLayout, MatrixChartTemplate } from "../types/financialTypes";
 import { TCol, TRow } from "../engine/tableModel";
 
 export const PERIOD_BY = "__period";
@@ -46,6 +46,10 @@ export interface MatrixChartsProps {
     onPick: (colId: string, value: string) => void;
     onChange: (charts: MatrixChartDef[]) => void;
     onLayout: (layout: MatrixChartLayout) => void;
+    /** Aplica gráficos e layout de uma vez (modelos). */
+    onApply: (charts: MatrixChartDef[], layout: MatrixChartLayout) => void;
+    templates: MatrixChartTemplate[];
+    onTemplates: (list: MatrixChartTemplate[]) => void;
 }
 
 const newId = (): string => "c" + Date.now().toString(36) + (performance.now() | 0).toString(36);
@@ -285,6 +289,13 @@ const PRESETS: [string, string, (p: MatrixChartsProps) => MatrixChartDef[]][] = 
 
 export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
     const { charts, layout } = p;
+    const [naming, setNaming] = React.useState<string | null>(null);
+    const fresh = (list: MatrixChartDef[]): MatrixChartDef[] => list.map((c, i) => ({ ...c, id: newId() + i }));
+    const saveTemplate = (): void => {
+        const name = (naming ?? "").trim() || `Modelo ${p.templates.length + 1}`;
+        p.onTemplates([...p.templates, { id: newId(), name, charts: charts.map(c => ({ ...c })), layout }]);
+        setNaming(null);
+    };
     const add = (type: MatrixChartKind): void => {
         const byPeriod = (type === "line" || type === "area") && p.trendSeries.length > 0;
         const label = KINDS.find(k => k[0] === type)?.[2] ?? "Gráfico";
@@ -326,6 +337,52 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                             {name}
                         </button>
                     ))}
+                    {p.templates.map(t => (
+                        <span key={t.id} className={`mxc-preset mxc-tpl${t.isDefault ? " mxc-tpl-default" : ""}`}>
+                            <button type="button" title={`Aplicar "${t.name}" (${t.charts.length} gráficos)`} onClick={() => p.onApply(fresh(t.charts), t.layout)}>
+                                {t.name}
+                            </button>
+                            {p.canEdit ? (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="mxc-tpl-ic"
+                                        title={t.isDefault ? "É o modelo padrão (clique para tirar)" : "Usar como padrão quando a Matriz não tiver gráficos"}
+                                        onClick={() => p.onTemplates(p.templates.map(x => ({ ...x, isDefault: x.id === t.id ? !t.isDefault : false })))}
+                                    >
+                                        {t.isDefault ? "★" : "☆"}
+                                    </button>
+                                    <button type="button" className="mxc-tpl-ic" title="Excluir modelo" onClick={() => p.onTemplates(p.templates.filter(x => x.id !== t.id))}>
+                                        ×
+                                    </button>
+                                </>
+                            ) : null}
+                        </span>
+                    ))}
+                    {p.canEdit && charts.length ? (
+                        naming !== null ? (
+                            <span className="mxc-naming">
+                                <input
+                                    autoFocus
+                                    value={naming}
+                                    maxLength={30}
+                                    placeholder="Nome do modelo"
+                                    onChange={e => setNaming(e.target.value)}
+                                    onKeyDown={e => {
+                                        if (e.key === "Enter") saveTemplate();
+                                        if (e.key === "Escape") setNaming(null);
+                                    }}
+                                />
+                                <button type="button" className="mxc-preset mxc-save" onClick={saveTemplate}>
+                                    Salvar
+                                </button>
+                            </span>
+                        ) : (
+                            <button type="button" className="mxc-preset mxc-save" title="Guardar estes gráficos e o layout como um modelo seu" onClick={() => setNaming("")}>
+                                ＋ Salvar como modelo
+                            </button>
+                        )
+                    ) : null}
                     {charts.length ? (
                         <button type="button" className="mxc-preset mxc-clear" title="Tirar todos os gráficos" onClick={() => p.onChange([])}>
                             Limpar

@@ -944,9 +944,12 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const rankBy = colsById.get(insightLocal.byId ?? "") ?? colsById.get(activeGroups[0] ?? "") ?? dimCols[0];
     // ---- Painel de gráficos (ícones + layouts) ----
     const chartsVisible = chartsOn && config.view !== "table";
-    const chartLayout: MatrixChartLayout = config.chartLayout ?? "top";
+
+    const defaultChartTpl = (config.chartTemplates ?? []).find(t => t.isDefault);
+    const chartLayout: MatrixChartLayout = config.chartLayout ?? (config.charts ? undefined : defaultChartTpl?.layout) ?? "top";
     const chartDefs: MatrixChartDef[] =
         config.charts ??
+        defaultChartTpl?.charts ??
         [
             insightKind === "trend"
                 ? { id: "padrao", type: "line", title: "Evolução", byId: PERIOD_BY, valueId: rankValue?.id }
@@ -1378,6 +1381,75 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         setTopN(config.topN ?? 0);
         setSel(null);
     };
+    // ---- Modelos da Matriz (salvar, aplicar, copiar/colar entre relatórios) ----
+    const [tplName, setTplName] = React.useState("");
+    const [pasteOpen, setPasteOpen] = React.useState(false);
+    const [pasteText, setPasteText] = React.useState("");
+    const TPL_KEYS: (keyof MatrixConfig)[] = [
+        "display", "groupBy", "density", "pageSize", "numberScale", "topN", "columnOrder", "columns", "showTotalRow", "groupSubtotals",
+        "subtotalAgg", "subtotalPos", "totalPos", "repeatLabels", "hideZeros", "rowNumbers", "columnSearch", "showSubtitle", "charts",
+        "chartLayout", "view", "showExport", "expandable", "microCharts", "insight"
+    ];
+    const layoutSnapshot = (): Partial<MatrixConfig> => {
+        const cfg: Partial<MatrixConfig> = {};
+        const cur: MatrixConfig = { ...config, groupBy, display, density, numberScale: scale === "none" ? undefined : scale, topN, columnOrder: colOrder ?? undefined };
+        // Larguras, ocultas e ajustes de coluna feitos na tela entram no modelo.
+        const cols: Record<string, MatrixColumnConfig> = { ...config.columns };
+        Object.entries(localCfg).forEach(([id, c]) => (cols[id] = { ...(cols[id] ?? {}), ...c }));
+        Object.entries(localWidths).forEach(([id, w]) => (cols[id] = { ...(cols[id] ?? {}), width: w }));
+        Object.entries(localHidden).forEach(([id, h]) => (cols[id] = { ...(cols[id] ?? {}), hidden: h || undefined }));
+        cur.columns = cols;
+        TPL_KEYS.forEach(k => {
+            if (cur[k] !== undefined) (cfg as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(cur[k]));
+        });
+        return cfg;
+    };
+    const applyLayoutTemplate = (cfg: Partial<MatrixConfig>): void => {
+        const clean: Partial<MatrixConfig> = {};
+        TPL_KEYS.forEach(k => {
+            if (cfg[k] !== undefined) (clean as Record<string, unknown>)[k] = cfg[k];
+        });
+        setLocalWidths({});
+        setLocalHidden({});
+        setLocalCfg({});
+        if (clean.display) setDisplay(clean.display);
+        if (clean.groupBy !== undefined) setGroupBy(clean.groupBy);
+        if (clean.density) setDensity(clean.density);
+        setScale(clean.numberScale ?? "none");
+        setTopN(clean.topN ?? 0);
+        setColOrder(clean.columnOrder ?? null);
+        setCollapsedGroups(new Set());
+        props.onConfig(clean);
+        setToast("Modelo aplicado");
+        window.setTimeout(() => setToast(""), 1800);
+    };
+    const saveLayoutTemplate = (): void => {
+        const name = tplName.trim() || `Modelo ${(config.layoutTemplates ?? []).length + 1}`;
+        props.onConfig({ layoutTemplates: [...(config.layoutTemplates ?? []), { id: newId("tpl"), name, cfg: layoutSnapshot() }] });
+        setTplName("");
+        setToast(`Modelo "${name}" salvo`);
+        window.setTimeout(() => setToast(""), 1800);
+    };
+    const copyLayoutCode = (): void => {
+        const code = "THR-MATRIZ:" + JSON.stringify(layoutSnapshot());
+        copyText(code).then(ok => {
+            setToast(ok ? "Código copiado: cole em \"Colar código\" de outra Matriz" : "Não foi possível copiar aqui");
+            window.setTimeout(() => setToast(""), 2400);
+        });
+    };
+    const pasteLayoutCode = (): void => {
+        try {
+            const raw = pasteText.trim().replace(/^THR-MATRIZ:/, "");
+            const cfg = JSON.parse(raw) as Partial<MatrixConfig>;
+            if (!cfg || typeof cfg !== "object") throw new Error("vazio");
+            applyLayoutTemplate(cfg);
+            setPasteOpen(false);
+            setPasteText("");
+        } catch {
+            setToast("Código inválido: copie de novo pela outra Matriz");
+            window.setTimeout(() => setToast(""), 2400);
+        }
+    };
     const setCalc = (id: string, calc: MatrixColumnConfig["calc"]): void => {
         setLocalCfg(prev => ({ ...prev, [id]: { ...(prev[id] ?? {}), calc } }));
         if (canEdit) patchColumn(id, { calc } as Partial<MatrixColumnConfig>);
@@ -1726,6 +1798,54 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         ))}
                                     </select>
                                 </label>
+                                <div className="mx-pop-title">Modelos da Matriz</div>
+                                <div className="mx-tpls">
+                                    {(config.layoutTemplates ?? []).map(t => (
+                                        <span key={t.id} className="mx-tpl">
+                                            <button type="button" title={`Aplicar "${t.name}"`} onClick={() => applyLayoutTemplate(t.cfg)}>
+                                                {t.name}
+                                            </button>
+                                            {canEdit ? (
+                                                <button
+                                                    type="button"
+                                                    className="mx-tpl-x"
+                                                    title="Excluir modelo"
+                                                    onClick={() => props.onConfig({ layoutTemplates: (config.layoutTemplates ?? []).filter(x => x.id !== t.id) })}
+                                                >
+                                                    ×
+                                                </button>
+                                            ) : null}
+                                        </span>
+                                    ))}
+                                    {!(config.layoutTemplates ?? []).length ? <span className="mx-tpl-hint">Nenhum modelo salvo.</span> : null}
+                                </div>
+                                {canEdit ? (
+                                    <div className="mx-tpl-row">
+                                        <input className="mx-input" value={tplName} maxLength={30} placeholder="Nome do modelo" onChange={e => setTplName(e.target.value)} />
+                                        <button type="button" className="mx-btn" onClick={saveLayoutTemplate}>
+                                            ＋ Salvar
+                                        </button>
+                                    </div>
+                                ) : null}
+                                <div className="mx-tpl-row">
+                                    <button type="button" className="mx-link" title="Copia a configuração desta Matriz para colar em outro relatório" onClick={copyLayoutCode}>
+                                        ⧉ Copiar código
+                                    </button>
+                                    {canEdit ? (
+                                        <button type="button" className="mx-link" onClick={() => setPasteOpen(o => !o)}>
+                                            ⇩ Colar código
+                                        </button>
+                                    ) : null}
+                                </div>
+                                {pasteOpen ? (
+                                    <div className="mx-tpl-paste">
+                                        <textarea value={pasteText} placeholder="Cole aqui o código copiado de outra Matriz" onChange={e => setPasteText(e.target.value)} />
+                                        <button type="button" className="mx-btn" onClick={pasteLayoutCode}>
+                                            Aplicar
+                                        </button>
+                                    </div>
+                                ) : null}
+                                <div className="mx-sep" />
                                 <label className="mx-check">
                                     <input type="checkbox" checked={!!config.hideZeros} onChange={e => props.onConfig({ hideZeros: e.target.checked })} />
                                     Ocultar linhas e colunas zeradas
@@ -1980,6 +2100,9 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             onPick={(colId, value) => setPick(pick && pick.colId === colId && pick.value === value ? null : { colId, value })}
                             onChange={charts => props.onConfig({ charts })}
                             onLayout={l => props.onConfig({ chartLayout: l })}
+                            onApply={(charts, l) => props.onConfig({ charts, chartLayout: l })}
+                            templates={config.chartTemplates ?? []}
+                            onTemplates={list => props.onConfig({ chartTemplates: list })}
                         />
                         {pick ? (
                             <span className="mx-gchip mx-pickchip">

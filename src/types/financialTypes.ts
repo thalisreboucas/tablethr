@@ -647,6 +647,19 @@ export interface MatrixChartDef {
     top?: number;
 }
 export type MatrixChartLayout = "top" | "right" | "left" | "bottom" | "charts";
+export interface MatrixChartTemplate {
+    id: string;
+    name: string;
+    /** Usado quando a Matriz ainda não tem gráficos. */
+    isDefault?: boolean;
+    charts: MatrixChartDef[];
+    layout: MatrixChartLayout;
+}
+export interface MatrixLayoutTemplate {
+    id: string;
+    name: string;
+    cfg: Partial<MatrixConfig>;
+}
 
 // ---------------------------------------------------------------------------
 // Matriz simples em formato de tabela (estilo SaaS)
@@ -795,6 +808,10 @@ export interface MatrixConfig {
     charts?: MatrixChartDef[];
     /** Onde ficam os gráficos em relação à tabela. */
     chartLayout?: MatrixChartLayout;
+    /** Modelos de gráfico salvos pelo usuário (como o "Salvar como modelo" do Excel). */
+    chartTemplates?: MatrixChartTemplate[];
+    /** Modelos da Matriz: configuração inteira salva com um nome. */
+    layoutTemplates?: MatrixLayoutTemplate[];
     columns: Record<string, MatrixColumnConfig>;
     views: SavedView[];
     view: MatrixView;
