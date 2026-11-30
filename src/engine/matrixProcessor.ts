@@ -390,7 +390,13 @@ export function mergeOrder(nativeIds: string[], spec: FinancialSpec): string[] {
     const result = spec.order.filter(id => nativeSet.has(id) || (spec.rows[id] && spec.rows[id].kind !== "native"));
     const present = new Set(result);
     // Nenhuma nativa posicionada ainda (caso comum, ex.: listas grandes): ficam em bloco, na ordem.
-    if (!nativeIds.some(id => present.has(id))) return [...result, ...nativeIds];
+    const noneYet = !nativeIds.some(id => present.has(id));
+    if (noneYet) {
+        nativeIds.forEach(id => {
+            result.push(id);
+            present.add(id);
+        });
+    }
     // Linhas nativas novas entram logo após a antecessora natural.
     nativeIds.forEach((id, i) => {
         if (present.has(id)) return;
