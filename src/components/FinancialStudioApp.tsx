@@ -573,13 +573,6 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             ) : null}
                         </div>
                     ) : null}
-                    {exportOk && !isMatrix && !studioOpen ? (
-                        <div className="fs-atoggles">
-                            <button type="button" className="fs-chip" title="Baixar a tabela como está na tela (CSV para Excel)" onClick={exportCsv}>
-                                ⤓ Exportar
-                            </button>
-                        </div>
-                    ) : null}
                     {canEdit && !studioOpen && (totalsOverride || analysisOverride || groupYears !== groupYearsDefault) ? (
                         <div className="fs-atoggles">
                             <button
@@ -683,6 +676,13 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                                     {k === "yoy" && yoyMissing ? " !" : ""}
                                 </button>
                             ))}
+                        </div>
+                    ) : null}
+                    {exportOk && !isMatrix && !studioOpen ? (
+                        <div className="fs-atoggles fs-export">
+                            <button type="button" className="fs-chip" title="Baixar a tabela como está na tela (CSV para Excel)" onClick={exportCsv}>
+                                ⤓ Exportar
+                            </button>
                         </div>
                     ) : null}
                     </div>

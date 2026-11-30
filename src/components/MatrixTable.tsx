@@ -937,11 +937,6 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             Gráfico
                         </button>
                     ) : null}
-                    {config.showExport && exportOk ? (
-                        <button type="button" className="mx-btn mx-icon" onClick={doExport} title="Exportar as linhas filtradas (CSV)">
-                            ⤓
-                        </button>
-                    ) : null}
                     <span className="mx-popwrap" onClick={e => e.stopPropagation()}>
                         <button type="button" className="mx-btn mx-icon" title="Opções da tabela" onClick={() => setGearOpen(o => !o)}>
                             ⚙
@@ -1009,6 +1004,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             </div>
                         ) : null}
                     </span>
+                    {config.showExport && exportOk ? (
+                        <button type="button" className="mx-btn mx-icon" onClick={doExport} title="Exportar as linhas filtradas (CSV)">
+                            ⤓
+                        </button>
+                    ) : null}
                 </div>
             </div>
 
