@@ -35,7 +35,7 @@ import { BalanceSheetView } from "./BalanceSheetView";
 import { MatrixTable } from "./MatrixTable";
 import { applyViewOps } from "../engine/viewOps";
 import { QuickBar, QuickBarProps } from "./QuickBar";
-import { ALL_BUTTONS, BarButtons } from "../types/barButtons";
+import { ALL_BUTTONS, BarButtons, MatrixUi } from "../types/barButtons";
 import { EXPORT_BLOCKED_MSG, ExportButton, copyText } from "./ExportButton";
 import { exportFromModel } from "../export/fromModel";
 import { buildXlsx } from "../export/xlsx";
@@ -146,6 +146,8 @@ export interface FinancialStudioAppProps {
     savedViews?: SavedView[] | null;
     /** Negativos e cores próprios da Matriz (painel "Matriz: números"). */
     matrixTheme?: Partial<SpecTheme>;
+    /** Barra e cabeçalho da Matriz (painel). */
+    matrixUi?: MatrixUi;
     /** Botão flutuante "fx Editar" (o Editar do menu do visual continua funcionando). */
     showEditButton?: boolean;
     /** Selo "Dados recebidos" no modo de edição. */
@@ -213,6 +215,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     buttons = ALL_BUTTONS,
     savedViews = null,
     matrixTheme,
+    matrixUi,
     showEditButton = false,
     showDataInfo = true,
     openEditorRequested = false,
@@ -857,6 +860,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     averageBase={averageBase}
                     onGroupYears={changeGroupYears}
                     showExportBtn={buttons.exportBtn}
+                    ui={matrixUi}
                     stateRef={mxStateRef}
                     onYearToggle={toggleYear}
                     onDrill={bridge.drill}

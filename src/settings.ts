@@ -6,7 +6,7 @@
 "use strict";
 
 import powerbi from "powerbi-visuals-api";
-import { BarButtons } from "./types/barButtons";
+import { BarButtons, MatrixUi } from "./types/barButtons";
 import { BarColor, BarShape, PeriodButtonStyle, PeriodControl, legacyBarStyle } from "./components/PeriodPicker";
 import { formattingSettings } from "powerbi-visuals-utils-formattingmodel";
 import {
@@ -601,6 +601,32 @@ class MatrixLookCardSettings extends FormattingSettingsCard {
     slices: Array<FormattingSettingsSlice> = [this.negativeStyle, this.negativeRed, this.negativeColor];
 }
 
+const FIRSTH_ITEMS: powerbi.IEnumMember[] = [
+    { value: "levels", displayName: "Níveis (Macro › Linha › Conta)" },
+    { value: "last", displayName: "Só o último nível" },
+    { value: "custom", displayName: "Texto próprio" },
+    { value: "none", displayName: "Vazio" }
+];
+
+class MatrixUiCardSettings extends FormattingSettingsCard {
+    tabs = new formattingSettings.ToggleSwitch({ name: "tabs", displayName: "Botões Matriz / Tabela", value: true });
+    search = new formattingSettings.ToggleSwitch({ name: "search", displayName: "Buscar em tudo", value: true });
+    find = new formattingSettings.ToggleSwitch({ name: "find", displayName: "⌕ Localizar", value: true });
+    filter = new formattingSettings.ToggleSwitch({ name: "filter", displayName: "⚲ Filtro", value: true });
+    totals = new formattingSettings.ToggleSwitch({ name: "totals", displayName: "Σ Totais", value: true });
+    columns = new formattingSettings.ToggleSwitch({ name: "columns", displayName: "▥ Colunas", value: true });
+    chart = new formattingSettings.ToggleSwitch({ name: "chart", displayName: "Gráfico", value: true });
+    gear = new formattingSettings.ToggleSwitch({ name: "gear", displayName: "⚙ Opções", value: true });
+    groupBar = new formattingSettings.ToggleSwitch({ name: "groupBar", displayName: "Faixa \"Agrupado por\"", value: true });
+    colSearch = new formattingSettings.ToggleSwitch({ name: "colSearch", displayName: "Busca embaixo de cada cabeçalho", value: true });
+    subtitle = new formattingSettings.ToggleSwitch({ name: "subtitle", displayName: "Subtítulo (nº de linhas e total)", value: true });
+    firstHeader = new formattingSettings.ItemDropdown({ name: "firstHeader", displayName: "Cabeçalho da 1ª coluna", items: FIRSTH_ITEMS, value: FIRSTH_ITEMS[0] });
+    headerText = new formattingSettings.TextInput({ name: "headerText", displayName: "Texto do cabeçalho (Texto próprio)", value: "", placeholder: "ex.: Banco / Conta" });
+    name: string = "matrixUi";
+    displayName: string = "Matriz: barra e cabeçalho (só no modo Matriz)";
+    slices: Array<FormattingSettingsSlice> = [this.tabs, this.search, this.find, this.filter, this.totals, this.columns, this.chart, this.gear, this.groupBar, this.colSearch, this.subtitle, this.firstHeader, this.headerText];
+}
+
 export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     editor = new EditorCardSettings();
     layout = new LayoutCardSettings();
@@ -611,7 +637,29 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     scenarios = new ScenarioCardSettings();
     buttons = new ButtonsCardSettings();
     matrixLook = new MatrixLookCardSettings();
-    cards = [this.editor, this.layout, this.buttons, this.totals, this.analysis, this.scenarios, this.grid, this.matrixLook, this.subTotals];
+    matrixUi = new MatrixUiCardSettings();
+    cards = [this.editor, this.layout, this.buttons, this.totals, this.analysis, this.scenarios, this.grid, this.matrixLook, this.matrixUi, this.subTotals];
+
+    /** Barra e cabeçalho da Matriz. */
+    public get matrixUiOptions(): MatrixUi {
+        const u = this.matrixUi;
+        const on = (t: formattingSettings.ToggleSwitch): boolean => t.value !== false;
+        return {
+            tabs: on(u.tabs),
+            search: on(u.search),
+            find: on(u.find),
+            filter: on(u.filter),
+            totals: on(u.totals),
+            columns: on(u.columns),
+            chart: on(u.chart),
+            gear: on(u.gear),
+            groupBar: on(u.groupBar),
+            colSearch: on(u.colSearch),
+            subtitle: on(u.subtitle),
+            firstHeader: pick(FIRSTH_ITEMS, u.firstHeader.value, "levels") as MatrixUi["firstHeader"],
+            headerText: String(u.headerText.value ?? "")
+        };
+    }
 
     /** Negativos e cores da Matriz (independentes da Grade financeira). */
     public get matrixTheme(): { negativeStyle: "minus" | "parens"; negativeRed: boolean; negativeColor: string } {

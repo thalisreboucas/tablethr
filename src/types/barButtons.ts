@@ -36,3 +36,37 @@ export const ALL_BUTTONS: BarButtons = {
     adjustments: true,
     save: true,
 };
+
+/** Matriz: o que aparece na barra e no cabeçalho (painel "Matriz: barra e cabeçalho"). */
+export interface MatrixUi {
+    tabs: boolean;
+    search: boolean;
+    find: boolean;
+    filter: boolean;
+    totals: boolean;
+    columns: boolean;
+    chart: boolean;
+    gear: boolean;
+    groupBar: boolean;
+    colSearch: boolean;
+    subtitle: boolean;
+    /** Cabeçalho da 1ª coluna: níveis (A › B › C), só o último, texto próprio ou vazio. */
+    firstHeader: "levels" | "last" | "custom" | "none";
+    headerText: string;
+}
+
+export const DEFAULT_MATRIX_UI: MatrixUi = {
+    tabs: true,
+    search: true,
+    find: true,
+    filter: true,
+    totals: true,
+    columns: true,
+    chart: true,
+    gear: true,
+    groupBar: true,
+    colSearch: true,
+    subtitle: true,
+    firstHeader: "levels",
+    headerText: ""
+};

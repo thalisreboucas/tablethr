@@ -633,6 +633,21 @@ export interface SortState {
 export type MatrixView = "table" | "chart" | "both";
 export type MatrixChartType = "bar" | "column" | "line";
 
+/** Gráfico do painel da Matriz. */
+export type MatrixChartKind = "bar" | "column" | "line" | "area" | "donut" | "pie" | "kpi";
+export interface MatrixChartDef {
+    id: string;
+    type: MatrixChartKind;
+    title?: string;
+    /** Coluna de valor (número). */
+    valueId?: string;
+    /** Por: coluna de texto, ou "__period" (evolução pelos períodos). */
+    byId?: string;
+    /** Quantos itens (0 = todos). */
+    top?: number;
+}
+export type MatrixChartLayout = "top" | "right" | "left" | "bottom" | "charts";
+
 // ---------------------------------------------------------------------------
 // Matriz simples em formato de tabela (estilo SaaS)
 // ---------------------------------------------------------------------------
@@ -776,6 +791,10 @@ export interface MatrixConfig {
     groupBy?: string[] | null;
     /** Gráfico de análise: ranking por dimensão ou evolução por período. */
     insight?: { kind?: "rank" | "trend"; valueId?: string; byId?: string };
+    /** Gráficos criados pelos ícones (barras, rosca...). */
+    charts?: MatrixChartDef[];
+    /** Onde ficam os gráficos em relação à tabela. */
+    chartLayout?: MatrixChartLayout;
     columns: Record<string, MatrixColumnConfig>;
     views: SavedView[];
     view: MatrixView;

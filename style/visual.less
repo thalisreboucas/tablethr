@@ -2587,3 +2587,53 @@ mark.mx-hit { background: rgba(255, 91, 0, .22); color: inherit; border-radius: 
 .mx-table thead tr.mx-total-top td { background: #F2F3F5; font-weight: 700; border-bottom: 2px solid #111111; }
 .mx-table td.mx-outlier { position: relative; font-weight: 700; }
 .mx-table td.mx-outlier::after { content: "◆"; position: absolute; left: 4px; top: 50%; transform: translateY(-50%); font-size: 8px; color: #FF5B00; }
+
+/* Matriz: itens escondidos pelo painel "Matriz: barra e cabeçalho" */
+.mx-ui-no-tabs .mx-tabs,
+.mx-ui-no-search .mx-toolbar > .mx-search,
+.mx-ui-no-find [data-ui="find"],
+.mx-ui-no-filter .mx-b-filter,
+.mx-ui-no-totals .mx-pw-totals,
+.mx-ui-no-columns .mx-pw-columns,
+.mx-ui-no-chart .mx-b-chart,
+.mx-ui-no-gear .mx-pw-gear { display: none !important; }
+
+/* Matriz: painel de gráficos (ícones, layouts, modelos) */
+.mx-layout { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1 1 auto; }
+.mx-layout-table { min-width: 0; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
+.mx-layout-charts { min-width: 0; position: relative; }
+.mx-layout-bottom { flex-direction: column-reverse; }
+.mx-layout-right { flex-direction: row-reverse; align-items: stretch; .mx-layout-charts { flex: 0 0 38%; max-width: 520px; overflow: auto; } }
+.mx-layout-left { flex-direction: row; align-items: stretch; .mx-layout-charts { flex: 0 0 38%; max-width: 520px; overflow: auto; } }
+.mx-layout-right .mxc-grid, .mx-layout-left .mxc-grid { grid-template-columns: 1fr; }
+.mxc { border: 1px solid #E2E3E7; border-radius: 10px; padding: 8px 10px; background: #FFFFFF; }
+.mxc-builder { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-bottom: 8px; border-bottom: 1px solid #ECECEF; margin-bottom: 8px; }
+.mxc-blabel { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8A8C93; }
+.mxc-icons { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.mxc-icon { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 2px 6px; border: 1px solid #E2E3E7; border-radius: 8px; background: #FFFFFF; cursor: pointer; color: #111;
+    span { font-size: 15px; line-height: 1; }
+    small { font-size: 9.5px; color: #6B6D74; margin-top: 2px; }
+    &:hover { border-color: #111; }
+    &.active { background: #111; color: #FFF; border-color: #111; small { color: #DDD; } }
+}
+.mxc-presets { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.mxc-preset { height: 26px; padding: 0 10px; border: 1px solid #E2E3E7; border-radius: 999px; background: #FFFFFF; font: inherit; font-size: 11.5px; cursor: pointer; &:hover { border-color: #111; } }
+.mxc-clear { color: #6B6D74; }
+.mxc-hint { font-size: 12px; color: #6B6D74; padding: 6px 2px; }
+.mxc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+.mxc-card { border: 1px solid #ECECEF; border-radius: 8px; padding: 6px 8px 4px; min-width: 0; }
+.mxc-head { display: flex; align-items: center; gap: 6px; }
+.mxc-title { flex: 1 1 auto; min-width: 60px; border: 0; font: inherit; font-size: 12.5px; font-weight: 700; color: #111; padding: 2px 0; background: transparent; &:focus { outline: 1px solid #D5D7DD; } }
+.mxc-types, .mxc-acts { display: inline-flex; gap: 1px; button { width: 22px; height: 22px; border: 0; background: transparent; border-radius: 4px; cursor: pointer; color: #8A8C93; font-size: 12px; &:hover { background: #F2F3F5; color: #111; } &.active { background: #111; color: #FFF; } &:disabled { opacity: .3; cursor: default; } } }
+.mxc-opts { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 11px; color: #6B6D74; select { height: 24px; max-width: 160px; border: 1px solid #E2E3E7; border-radius: 4px; font: inherit; font-size: 11px; background: #FFF; } }
+.mxc-svgwrap { width: 100%; overflow: hidden; }
+.mxc-svgwrap svg text { font-family: inherit; }
+.mxc-lab { font-size: 10.5px; fill: #55575E; }
+.mxc-val { font-size: 10.5px; fill: #111; font-weight: 600; }
+.mxc-leg { font-size: 11px; fill: #333; }
+.mxc-leg-v { fill: #111; font-weight: 700; }
+.mxc-center { font-size: 12px; font-weight: 700; fill: #111; }
+.mxc-kpi { font-size: 30px; font-weight: 800; fill: #111; }
+.mxc-kpi-sub { font-size: 11px; fill: #8A8C93; }
+.mxc-empty { font-size: 12px; fill: #8A8C93; }
+.mxc-click { cursor: pointer; }

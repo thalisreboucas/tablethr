@@ -9,6 +9,8 @@ import {
     CellValue,
     ColumnModel,
     FilterGroup,
+    MatrixChartDef,
+    MatrixChartLayout,
     MatrixColumnConfig,
     MatrixConfig,
     MatrixDensity,
@@ -41,11 +43,13 @@ import {
 import { Sparkline } from "./InCellCharts";
 import { MatrixFilterBuilder } from "./MatrixFilterBuilder";
 import { MatrixColumnSettings } from "./MatrixColumnSettings";
-import { InsightKind, MatrixInsightChart } from "./MatrixInsightChart";
+import { InsightKind } from "./MatrixInsightChart";
+import { MatrixCharts, PERIOD_BY } from "./MatrixCharts";
 import type { MatrixEditorApi } from "./StudioEditor";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, hasDrill } from "./DrillControl";
 import { QuickBar, QuickBarProps } from "./QuickBar";
 import type { MatrixViewApi } from "../types/savedViews";
+import { DEFAULT_MATRIX_UI, MatrixUi } from "../types/barButtons";
 import { EXPORT_BLOCKED_MSG, ExportButton, copyText } from "./ExportButton";
 import { ExportRow, ExportTable, safeFileName, toBase64, toTsv } from "../export/exportTable";
 import { buildXlsx } from "../export/xlsx";
@@ -63,6 +67,8 @@ export interface MatrixTableBridge {
 }
 
 export interface MatrixTableProps {
+    /** O que aparece na barra e no cabeçalho (painel). */
+    ui?: MatrixUi;
     /** Menu ☰ Visões (o mesmo do Financeiro), mostrado na barra da Matriz. */
     viewsSlot?: React.ReactNode;
     /** Ler e aplicar o estado da Matriz numa visão salva. */
@@ -132,6 +138,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const colsById = React.useMemo(() => new Map(data.columns.map(c => [c.id, c])), [data.columns]);
     const modelColIndex = React.useMemo(() => new Map(model.columns.map((c, i) => [c.id, i])), [model.columns]);
     const editor = props.editor;
+    const ui = props.ui ?? DEFAULT_MATRIX_UI;
 
     // ---- Estado da visualização ----
     const [search, setSearch] = React.useState("");
@@ -147,7 +154,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     React.useEffect(() => setInsightLocal(config.insight ?? {}), [insightKey]); // eslint-disable-line
     const [display, setDisplay] = React.useState<"matrix" | "table">(config.display ?? "matrix");
     React.useEffect(() => setDisplay(config.display ?? "matrix"), [config.display]);
-    const chartsOn = props.chartsAllowed !== false && config.showCharts !== false;
+    const chartsOn = props.chartsAllowed !== false && config.showCharts !== false && ui.chart;
     const [sort, setSort] = React.useState<{ id: string; dir: "asc" | "desc" } | null>(null);
     const [filter, setFilter] = React.useState<FilterGroup | undefined>(undefined);
     const [formula, setFormula] = React.useState("");
@@ -935,6 +942,16 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const defaultValue = summables.find(c => c.model?.derived?.type === "total") ?? summables[0] ?? numericCols[0];
     const rankValue = colsById.get(insightLocal.valueId ?? "") ?? defaultValue;
     const rankBy = colsById.get(insightLocal.byId ?? "") ?? colsById.get(activeGroups[0] ?? "") ?? dimCols[0];
+    // ---- Painel de gráficos (ícones + layouts) ----
+    const chartsVisible = chartsOn && config.view !== "table";
+    const chartLayout: MatrixChartLayout = config.chartLayout ?? "top";
+    const chartDefs: MatrixChartDef[] =
+        config.charts ??
+        [
+            insightKind === "trend"
+                ? { id: "padrao", type: "line", title: "Evolução", byId: PERIOD_BY, valueId: rankValue?.id }
+                : { id: "padrao", type: "bar", title: "Ranking", byId: rankBy?.id, valueId: rankValue?.id, top: config.chartTop || 10 }
+        ];
     const setInsight = (patch: Partial<NonNullable<MatrixConfig["insight"]>>): void => {
         const next = { ...insightLocal, ...patch };
         setInsightLocal(next);
@@ -1096,7 +1113,15 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                     ▸{" "}
                                 </span>
                             ) : null}
-                            {isTree ? [...activeGroups.map(id => colsById.get(id)?.label ?? ""), c.label].join(" › ") : c.label}
+                            {isTree
+                                ? ui.firstHeader === "none"
+                                    ? ""
+                                    : ui.firstHeader === "custom"
+                                      ? ui.headerText || c.label
+                                      : ui.firstHeader === "last"
+                                        ? c.label
+                                        : [...activeGroups.map(id => colsById.get(id)?.label ?? ""), c.label].join(" › ")
+                                : c.label}
                             {c.model?.headerNote ? <small className="fs-head-note">{c.model.headerNote}</small> : null}
                             {sorting ? <em>{sorting === "asc" ? " ↑" : " ↓"}{sort2 ? "¹" : ""}</em> : null}
                             {sorting2 ? <em>{sorting2 === "asc" ? " ↑" : " ↓"}²</em> : null}
@@ -1433,7 +1458,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     return (
         <div
             ref={rootRef}
-            className={`mx-root mx-density-${density} mx-theme-${theme.style}${toast ? " mx-has-toast" : ""}`}
+            className={`mx-root mx-density-${density} mx-theme-${theme.style}${toast ? " mx-has-toast" : ""}${(["tabs", "search", "find", "filter", "totals", "columns", "chart", "gear"] as const).filter(k => !ui[k]).map(k => ` mx-ui-no-${k}`).join("")}`}
             style={
                 {
                     "--mx-accent": theme.style === "statement" ? "#05244F" : "#111111",
@@ -1452,7 +1477,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             <div className="mx-head">
                 <div className="mx-head-left">
                     {config.title ? <div className="mx-title">{config.title}</div> : null}
-                    {config.showSubtitle ? <div className="mx-subtitle">{subtitle}</div> : null}
+                    {config.showSubtitle && ui.subtitle ? <div className="mx-subtitle">{subtitle}</div> : null}
                 </div>
                 <div className="mx-tabs" role="tablist" aria-label="Formato">
                     {(["matrix", "table"] as const).map(v => (
@@ -1501,6 +1526,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         type="button"
                         className={`mx-btn${findOpen ? " on" : ""}`}
                         title="Localizar na tabela sem filtrar (Ctrl+F)"
+                        data-ui="find"
                         onClick={e => {
                             e.stopPropagation();
                             setFindOpen(o => !o);
@@ -1510,7 +1536,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     </button>
                     <button
                         type="button"
-                        className={`mx-btn${filterCount ? " on" : ""}`}
+                        className={`mx-btn mx-b-filter${filterCount ? " on" : ""}`}
                         onClick={e => {
                             e.stopPropagation();
                             setFilterOpen({});
@@ -1532,7 +1558,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             limpar filtros
                         </button>
                     ) : null}
-                    <span className="mx-popwrap" onClick={e => e.stopPropagation()}>
+                    <span className="mx-popwrap mx-pw-totals" onClick={e => e.stopPropagation()}>
                         <button type="button" className="mx-btn" onClick={() => setTotalsOpen(o => !o)} title="Linha de total, coluna Total e subtotais">
                             Σ Totais
                         </button>
@@ -1630,7 +1656,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             </div>
                         ) : null}
                     </span>
-                    <span className="mx-popwrap" onClick={e => e.stopPropagation()}>
+                    <span className="mx-popwrap mx-pw-columns" onClick={e => e.stopPropagation()}>
                         <button type="button" className="mx-btn" onClick={() => setColumnsOpen(o => !o)}>
                             ▥ Colunas
                         </button>
@@ -1649,14 +1675,14 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     {chartsOn ? (
                         <button
                             type="button"
-                            className={`mx-btn${config.view !== "table" ? " on" : ""}`}
-                            title="Mostrar ou esconder o gráfico de análise"
+                            className={`mx-btn mx-b-chart${config.view !== "table" ? " on" : ""}`}
+                            title="Mostrar ou esconder os gráficos"
                             onClick={() => props.onConfig({ view: config.view === "table" ? "both" : "table" })}
                         >
                             Gráfico
                         </button>
                     ) : null}
-                    <span className="mx-popwrap" onClick={e => e.stopPropagation()}>
+                    <span className="mx-popwrap mx-pw-gear" onClick={e => e.stopPropagation()}>
                         <button type="button" className="mx-btn mx-icon" title="Opções da tabela" onClick={() => setGearOpen(o => !o)}>
                             ⚙
                         </button>
@@ -1795,7 +1821,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 </div>
             </div>
 
-            {display === "matrix" && levelChoices.length ? (
+            {ui.groupBar && display === "matrix" && levelChoices.length ? (
                 <div className="mx-groupbar">
                     <span className="mx-groupbar-label">Agrupado por</span>
                     {activeGroups.map((id, i) => (
@@ -1934,51 +1960,27 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
 
             {formulaFn.error ? <div className="mx-error">Fórmula do filtro: {formulaFn.error}</div> : null}
 
-            {chartsOn && config.view !== "table" ? (
-                <div className="mx-insight">
-                    <div className="mx-insight-bar">
-                        <div className="mx-seg">
-                            <button type="button" className={insightKind === "rank" ? "active" : ""} onClick={() => setInsight({ kind: "rank" })}>
-                                Ranking
-                            </button>
-                            <button
-                                type="button"
-                                className={insightKind === "trend" ? "active" : ""}
-                                disabled={!trendSeries.length}
-                                title={trendSeries.length ? "Total de cada período" : "Precisa de períodos (ex.: meses) nas colunas"}
-                                onClick={() => setInsight({ kind: "trend" })}
-                            >
-                                Evolução
-                            </button>
-                        </div>
-                        {insightKind === "rank" ? (
-                            <>
-                                <select className="mx-input" value={rankValue?.id ?? ""} onChange={e => setInsight({ valueId: e.target.value })}>
-                                    {numericCols.map(c => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.group ? `${c.group} · ${c.label}` : c.label}
-                                        </option>
-                                    ))}
-                                </select>
-                                <span className="mx-insight-by">por</span>
-                                <select className="mx-input" value={rankBy?.id ?? ""} onChange={e => setInsight({ byId: e.target.value })}>
-                                    {dimCols.map(c => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.label}
-                                        </option>
-                                    ))}
-                                </select>
-                                <select className="mx-input mx-top" value={config.chartTop} onChange={e => props.onConfig({ chartTop: Number(e.target.value) })} title="Quantos itens">
-                                    {[5, 10, 15, 25, 0].map(n => (
-                                        <option key={n} value={n}>
-                                            {n ? `Top ${n}` : "Todos"}
-                                        </option>
-                                    ))}
-                                </select>
-                            </>
-                        ) : (
-                            <span className="mx-insight-hint">Total por período das linhas filtradas</span>
-                        )}
+            <div className={`mx-layout mx-layout-${chartsVisible ? chartLayout : "none"}`}>
+                {chartsVisible ? (
+                    <div className="mx-layout-charts">
+                        <MatrixCharts
+                            charts={chartDefs}
+                            layout={chartLayout}
+                            canEdit={canEdit}
+                            rows={baseFiltered}
+                            numericCols={numericCols}
+                            dimCols={dimCols}
+                            defaultValue={rankValue}
+                            defaultBy={rankBy}
+                            trendSeries={trendSeries}
+                            format={formatTotal}
+                            isPct={isPct}
+                            locale={locale}
+                            pick={pick}
+                            onPick={(colId, value) => setPick(pick && pick.colId === colId && pick.value === value ? null : { colId, value })}
+                            onChange={charts => props.onConfig({ charts })}
+                            onLayout={l => props.onConfig({ chartLayout: l })}
+                        />
                         {pick ? (
                             <span className="mx-gchip mx-pickchip">
                                 {colsById.get(pick.colId)?.label}: {pick.value}
@@ -1986,27 +1988,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                     ×
                                 </button>
                             </span>
-                        ) : insightKind === "rank" ? (
-                            <span className="mx-insight-hint">Clique numa barra para filtrar a tabela</span>
                         ) : null}
                     </div>
-                    <MatrixInsightChart
-                        kind={insightKind}
-                        rows={baseFiltered}
-                        valueCol={rankValue}
-                        byCol={rankBy}
-                        top={config.chartTop}
-                        average={isPct(rankValue)}
-                        trendSeries={trendSeries}
-                        format={formatTotal}
-                        activeKey={pick && rankBy && pick.colId === rankBy.id ? pick.value : undefined}
-                        onPick={v => rankBy && setPick(pick && pick.colId === rankBy.id && pick.value === v ? null : { colId: rankBy.id, value: v })}
-                        height={insightKind === "trend" ? 200 : 210}
-                    />
-                </div>
-            ) : null}
-
-            {showTable ? (
+                ) : null}
+                {showTable && !(chartsVisible && chartLayout === "charts") ? (
+                    <div className="mx-layout-table">
                 <div className="mx-card">
                     <div
                         className="mx-scroll"
@@ -2064,7 +2050,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         {visibleCols.filter(c => c.group).map(c => renderHeadCell(c, 1))}
                                     </tr>
                                 ) : null}
-                                {config.columnSearch !== false ? (
+                                {config.columnSearch !== false && ui.colSearch ? (
                                     <tr className="mx-search-row">
                                         {hasLead ? <th className="mx-sticky" style={{ left: 0 }} /> : null}
                                         {visibleCols.map(c => {
@@ -2356,7 +2342,9 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         </span>
                     </div>
                 </div>
-            ) : null}
+                    </div>
+                ) : null}
+            </div>
 
             {colMenu ? (
                 <div className="mx-pop mx-colmenu" style={{ left: colMenu.x, top: colMenu.y }} onClick={e => e.stopPropagation()}>

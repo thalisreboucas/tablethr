@@ -1093,6 +1093,76 @@
                     }
                 }
             }
+        },
+        "matrixUi": {
+            "displayName": "Matriz: barra e cabeçalho",
+            "properties": {
+                "tabs": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "search": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "find": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "filter": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "totals": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "columns": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "chart": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "gear": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "groupBar": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "colSearch": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "subtitle": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "firstHeader": {
+                    "type": {
+                        "enumeration": []
+                    }
+                },
+                "headerText": {
+                    "type": {
+                        "text": true
+                    }
+                }
+            }
         }
     },
     "subtotals": {
