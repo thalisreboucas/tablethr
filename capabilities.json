@@ -7,6 +7,12 @@
             "description": "Um ou vários níveis: Grupo > Subgrupo > Conta"
         },
         {
+            "displayName": "Colunas de detalhe (lista de lançamentos)",
+            "name": "details",
+            "kind": "Grouping",
+            "description": "Documento, Histórico, Data... O Power BI manda a lista no nível do lançamento, sem subtotais (mais rápido que pôr tudo em Linhas)."
+        },
+        {
             "displayName": "Data (Ano › Mês) / Colunas",
             "name": "columns",
             "kind": "Grouping",
@@ -40,6 +46,9 @@
                     },
                     "rowStyleField": {
                         "max": 1
+                    },
+                    "details": {
+                        "max": 0
                     }
                 }
             ],
@@ -79,6 +88,64 @@
                     ]
                 },
                 "dataVolume": 6
+            }
+        },
+        {
+            "conditions": [
+                {
+                    "rows": {
+                        "max": 10
+                    },
+                    "details": {
+                        "min": 1,
+                        "max": 20
+                    },
+                    "columns": {
+                        "max": 4
+                    },
+                    "values": {
+                        "max": 30
+                    },
+                    "rowStyleField": {
+                        "max": 1
+                    }
+                }
+            ],
+            "table": {
+                "rows": {
+                    "select": [
+                        {
+                            "for": {
+                                "in": "rows"
+                            }
+                        },
+                        {
+                            "for": {
+                                "in": "details"
+                            }
+                        },
+                        {
+                            "for": {
+                                "in": "columns"
+                            }
+                        },
+                        {
+                            "for": {
+                                "in": "values"
+                            }
+                        },
+                        {
+                            "for": {
+                                "in": "rowStyleField"
+                            }
+                        }
+                    ],
+                    "dataReductionAlgorithm": {
+                        "window": {
+                            "count": 10000
+                        }
+                    }
+                }
             }
         }
     ],

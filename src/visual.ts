@@ -9,6 +9,7 @@
 "use strict";
 
 import powerbi from "powerbi-visuals-api";
+import { isTableDataView, tableToMatrix } from "./engine/tableToMatrix";
 import { SavedView, parseViews } from "./types/savedViews";
 import * as React from "react";
 import { Root, createRoot } from "react-dom/client";
@@ -24,6 +25,13 @@ import { legacyBarStyle } from "./components/PeriodPicker";
 import { DrillInfo, DrillRole, DrillState } from "./components/DrillControl";
 
 const DRILL_DISABLED = true;
+/** Host sem seleção (lista de detalhe): o motor deixa as linhas sem selectionId. */
+const NO_SELECTION_BUILDER = {
+    withMatrixNode: () => NO_SELECTION_BUILDER,
+    withMeasure: () => NO_SELECTION_BUILDER,
+    createSelectionId: (): undefined => undefined
+};
+const NO_SELECTION_HOST = { createSelectionIdBuilder: () => NO_SELECTION_BUILDER } as unknown as powerbi.extensibility.visual.IVisualHost;
 
 /** Mostra o erro na tela em vez de deixar o visual em branco. */
 class ErrorBoundary extends React.Component<{ children?: React.ReactNode; resetKey: number }, { error: string | null }> {
@@ -143,7 +151,8 @@ export class Visual implements IVisual {
         this.bridge = {
             process: (spec, visiblePeriods, analysisOverride, flags) => {
                 const fs = this.formattingSettings;
-                const model = processMatrix(this.dataView, spec, this.host, this.host.locale || "pt-BR", {
+                // Lista de detalhe: sem seleção cruzada (as linhas não são nós da matriz do Power BI).
+                const model = processMatrix(this.dataView, spec, this.fromTable() ? NO_SELECTION_HOST : this.host, this.host.locale || "pt-BR", {
                     mode: fs.mode,
                     codeHierarchy: fs.codeHierarchy,
                     showGrandTotal: fs.showGrandTotal,
@@ -394,7 +403,8 @@ export class Visual implements IVisual {
             // Updates de redimensionar / troca de aba podem vir sem dados:
             // mantém os últimos dados bons em vez de apagar a tabela.
             const incoming = options.dataViews && options.dataViews[0];
-            if (incoming) this.dataView = incoming;
+            // Colunas de detalhe: lista do Power BI (consulta de tabela) vira matriz em memória.
+            if (incoming) this.dataView = isTableDataView(incoming) ? tableToMatrix(incoming) : incoming;
 
             // Dados grandes: o Power BI entrega em partes. Pede o restante
             // (agregando) até completar, como a matriz nativa.
@@ -402,7 +412,7 @@ export class Visual implements IVisual {
                 this.loadingMore = this.host.fetchMoreData(true);
             } else {
                 this.loadingMore = false;
-                if (incoming && DRILL_DISABLED) this.autoExpand();
+                if (incoming && DRILL_DISABLED && !this.fromTable()) this.autoExpand();
             }
             if (this.dataView) {
                 this.formattingSettings = this.formattingSettingsService.populateFormattingSettingsModel(
@@ -707,7 +717,12 @@ export class Visual implements IVisual {
      * Seleção conta + Ano › Mês da célula (filtra outros visuais e alimenta o drill-through).
      * Quando o mês foi montado a partir de dias, devolve uma seleção por dia.
      */
+    private fromTable(): boolean {
+        return !!(this.dataView as { fromTable?: boolean } | undefined)?.fromTable;
+    }
+
     private cellSelectionIds(row: ProcessedRow, col: ColumnModel): ISelectionId[] {
+        if (this.fromTable()) return [];
         const cacheKey = `${row.id}\u0001${col.id}`;
         const cached = this.cellIdCache.get(cacheKey);
         if (cached) return cached;

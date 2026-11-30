@@ -389,6 +389,8 @@ export function mergeOrder(nativeIds: string[], spec: FinancialSpec): string[] {
     const nativeSet = new Set(nativeIds);
     const result = spec.order.filter(id => nativeSet.has(id) || (spec.rows[id] && spec.rows[id].kind !== "native"));
     const present = new Set(result);
+    // Nenhuma nativa posicionada ainda (caso comum, ex.: listas grandes): ficam em bloco, na ordem.
+    if (!nativeIds.some(id => present.has(id))) return [...result, ...nativeIds];
     // Linhas nativas novas entram logo após a antecessora natural.
     nativeIds.forEach((id, i) => {
         if (present.has(id)) return;
@@ -1710,8 +1712,9 @@ export function processMatrix(
         }
     }
     const visibleRows = rows.filter(r => !removed.has(r.id));
+    const visibleParents = new Set(visibleRows.map(r => r.parentId).filter((x): x is string => !!x));
     visibleRows.forEach(r => {
-        if (r.hasChildren && !visibleRows.some(c => c.parentId === r.id)) r.hasChildren = false;
+        if (r.hasChildren && !visibleParents.has(r.id)) r.hasChildren = false;
     });
 
     // Avisos de referências quebradas para o Studio.

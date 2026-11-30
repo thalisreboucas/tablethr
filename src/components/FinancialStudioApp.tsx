@@ -163,22 +163,13 @@ const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?:
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const label = (p: PeriodInfo | undefined): string =>
         !p ? "—" : p.month !== undefined && p.year !== undefined ? `${months[p.month]}/${p.year}` : p.label;
+    const datedPeriods = periods.filter(p => p.year !== undefined);
     const dataCols = model.allColumns.filter(c => c.kind === "data" && !c.derived && !c.style.hidden).length;
     const rows = model.rows.filter(r => r.kind === "native").length;
     return (
         <div className="fs-datainfo" title="Aparece só no modo de edição">
-            Dados recebidos: {periods.length ? `${label(periods[0])} → ${label(periods[periods.length - 1])} · ` : ""}
+            Dados recebidos: {datedPeriods.length ? `${label(datedPeriods[0])} → ${label(datedPeriods[datedPeriods.length - 1])} · ` : "sem datas em Colunas · "}
             {dataCols} colunas · {rows} linhas recebidas (com subtotais)
-            {" · drill: "}
-            {!drill
-                ? "indisponível"
-                : (["rows", "columns"] as const)
-                      .map(k => {
-                          const d = drill[k];
-                          const n = k === "rows" ? "linhas" : "colunas";
-                          return !d ? `${n} –` : `${n} ${d.inferred ? "✓*" : "✓"}`;
-                      })
-                      .join(", ")}
         </div>
     );
 };

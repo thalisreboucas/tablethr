@@ -263,7 +263,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     }, [display, groupBy, data.columns, colsById]);
     const visibleCols = React.useMemo(() => {
         // Na Matriz, as colunas usadas nos grupos viram os cabeçalhos dos grupos.
-        let vis = data.columns.filter(c => !hiddenOf(c) && !activeGroups.includes(c.id));
+        let vis = data.columns.filter(c => !hiddenOf(c) && (config.repeatLabels || !activeGroups.includes(c.id)));
         if (colOrder && colOrder.length) {
             const pos = new Map(colOrder.map((id, i) => [id, i]));
             vis = vis
@@ -463,14 +463,20 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         if (!v) return "";
         if (v.num === null) return v.display;
         const f = fmtFor(c);
-        return f ? formatNumber(v.num, f, locale) : v.display;
+        if (f) return formatNumber(v.num, f, locale);
+        // Mesmo estilo de negativo do Financeiro: (1.234) quando o painel pede parênteses.
+        if (v.num < 0 && c.kind === "number" && theme.negativeStyle === "parens" && c.model?.measureFormat?.type !== "percent" && !c.model?.showAsPercent) {
+            return formatNumber(v.num, { ...(c.model?.measureFormat ?? { type: "auto" as const, decimals: 0 }), negative: "parens" } as NumberFormatSpec, locale);
+        }
+        return v.display;
     };
     const formatTotal = (c: TCol, n: number): string => {
         const f = fmtFor(c) ?? {
             ...(c.model?.measureFormat ?? { type: "auto" as const, decimals: 2, negative: "minus" as const }),
             ...(theme.valuePrefix && c.model?.measureFormat?.type !== "percent" ? { prefix: theme.valuePrefix } : {})
         };
-        return formatNumber(n, f, locale);
+        const pctCol = c.model?.measureFormat?.type === "percent" || !!c.model?.showAsPercent;
+        return formatNumber(n, { ...f, negative: !pctCol && theme.negativeStyle ? theme.negativeStyle : f.negative }, locale);
     };
     const pct = (n: number): string => `${n > 0 ? "+" : ""}${(n * 100).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
@@ -1215,7 +1221,15 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         const pctAdd = (model.showAs === "pctCol" || model.showAs === "pctTotal") && !!c.model?.showAsPercent;
         const summable = pctAdd || (c.kind === "number" && c.type !== "percent" && c.model?.measureFormat?.type !== "percent" && c.type !== "sparkline");
         if (!summable) return null;
-        return rows.reduce((s, r) => s + (r.values[c.id]?.num ?? 0), 0);
+        const agg = pctAdd ? "sum" : config.subtotalAgg ?? "sum";
+        if (agg === "sum") return rows.reduce((s, r) => s + (r.values[c.id]?.num ?? 0), 0);
+        const nums = rows.map(r => r.values[c.id]?.num).filter((n): n is number => typeof n === "number");
+        if (agg === "count") return nums.length;
+        if (!nums.length) return null;
+        if (agg === "avg") return nums.reduce((a, b) => a + b, 0) / nums.length;
+        if (agg === "min") return Math.min(...nums);
+        if (agg === "max") return Math.max(...nums);
+        return agg === "first" ? nums[0] : nums[nums.length - 1];
     };
     /**
      * AV / AH / YoY de um grupo ou do total: não dá para somar %, então usa o valor
@@ -1417,6 +1431,22 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 <label className="mx-check">
                                     <input type="checkbox" checked={config.groupSubtotals !== false} onChange={e => props.onConfig({ groupSubtotals: e.target.checked })} />
                                     Subtotais nos grupos (Matriz)
+                                </label>
+                                <label className="mx-field">
+                                    <span>Subtotais e Total: como agregar</span>
+                                    <select value={config.subtotalAgg ?? "sum"} onChange={e => props.onConfig({ subtotalAgg: e.target.value as MatrixConfig["subtotalAgg"] })}>
+                                        <option value="sum">Soma</option>
+                                        <option value="avg">Média</option>
+                                        <option value="min">Mínimo</option>
+                                        <option value="max">Máximo</option>
+                                        <option value="first">Primeiro</option>
+                                        <option value="last">Último</option>
+                                        <option value="count">Contagem</option>
+                                    </select>
+                                </label>
+                                <label className="mx-check">
+                                    <input type="checkbox" checked={!!config.repeatLabels} onChange={e => props.onConfig({ repeatLabels: e.target.checked })} />
+                                    Repetir rótulos dos grupos em cada linha
                                 </label>
                                 {!canEdit ? <div className="mx-hint">No relatório publicado essas opções valem só para você.</div> : null}
                             </div>
@@ -1862,7 +1892,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                     return (
                                                         <td
                                                             key={c.id}
-                                                            className={`mx-align-${alignOf(c)}${inSel(ri, gci) ? " mx-sel" : ""}`}
+                                                            className={`mx-align-${alignOf(c)}${inSel(ri, gci) ? " mx-sel" : ""}${!pctText && sum !== null && sum < 0 && theme.negativeRed !== false ? " mx-neg" : ""}`}
                                                             style={cfgOf(c).heatmap && sum !== null ? { background: heatColor(c, sum / Math.max(1, item.rows.length)) } : undefined}
                                                             onMouseDown={e => pickCell(ri, gci, e.shiftKey)}
                                                         >
@@ -1976,7 +2006,16 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 {!pageItems.length ? (
                                     <tr>
                                         <td colSpan={colSpan} className="mx-none">
-                                            Nenhuma linha com esses filtros.
+                                            {data.rows.length ? (
+                                                "Nenhuma linha com esses filtros."
+                                            ) : (
+                                                <>
+                                                    <b>O Power BI não enviou nenhuma linha.</b>
+                                                    <br />
+                                                    Confira se a medida tem valor no primeiro nível de Linhas (teste numa matriz nativa só com esse campo). Para uma lista de
+                                                    lançamentos, coloque Documento, Histórico, Data etc. em <b>Colunas de detalhe</b>.
+                                                </>
+                                            )}
                                         </td>
                                     </tr>
                                 ) : null}
@@ -1990,7 +2029,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                             const sum = sumOf(c, sorted);
                                             const pctText = analysisOf(c, sorted, null);
                                             return (
-                                                <td key={c.id} className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}`} style={pinned ? { left: stickyLeft[c.id] } : undefined}>
+                                                <td
+                                                    key={c.id}
+                                                    className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${i > 0 && !pctText && sum !== null && sum < 0 && theme.negativeRed !== false ? " mx-neg" : ""}`}
+                                                    style={pinned ? { left: stickyLeft[c.id] } : undefined}
+                                                >
                                                     {i === 0 ? "Total" : pctText ?? (sum !== null ? formatTotal(c, sum) : "")}
                                                 </td>
                                             );

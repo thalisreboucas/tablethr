@@ -756,6 +756,10 @@ export interface MatrixConfig {
     columnSearch?: boolean;
     /** Subtotais nas linhas de grupo (Matriz). */
     groupSubtotals?: boolean;
+    /** Como os subtotais dos grupos e a linha Total agregam: soma (padrão), média, mínimo, máximo, primeiro, último ou contagem. */
+    subtotalAgg?: "sum" | "avg" | "min" | "max" | "first" | "last" | "count";
+    /** Repete os rótulos dos grupos (ex.: Banco, Conta) em cada linha. */
+    repeatLabels?: boolean;
     /** Agrupar linhas por estas colunas (em ordem). Vazio/ausente = níveis do campo Linhas. */
     groupBy?: string[] | null;
     /** Gráfico de análise: ranking por dimensão ou evolução por período. */
