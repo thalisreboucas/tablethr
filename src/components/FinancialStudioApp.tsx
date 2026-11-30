@@ -27,7 +27,7 @@ import {
 import { cloneSpec, serializeSpec } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
 import { StudioEditor } from "./StudioEditor";
-import { PeriodFilter, PeriodSelection, PeriodUi, defaultSelection, hasDatePeriods, visibleKeys } from "./PeriodPicker";
+import { DEFAULT_PERIOD_UI, PeriodFilter, PeriodSelection, PeriodUi, defaultSelection, hasDatePeriods, visibleKeys } from "./PeriodPicker";
 import { ColumnMenu, MatrixToolbar } from "./MatrixControls";
 import { MatrixChart } from "./MatrixChart";
 import { BalanceSheetView } from "./BalanceSheetView";
@@ -134,7 +134,7 @@ const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?:
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const label = (p: PeriodInfo | undefined): string =>
         !p ? "—" : p.month !== undefined && p.year !== undefined ? `${months[p.month]}/${p.year}` : p.label;
-    const dataCols = model.allColumns.filter(c => c.kind === "data" && !c.derived).length;
+    const dataCols = model.allColumns.filter(c => c.kind === "data" && !c.derived && !c.style.hidden).length;
     const rows = model.rows.filter(r => r.kind === "native").length;
     return (
         <div className="fs-datainfo" title="Aparece só no modo de edição">
@@ -348,6 +348,42 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const matrixKey = JSON.stringify(matrixConfig);
     React.useEffect(() => setMConfig(matrixConfig), [matrixKey]); // eslint-disable-line
     const rootRef = React.useRef<HTMLDivElement>(null);
+
+    // ---- Exportar (CSV para Excel) no modo Financeiro ----
+    const [exportOk, setExportOk] = React.useState(false);
+    React.useEffect(() => {
+        let alive = true;
+        bridge.canExport().then(ok => alive && setExportOk(ok)).catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+        // eslint-disable-next-line
+    }, []);
+
+    // ---- Modo compacto (visual estreito): filtro vira Calendário e o resto vai para "Opções" ----
+    const [narrow, setNarrow] = React.useState(false);
+    const [toolsOpen, setToolsOpen] = React.useState(false);
+    const toolsRef = React.useRef<HTMLDivElement>(null);
+    React.useLayoutEffect(() => {
+        const el = rootRef.current;
+        if (!el) return undefined;
+        const upd = (): void => setNarrow(el.clientWidth > 0 && el.clientWidth < 720);
+        upd();
+        const ro = new ResizeObserver(upd);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+    React.useEffect(() => {
+        if (!toolsOpen) return undefined;
+        const close = (e: MouseEvent): void => {
+            if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) setToolsOpen(false);
+        };
+        document.addEventListener("mousedown", close);
+        return () => document.removeEventListener("mousedown", close);
+    }, [toolsOpen]);
+    React.useEffect(() => {
+        if (!narrow) setToolsOpen(false);
+    }, [narrow]);
     const chartBoxRef = React.useRef<HTMLDivElement>(null);
     const [chartBoxH, setChartBoxH] = React.useState(240);
     React.useLayoutEffect(() => {
@@ -440,6 +476,26 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     }, [openEditorRequested, studioCapable]);
 
     const showFilter = periodPicker && hasDatePeriods(periods) && selection !== null;
+
+    /** CSV no padrão do Excel em português: ";" entre colunas e vírgula decimal. */
+    const exportCsv = (): void => {
+        const esc = (t: string): string => (/[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
+        const cols = viewModel.columns;
+        const lines = [["Conta", ...cols.map(c => c.path.join(" / "))].map(esc).join(";")];
+        viewModel.rows
+            .filter(r => r.kind !== "separator")
+            .forEach(r => {
+                const cells = r.cells.map((c, i) => {
+                    const col = cols[i];
+                    if (c.display === null || c.display === undefined) return "";
+                    if (col?.derived && col.derived.type !== "total") return (c.text || "").replace(/[▲▼]\s?/g, "");
+                    return String(Math.round(c.display * 100) / 100).replace(".", ",");
+                });
+                lines.push([esc(`${"  ".repeat(r.depth || 0)}${r.label}`), ...cells.map(esc)].join(";"));
+            });
+        const name = (model.rowLevelNames[0] || "tabela").replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "tabela";
+        bridge.exportFile("\ufeff" + lines.join("\r\n"), `${name}.csv`);
+    };
     const rowDrill = !studioOpen && hasDrill(drill?.rows) ? drill!.rows : null;
     const colDrill = !studioOpen && hasDrill(drill?.columns) ? drill!.columns : null;
     // Agrupar colunas dentro do visual (funciona mesmo sem drill do Power BI).
@@ -466,9 +522,32 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         >
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
             {showFilter || topDrill || (analysisToggles && !isMatrix && !bsSides) || (hasTree && !mxTable) || model.hasAdjustments ? (
-                <div className={`fs-topline fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}`}>
-                    {showFilter ? <PeriodFilter periods={periods} selection={selection!} onChange={pickSelection} ui={periodUi} /> : <div className="fs-period" />}
-                    <div className="fs-topline-tools">
+                <div className={`fs-topline fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}${narrow ? " fs-topline-narrow" : ""}`}>
+                    {showFilter ? (
+                        <PeriodFilter
+                            periods={periods}
+                            selection={selection!}
+                            onChange={pickSelection}
+                            ui={narrow ? { ...(periodUi ?? DEFAULT_PERIOD_UI), control: "calendar" } : periodUi}
+                        />
+                    ) : (
+                        <div className="fs-period" />
+                    )}
+                    <div className="fs-compact-wrap" ref={toolsRef}>
+                    {narrow ? (
+                        <div className="fs-months fs-compact-btn">
+                            <button
+                                type="button"
+                                className={`fs-month${toolsOpen ? " active" : ""}`}
+                                aria-expanded={toolsOpen}
+                                title="Linhas, colunas, totais e análises"
+                                onClick={() => setToolsOpen(o => !o)}
+                            >
+                                ⋯ Opções
+                            </button>
+                        </div>
+                    ) : null}
+                    <div className={`fs-topline-tools${narrow ? ` fs-compact-tools${toolsOpen ? " open" : ""}` : ""}`}>
                     {topDrill ? (
                         <div className="fs-atoggles fs-drills">
                             {rowDrill ? (
@@ -492,6 +571,13 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             ) : colDrill ? (
                                 <DrillControl role="columns" drill={colDrill} onDrill={bridge.drill} />
                             ) : null}
+                        </div>
+                    ) : null}
+                    {exportOk && !isMatrix && !studioOpen ? (
+                        <div className="fs-atoggles">
+                            <button type="button" className="fs-chip" title="Baixar a tabela como está na tela (CSV para Excel)" onClick={exportCsv}>
+                                ⤓ Exportar
+                            </button>
                         </div>
                     ) : null}
                     {canEdit && !studioOpen && (totalsOverride || analysisOverride || groupYears !== groupYearsDefault) ? (
@@ -599,6 +685,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             ))}
                         </div>
                     ) : null}
+                    </div>
                     </div>
                 </div>
             ) : null}

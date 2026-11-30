@@ -1,0 +1,165 @@
+/**
+ * Agrupamento de colunas: dias → meses, meses → anos e ordem cronológica.
+ */
+
+import powerbi from "powerbi-visuals-api";
+import { DataColumnInfo, NativeRow } from "./engineTypes";
+import { MON_SHORT, MONTH_NAMES, parsePeriod } from "./periods";
+
+import DataViewMatrixNode = powerbi.DataViewMatrixNode;
+
+// ---------------------------------------------------------------------------
+// Data nas colunas → Ano › Mês
+// ---------------------------------------------------------------------------
+
+/**
+ * Se as colunas vierem por dia/trimestre (ou data crua), agrupa em Ano › Mês.
+ * Soma os valores (fluxos: DRE/DFC) ou pega o último (saldos: Balanço).
+ */
+export function groupColumnsByMonth(
+    dataCols: DataColumnInfo[],
+    natives: NativeRow[],
+    mode: "sum" | "last",
+    measureCount: number,
+    valueSourceName: (vsi: number) => string
+): { dataCols: DataColumnInfo[]; natives: NativeRow[]; grouped: boolean } {
+    const info = dataCols.map(dc => {
+        const parts = measureCount > 1 ? dc.path.slice(0, -1) : dc.path;
+        return { dc, ym: parsePeriod(parts), parts };
+    });
+    const usable = info.filter(x => !x.dc.isSubtotal);
+    if (!usable.length || usable.some(x => x.ym.year === undefined || x.ym.month === undefined)) {
+        return { dataCols, natives, grouped: false };
+    }
+    const groups = new Map<string, { year: number; month: number; vsi: number; idx: number[]; lins: DataViewMatrixNode[][] }>();
+    usable.forEach(x => {
+        const key = `${x.dc.valueSourceIndex}|${x.ym.year}|${x.ym.month}`;
+        const g = groups.get(key) ?? { year: x.ym.year as number, month: x.ym.month as number, vsi: x.dc.valueSourceIndex, idx: [], lins: [] };
+        g.idx.push(dataCols.indexOf(x.dc));
+        // Caminho até o nível onde o mês aparece (Ano › Trimestre › Mês), sem o dia.
+        const lin = x.dc.lineage;
+        if (lin && lin.length) {
+            let k = x.parts.length - 1;
+            for (let i = 0; i < x.parts.length; i++) {
+                const p = parsePeriod(x.parts.slice(0, i + 1));
+                if (p.year !== undefined && p.month !== undefined) {
+                    k = i;
+                    break;
+                }
+            }
+            g.lins.push(lin.slice(0, Math.min(lin.length, k + 1)));
+        }
+        groups.set(key, g);
+    });
+    const alreadyMonthly = Array.from(groups.values()).every(g => g.idx.length === 1) && usable.every(x => x.parts.length <= 2);
+    if (alreadyMonthly) return { dataCols, natives, grouped: false };
+
+    const ordered = Array.from(groups.values()).sort((a, b) => a.year - b.year || a.month - b.month || a.vsi - b.vsi);
+    const newCols: DataColumnInfo[] = ordered.map(g => {
+        // Mesmo nó de mês em todos os dias → seleciona o mês; senão, seleciona todos os dias do mês.
+        const lastNodes = Array.from(new Set(g.lins.map(l => l[l.length - 1])));
+        const single = g.lins.length > 0 && lastNodes.length === 1;
+        return {
+            leafIndex: -1,
+            valueSourceIndex: g.vsi,
+            isSubtotal: false,
+            path: measureCount > 1 ? [String(g.year), MONTH_NAMES[g.month], valueSourceName(g.vsi)] : [String(g.year), MONTH_NAMES[g.month]],
+            node: single ? lastNodes[0] : undefined,
+            lineage: single ? g.lins[0] : undefined,
+            lineages: !single && g.lins.length ? g.lins : undefined
+        };
+    });
+    const newNatives = natives.map(n => {
+        const values = ordered.map(g => {
+            const vals = g.idx.map(i => n.values[i]).filter((v): v is number => v !== null && v !== undefined);
+            if (!vals.length) return null;
+            return mode === "last" ? vals[vals.length - 1] : vals.reduce((a, b) => a + b, 0);
+        });
+        return { ...n, values, hasValues: n.hasValues || values.some(v => v !== null) };
+    });
+    return { dataCols: newCols, natives: newNatives, grouped: true };
+}
+
+/** Plano para juntar colunas de mês em colunas de ano (mesma medida). */
+export interface YearPlan {
+    cols: DataColumnInfo[];
+    groups: number[][];
+    meta: { year: number; vsi: number }[];
+    /** Mês (0–11) de cada coluna mensal original. */
+    monthOf: (number | undefined)[];
+}
+
+
+/** "jan–nov" quando o ano não tem os 12 meses (ou tem buracos). */
+export function monthsNote(months: (number | undefined)[]): string | undefined {
+    const ms = Array.from(new Set(months.filter((m): m is number => m !== undefined))).sort((a, b) => a - b);
+    if (!ms.length || ms.length === 12) return undefined;
+    const contiguous = ms.every((m, i) => i === 0 || m === ms[i - 1] + 1);
+    if (ms.length === 1) return MON_SHORT[ms[0]];
+    return contiguous ? `${MON_SHORT[ms[0]]}–${MON_SHORT[ms[ms.length - 1]]}` : `${ms.length} meses`;
+}
+
+export function planYearGroups(dataCols: DataColumnInfo[], measureCount: number, valueSourceName: (vsi: number) => string): YearPlan | null {
+    const info = dataCols.map((dc, i) => {
+        const parts = measureCount > 1 ? dc.path.slice(0, -1) : dc.path;
+        return { dc, i, ym: parsePeriod(parts) };
+    });
+    const usable = info.filter(x => !x.dc.isSubtotal);
+    if (!usable.length || usable.some(x => x.ym.year === undefined)) return null;
+    if (!usable.some(x => x.ym.month !== undefined)) return null; // já está em anos
+    const map = new Map<string, { year: number; vsi: number; idx: number[] }>();
+    usable.forEach(x => {
+        const key = `${x.ym.year}|${x.dc.valueSourceIndex}`;
+        const g = map.get(key) ?? { year: x.ym.year as number, vsi: x.dc.valueSourceIndex, idx: [] };
+        g.idx.push(x.i);
+        map.set(key, g);
+    });
+    const ordered = Array.from(map.values()).sort((a, b) => a.year - b.year || a.vsi - b.vsi);
+    const cols = ordered.map(g => {
+        // Nó do ano (1º nível da linhagem): seleção, drill-through e dica continuam funcionando.
+        const yearNodes = Array.from(new Set(g.idx.map(i => dataCols[i].lineage?.[0]).filter((n): n is DataViewMatrixNode => !!n)));
+        const yearNode = yearNodes.length === 1 ? yearNodes[0] : undefined;
+        const col: DataColumnInfo = {
+            leafIndex: -1,
+            valueSourceIndex: g.vsi,
+            isSubtotal: false,
+            path: measureCount > 1 ? [String(g.year), valueSourceName(g.vsi)] : [String(g.year)],
+            node: yearNode,
+            lineage: yearNode ? [yearNode] : undefined,
+            monthCount: g.idx.length,
+            note: monthsNote(g.idx.map(i => info[i].ym.month))
+        };
+        return col;
+    });
+    return { cols, groups: ordered.map(g => g.idx), meta: ordered.map(g => ({ year: g.year, vsi: g.vsi })), monthOf: info.map(x => x.ym.month) };
+}
+
+/**
+ * A consulta vem do ano mais novo para o mais antigo (para o limite de colunas
+ * do Power BI cortar os anos velhos). Aqui reorganizamos em ordem cronológica
+ * para AH, YoY e PREV compararem com o período anterior correto.
+ */
+export function sortColumnsChronologically(
+    dataCols: DataColumnInfo[],
+    natives: NativeRow[],
+    measureCount: number
+): { dataCols: DataColumnInfo[]; natives: NativeRow[] } {
+    const keyed = dataCols.map((dc, i) => {
+        const parts = measureCount > 1 ? dc.path.slice(0, -1) : dc.path;
+        const ym = parsePeriod(dc.isSubtotal ? parts.slice(0, 1) : parts);
+        return { dc, i, year: ym.year, month: dc.isSubtotal ? 99 : ym.month ?? -1 };
+    });
+    // Precisa reconhecer o ano na maioria das colunas; as não reconhecidas vão para o fim.
+    const known = keyed.filter(k => k.year !== undefined).length;
+    if (known < Math.max(1, Math.ceil(keyed.length / 2))) return { dataCols, natives };
+    const sorted = keyed.slice().sort((a, b) => {
+        if (a.year === undefined || b.year === undefined) return a.year === undefined ? (b.year === undefined ? a.i - b.i : 1) : -1;
+        return a.year - b.year || a.month - b.month || a.i - b.i;
+    });
+    if (sorted.every((k, idx) => k.i === idx)) return { dataCols, natives };
+    const order = sorted.map(k => k.i);
+    return {
+        dataCols: order.map(i => dataCols[i]),
+        natives: natives.map(n => ({ ...n, values: order.map(i => n.values[i] ?? null), ...(n.texts ? { texts: order.map(i => n.texts?.[i] ?? null) } : {}) }))
+    };
+}
