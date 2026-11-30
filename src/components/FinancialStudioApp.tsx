@@ -33,6 +33,7 @@ import { MatrixChart } from "./MatrixChart";
 import { BalanceSheetView } from "./BalanceSheetView";
 import { MatrixTable } from "./MatrixTable";
 import { applyViewOps } from "../engine/viewOps";
+import { QuickBar, QuickBarProps } from "./QuickBar";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, RowExpandControl, hasDrill } from "./DrillControl";
 
 export type { DrillInfo };
@@ -477,6 +478,19 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
 
     const showFilter = periodPicker && hasDatePeriods(periods) && selection !== null;
 
+    /** Botões rápidos (Σ Total, Média, posição, AV/AH/YoY): mesmos no Financeiro e na Matriz. */
+    const quickProps: QuickBarProps = {
+        total: effTotal,
+        average: effAverage,
+        position: effPosition,
+        showPosition: (model.yearGroup === "grouped" ? effAverage : effTotal || effAverage) && model.periods.length > 1,
+        onTotals: patch => setTotalsOverride(prev => ({ ...(prev ?? {}), ...patch })),
+        analysis: { vertical: !!effAnalysis.vertical, horizontal: !!effAnalysis.horizontal, yoy: !!effAnalysis.yoy },
+        onAnalysis: (k, on) => setAnalysisOverride(prev => ({ ...(prev ?? {}), [k]: on })),
+        totalTitle: statementType === "balance" ? "Coluna Saldo: último período" : "Coluna Total: soma dos períodos visíveis",
+        yoyMissing
+    };
+
     /** CSV no padrão do Excel em português: ";" entre colunas e vírgula decimal. */
     const exportCsv = (): void => {
         const esc = (t: string): string => (/[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
@@ -508,6 +522,11 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     }, [model.yearGroup]);
     // Na Matriz os controles ficam na barra da própria tabela.
     const topDrill = !mxTable && !bsSides && !!(rowDrill || colDrill || showYearGroup || hasTree);
+    const saveVisible = canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault);
+    /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
+    const topTools =
+        topDrill || (analysisToggles && !isMatrix && !bsSides) || (exportOk && !isMatrix && !studioOpen) || model.hasAdjustments || saveVisible || (hasTree && !mxTable && bsSides);
+
 
     return (
         <div
@@ -522,7 +541,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         >
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
             {showFilter || topDrill || (analysisToggles && !isMatrix && !bsSides) || (hasTree && !mxTable) || model.hasAdjustments ? (
-                <div className={`fs-topline fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}${narrow ? " fs-topline-narrow" : ""}`}>
+                <div className={`fs-topline fs-bar fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}${narrow ? " fs-topline-narrow" : ""}`}>
                     {showFilter ? (
                         <PeriodFilter
                             periods={periods}
@@ -534,7 +553,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                         <div className="fs-period" />
                     )}
                     <div className="fs-compact-wrap" ref={toolsRef}>
-                    {narrow ? (
+                    {narrow && topTools ? (
                         <div className="fs-months fs-compact-btn">
                             <button
                                 type="button"
@@ -573,7 +592,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             ) : null}
                         </div>
                     ) : null}
-                    {canEdit && !studioOpen && (totalsOverride || analysisOverride || groupYears !== groupYearsDefault) ? (
+                    {saveVisible ? (
                         <div className="fs-atoggles">
                             <button
                                 type="button"
@@ -619,65 +638,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             </button>
                         </div>
                     ) : null}
-                    {analysisToggles && !isMatrix && !bsSides ? (
-                        <div className="fs-atoggles" role="group" aria-label="Colunas de total">
-                            <button
-                                type="button"
-                                className={`fs-chip${effTotal ? " active" : ""}`}
-                                title={statementType === "balance" ? "Coluna Saldo: último período" : "Coluna Total: soma dos períodos visíveis"}
-                                onClick={() => setTotalsOverride(prev => ({ ...(prev ?? {}), column: !effTotal }))}
-                            >
-                                Σ Total
-                            </button>
-                            <button
-                                type="button"
-                                className={`fs-chip${effAverage ? " active" : ""}`}
-                                title="Coluna Média: soma dos períodos visíveis ÷ número de períodos"
-                                onClick={() => setTotalsOverride(prev => ({ ...(prev ?? {}), average: !effAverage }))}
-                            >
-                                x̄ Média
-                            </button>
-                            {(model.yearGroup === "grouped" ? effAverage : effTotal || effAverage) && model.periods.length > 1 ? (
-                                <div className="fs-months fs-tpos" role="group" aria-label="Onde ficam Total e Média">
-                                    {([
-                                        ["end", "Geral", "Total / Média só no final"],
-                                        ["year", "Por ano", "Total / Média no fim de cada ano"],
-                                        ["both", "Ambos", "No fim de cada ano e geral no final"]
-                                    ] as [TotalsPosition, string, string][]).map(([k, label, title]) => (
-                                        <button
-                                            key={k}
-                                            type="button"
-                                            className={`fs-month${effPosition === k ? " active" : ""}`}
-                                            title={title}
-                                            onClick={() => setTotalsOverride(prev => ({ ...(prev ?? {}), position: k }))}
-                                        >
-                                            {label}
-                                        </button>
-                                    ))}
-                                </div>
-                            ) : null}
-                        </div>
-                    ) : null}
-                    {analysisToggles && !isMatrix && !bsSides ? (
-                        <div className="fs-atoggles" role="group" aria-label="Análises">
-                            {([
-                                ["vertical", "AV %", "Análise vertical: % sobre a linha base"],
-                                ["horizontal", "AH %", "Variação contra o período anterior"],
-                                ["yoy", "YoY %", "Variação contra o mesmo mês do ano anterior"]
-                            ] as ["vertical" | "horizontal" | "yoy", string, string][]).map(([k, label, title]) => (
-                                <button
-                                    key={k}
-                                    type="button"
-                                    className={`fs-chip${effAnalysis[k] ? " active" : ""}`}
-                                    title={k === "yoy" && yoyMissing ? "O ano anterior não chegou ao visual: inclua-o no filtro do Power BI" : title}
-                                    onClick={() => setAnalysisOverride(prev => ({ ...(prev ?? {}), [k]: !effAnalysis[k] }))}
-                                >
-                                    {label}
-                                    {k === "yoy" && yoyMissing ? " !" : ""}
-                                </button>
-                            ))}
-                        </div>
-                    ) : null}
+                    {analysisToggles && !isMatrix && !bsSides ? <QuickBar {...quickProps} /> : null}
                     {exportOk && !isMatrix && !studioOpen ? (
                         <div className="fs-atoggles fs-export">
                             <button type="button" className="fs-chip" title="Baixar a tabela como está na tela (CSV para Excel)" onClick={exportCsv}>
@@ -709,6 +670,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     showAverageColumn={showAverageColumn}
                     onTotals={bridge.setTotals}
                     drill={studioOpen ? null : { rows: rowDrill, columns: colDrill }}
+                    quick={studioOpen ? undefined : { ...quickProps, compact: narrow }}
+                    barClass={`fs-bar fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}`}
                     yearGroup={showYearGroup ? model.yearGroup : undefined}
                     totalsPosition={totalsPosition}
                     averageBase={averageBase}

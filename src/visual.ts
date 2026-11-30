@@ -157,7 +157,10 @@ export class Visual implements IVisual {
                     groupYears: !!flags?.groupYears,
                     totalsPosition: flags?.totalsPosition ?? fs.totalsPosition,
                     averageBase: fs.averageBase,
-                    analysis: fs.mode === "matrix" ? undefined : { ...fs.analysisOptions, ...(analysisOverride ?? {}) },
+                    analysis:
+                        fs.mode === "matrix"
+                            ? { ...fs.analysisOptions, ...(analysisOverride ?? {}), display: "columns" }
+                            : { ...fs.analysisOptions, ...(analysisOverride ?? {}) },
                     monthGrouping: fs.statementType === "balance" ? "last" : fs.statementType === "dre" ? "sum" : null,
                     yearsDescending: fs.yearsDescending,
                     columnOrder: fs.columnOrder,

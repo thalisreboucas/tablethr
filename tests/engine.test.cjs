@@ -107,3 +107,24 @@ test("[11] Total/Média do ano levam o nó do ano (clique filtra o ano)", () => 
     const geral = model.columns.find(c => c.id === "t:0");
     assert.equal(geral.matrixNodes, undefined);
 });
+
+test("Matriz: AV / AH aparecem como colunas de % na tabela", () => {
+    const path = require("node:path");
+    const { buildTable } = require(path.join(process.env.TEST_BUILD, "engine", "tableModel.js"));
+    const an = { vertical: true, verticalBase: "", horizontal: true, horizontalMode: "previous", yoy: false, display: "columns", decimals: 1 };
+    const model = run(build({ rows: [["Receita", (y, mi) => 100 + mi], ["Despesa", () => -50]] }), { mode: "matrix", analysis: an, totalColumn: "sum", averageColumn: true });
+    const cfg = { columns: {}, microCharts: [], views: [] };
+    const t = buildTable(model, cfg, "pt-BR");
+    const labels = t.columns.map(c => c.label);
+    assert.ok(labels.includes("AV %") && labels.includes("AH %"), labels.join(","));
+    const av = t.columns.find(c => c.label === "AV %");
+    assert.equal(av.type, "percent");
+    const desp = t.rows.find(r => r.row.label === "Despesa");
+    assert.ok(desp.values[av.id].num < 0);
+});
+
+test("Matriz: Total e Média por ano também no modo Matriz", () => {
+    const model = run(build({ rows: [["Receita", () => 10]] }), { mode: "matrix", totalColumn: "sum", averageColumn: true, totalsPosition: "both" });
+    const heads = model.columns.map(c => c.path.join("/"));
+    assert.ok(heads.includes("2026/Total 2026") && heads.includes("2026/Média 2026") && heads.includes("Total"), heads.join(" | "));
+});

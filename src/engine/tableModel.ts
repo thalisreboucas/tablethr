@@ -118,7 +118,10 @@ export function buildTable(model: ProcessedModel, config: MatrixConfig, locale: 
     });
     // Coluna Total só faz sentido quando a medida aparece em mais de uma coluna (ex.: meses).
     const dataCols = model.columns.filter(
-        c => c.kind === "data" && (!c.derived || (c.derived.type === "total" && (perMeasure.get(c.valueSourceIndex) ?? 0) > 1))
+        c =>
+            (c.kind === "data" && (!c.derived || (c.derived.type === "total" && (perMeasure.get(c.valueSourceIndex) ?? 0) > 1))) ||
+            // AV / AH / YoY ligados na barra: colunas de % ao lado do valor.
+            (c.kind === "calculated" && (c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy"))
     );
 
     const cols: TCol[] = [];
@@ -148,7 +151,7 @@ export function buildTable(model: ProcessedModel, config: MatrixConfig, locale: 
         const label = cfg.label || parts[parts.length - 1];
         const group = parts.length > 1 ? parts.slice(0, -1).join(" · ") : undefined;
         const auto = inferType(label, kind, texts, "data");
-        const fmtPercent = c.measureFormat?.type === "percent";
+        const fmtPercent = c.measureFormat?.type === "percent" || (!!c.derived && c.derived.type !== "total");
         cols.push({
             id: c.id,
             label,

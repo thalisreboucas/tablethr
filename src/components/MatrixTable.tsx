@@ -22,6 +22,7 @@ import {
     AverageBase
 } from "../types/financialTypes";
 import { formatNumber } from "../engine/formatter";
+import { TOTAL_ROW_ID } from "../engine/matrixProcessor";
 import { newId } from "../engine/specStore";
 import {
     RowPredicate,
@@ -44,6 +45,7 @@ import { MatrixColumnSettings } from "./MatrixColumnSettings";
 import { InsightKind, MatrixInsightChart } from "./MatrixInsightChart";
 import type { MatrixEditorApi } from "./StudioEditor";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, hasDrill } from "./DrillControl";
+import { QuickBar, QuickBarProps } from "./QuickBar";
 
 export interface MatrixTableBridge {
     select: (row: ProcessedRow, multi: boolean) => void;
@@ -86,6 +88,10 @@ export interface MatrixTableProps {
     /** Agrupar colunas por ano dentro do visual. */
     yearGroup?: "available" | "grouped";
     onGroupYears?: (grouped: boolean) => void;
+    /** Σ Total, Média, posição e AV / AH / YoY (mesmos botões do Financeiro). */
+    quick?: QuickBarProps;
+    /** Cores e formato da barra (fs-bar fs-color-* fs-shape-*). */
+    barClass?: string;
 }
 
 const PAGE_SIZES = [10, 25, 50, 100, 0];
@@ -568,7 +574,9 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     // ---- Exportar ----
     const doExport = (): void => {
         const name = (config.title || "tabela").replace(/[^\w\- ]+/g, "").trim() || "tabela";
-        props.bridge.exportFile(toCsv(visibleCols, sorted), `${name}.csv`);
+        // Níveis agrupados (ex.: Fluxo de Caixa) entram no arquivo como colunas, antes das demais.
+        const groupCols = activeGroups.map(id => colsById.get(id)).filter((c): c is TCol => !!c && !visibleCols.includes(c));
+        props.bridge.exportFile(toCsv([...groupCols, ...visibleCols], sorted), `${name}.csv`);
     };
 
     // ---- Subtítulo ----
@@ -760,6 +768,30 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         if (!summable) return null;
         return rows.reduce((s, r) => s + (r.values[c.id]?.num ?? 0), 0);
     };
+    /**
+     * AV / AH / YoY de um grupo ou do total: não dá para somar %, então usa o valor
+     * já calculado pelo motor para a conta-pai (mesmo caminho de níveis) ou para a linha Total.
+     */
+    const analysisOf = (c: TCol, rows: TRow[], depth: number | null): string | null => {
+        const t = c.model?.derived?.type;
+        if (t !== "av" && t !== "ah" && t !== "yoy") return null;
+        const ci = model.columns.indexOf(c.model!);
+        if (ci < 0) return null;
+        if (depth === null) {
+            const tot = model.rows.find(r => r.id === TOTAL_ROW_ID);
+            return tot?.cells[ci]?.text || null;
+        }
+        // Só quando os grupos seguem os níveis do campo Linhas, na ordem.
+        const expected = Array.from({ length: depth + 1 }, (_, i) => `lvl:${i}`);
+        if (expected.some((id, i) => activeGroups[i] !== id)) return null;
+        const path = rows[0]?.row.pathLabels;
+        if (!path) return null;
+        const parent = model.rows.find(
+            r => r.hasChildren && r.pathLabels && r.pathLabels.length === depth + 1 && r.pathLabels.every((x, i) => x === path[i])
+        );
+        return parent?.cells[ci]?.text || null;
+    };
+
     const renderGroupValue = (item: { col: TCol; value: TValue | undefined; rows: TRow[] }): React.ReactNode => {
         const c = item.col;
         if (!item.value?.display) return <span className="mx-empty">(vazio)</span>;
@@ -811,7 +843,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 </div>
             </div>
 
-            <div className="mx-toolbar">
+            <div className={`mx-toolbar ${props.barClass ?? ""}`}>
                 <label className="mx-search">
                     <span className="mx-search-icon">⌕</span>
                     <input value={search} placeholder="Buscar em tudo…" onChange={e => setSearch(e.target.value)} />
@@ -828,6 +860,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     {props.yearGroup && props.onGroupYears && !editor ? (
                         <ColumnGroupControl grouped={props.yearGroup === "grouped"} onChange={props.onGroupYears} className="mx-drill" />
                     ) : null}
+                    {props.quick && !editor ? <QuickBar {...props.quick} /> : null}
                     {props.onDrill && !editor && !props.yearGroup && hasDrill(props.drill?.columns) ? (
                         <DrillControl role="columns" drill={props.drill!.columns!} onDrill={props.onDrill} className="mx-drill" />
                     ) : null}
@@ -868,13 +901,21 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 </label>
                                 {props.onTotals ? (
                                     <label className="mx-check">
-                                        <input type="checkbox" checked={!!props.showColumnTotal} onChange={e => props.onTotals?.({ column: e.target.checked })} />
+                                        <input
+                                            type="checkbox"
+                                            checked={props.quick ? props.quick.total : !!props.showColumnTotal}
+                                            onChange={e => (props.quick ? props.quick.onTotals({ column: e.target.checked }) : props.onTotals?.({ column: e.target.checked }))}
+                                        />
                                         Coluna Total (soma dos períodos)
                                     </label>
                                 ) : null}
                                 {props.onTotals ? (
                                     <label className="mx-check">
-                                        <input type="checkbox" checked={!!props.showAverageColumn} onChange={e => props.onTotals?.({ average: e.target.checked })} />
+                                        <input
+                                            type="checkbox"
+                                            checked={props.quick ? props.quick.average : !!props.showAverageColumn}
+                                            onChange={e => (props.quick ? props.quick.onTotals({ average: e.target.checked }) : props.onTotals?.({ average: e.target.checked }))}
+                                        />
                                         Coluna Média (média dos períodos)
                                     </label>
                                 ) : null}
@@ -883,8 +924,12 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         <label className="mx-field">
                                             <span>Total e Média: onde ficam</span>
                                             <select
-                                                value={props.totalsPosition ?? "both"}
-                                                onChange={e => props.onTotals?.({ position: e.target.value as TotalsPosition })}
+                                                value={props.quick ? props.quick.position : props.totalsPosition ?? "both"}
+                                                onChange={e =>
+                                                    props.quick
+                                                        ? props.quick.onTotals({ position: e.target.value as TotalsPosition })
+                                                        : props.onTotals?.({ position: e.target.value as TotalsPosition })
+                                                }
                                             >
                                                 <option value="end">Só no final (geral)</option>
                                                 <option value="year">No fim de cada ano</option>
@@ -1045,8 +1090,8 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     ) : null}
                     {!activeGroups.length ? <span className="mx-insight-hint">Nenhum agrupamento: todas as linhas aparecem soltas.</span> : null}
                     {activeGroups.length ? (
-                        <button type="button" className="mx-link mx-danger" title="Tirar todos os níveis" onClick={() => applyGroupBy([])}>
-                            nenhum
+                        <button type="button" className="mx-link" title="Mostrar todas as linhas soltas, sem grupos" onClick={() => applyGroupBy([])}>
+                            sem agrupar
                         </button>
                     ) : null}
                     {activeGroups.length ? (
@@ -1245,16 +1290,22 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         return (
                                             <tr key={`g:${item.key}`} className={`mx-group mx-group-d${item.depth}`} onClick={() => toggleGroup(item.key)}>
                                                 {config.expandable ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
-                                                <td colSpan={groupSpan} className="mx-sticky mx-group-label" style={{ left: lead, paddingLeft: 10 + item.depth * 18 }}>
+                                                <td
+                                                    colSpan={groupSpan}
+                                                    className="mx-sticky mx-group-label"
+                                                    style={{ left: lead, paddingLeft: 10 + item.depth * 18 }}
+                                                    title={item.value?.display || undefined}
+                                                >
                                                     <span className="mx-group-caret">{open ? "▾" : "▸"}</span>
                                                     {renderGroupValue(item)}
                                                     <span className="mx-group-count">{item.rows.length}</span>
                                                 </td>
                                                 {visibleCols.slice(groupSpan).map(c => {
                                                     const sum = config.groupSubtotals === false ? null : sumOf(c, item.rows);
+                                                    const pctText = config.groupSubtotals === false ? null : analysisOf(c, item.rows, item.depth);
                                                     return (
                                                         <td key={c.id} className={`mx-align-${alignOf(c)}`}>
-                                                            {sum !== null ? formatTotal(c, sum) : ""}
+                                                            {pctText ?? (sum !== null ? formatTotal(c, sum) : "")}
                                                         </td>
                                                     );
                                                 })}
@@ -1306,6 +1357,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                             key={c.id}
                                                             className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${c.source === "level" && c.level === 0 && !activeGroups.length ? " mx-primary" : ""}${v?.note ? " mx-has-note" : ""}${editor?.activeCell && c.model && editor.activeCell.rowId === r.id && editor.activeCell.colId === c.model.id ? " mx-active-cell" : ""}`}
                                                             style={{ ...(pinned ? { left: stickyLeft[c.id] } : {}), ...indent, ...style }}
+                                                            title={c.kind === "text" && v?.display ? v.display : undefined}
                                                             onClick={
                                                                 c.model && c.model.valueSourceIndex >= 0
                                                                     ? e => {
@@ -1369,9 +1421,10 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         {visibleCols.map((c, i) => {
                                             const pinned = stickyLeft[c.id] !== undefined;
                                             const sum = sumOf(c, sorted);
+                                            const pctText = analysisOf(c, sorted, null);
                                             return (
                                                 <td key={c.id} className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}`} style={pinned ? { left: stickyLeft[c.id] } : undefined}>
-                                                    {i === 0 ? "Total" : sum !== null ? formatTotal(c, sum) : ""}
+                                                    {i === 0 ? "Total" : pctText ?? (sum !== null ? formatTotal(c, sum) : "")}
                                                 </td>
                                             );
                                         })}
