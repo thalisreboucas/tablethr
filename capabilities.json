@@ -903,6 +903,86 @@
                     }
                 }
             }
+        },
+        "buttons": {
+            "displayName": "Botões da barra",
+            "properties": {
+                "years": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "months": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "periodMenu": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "rows": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "columns": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "total": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "average": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "position": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "av": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "ah": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "yoy": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showAs": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "exportBtn": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "adjustments": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "save": {
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
         }
     },
     "subtotals": {

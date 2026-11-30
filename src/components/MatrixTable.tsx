@@ -91,6 +91,8 @@ export interface MatrixTableProps {
     /** Agrupar colunas por ano dentro do visual. */
     yearGroup?: "available" | "grouped";
     onGroupYears?: (grouped: boolean) => void;
+    /** Botão Exportar liberado no painel "Botões da barra". */
+    showExportBtn?: boolean;
     /** Clique no ano do cabeçalho: abre/fecha os meses daquele ano. */
     onYearToggle?: (year: number) => void;
     /** Σ Total, Média, posição e AV / AH / YoY (mesmos botões do Financeiro). */
@@ -1536,7 +1538,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             ) : null}
                         </span>
                     ) : null}
-                    {config.showExport ? <ExportButton variant="mx" onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} /> : null}
+                    {config.showExport && props.showExportBtn !== false ? <ExportButton variant="mx" onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} /> : null}
                 </div>
             </div>
 

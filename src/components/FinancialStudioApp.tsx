@@ -35,6 +35,7 @@ import { BalanceSheetView } from "./BalanceSheetView";
 import { MatrixTable } from "./MatrixTable";
 import { applyViewOps } from "../engine/viewOps";
 import { QuickBar, QuickBarProps } from "./QuickBar";
+import { ALL_BUTTONS, BarButtons } from "../types/barButtons";
 import { EXPORT_BLOCKED_MSG, ExportButton, copyText } from "./ExportButton";
 import { exportFromModel } from "../export/fromModel";
 import { buildXlsx } from "../export/xlsx";
@@ -135,6 +136,8 @@ export interface FinancialStudioAppProps {
     showCharts?: boolean;
     /** Mostra os botões AV / AH / YoY na tabela. */
     analysisToggles?: boolean;
+    /** Botões que aparecem na barra (painel "Botões da barra"). */
+    buttons?: BarButtons;
     /** Botão flutuante "fx Editar" (o Editar do menu do visual continua funcionando). */
     showEditButton?: boolean;
     /** Selo "Dados recebidos" no modo de edição. */
@@ -205,6 +208,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     balanceKpis = true,
     showCharts = true,
     analysisToggles,
+    buttons = ALL_BUTTONS,
     showEditButton = false,
     showDataInfo = true,
     openEditorRequested = false,
@@ -524,7 +528,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         yoyMissing,
         showAs: effShowAs,
         onShowAs: v => setShowAsOverride(v),
-        showAsChoices
+        showAsChoices,
+        buttons
     };
 
     /** Clique no ano do cabeçalho: fecha os meses numa coluna, ou abre de novo. */
@@ -556,10 +561,11 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         const bytes = kind === "xlsx" ? buildXlsx(table, title) : buildPdf(table);
         bridge.exportFile(toBase64(bytes), safeFileName(title, kind), kind);
     };
-    const rowDrill = !studioOpen && hasDrill(drill?.rows) ? drill!.rows : null;
-    const colDrill = !studioOpen && hasDrill(drill?.columns) ? drill!.columns : null;
+    const rowDrill = !studioOpen && buttons.rows && hasDrill(drill?.rows) ? drill!.rows : null;
+    const colDrill = !studioOpen && buttons.columns && hasDrill(drill?.columns) ? drill!.columns : null;
     // Agrupar colunas dentro do visual (funciona mesmo sem drill do Power BI).
-    const showYearGroup = !studioOpen && !!model.yearGroup;
+    const showYearGroup = !studioOpen && buttons.columns && !!model.yearGroup;
+    const showRowExpand = hasTree && buttons.rows;
     // Sem meses para agrupar (ex.: drill do Power BI subiu para Ano): desliga o agrupamento,
     // para as colunas não voltarem agrupadas sem o usuário pedir quando descer de novo.
     React.useEffect(() => {
@@ -567,12 +573,13 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         // eslint-disable-next-line
     }, [model.yearGroup]);
     // Na Matriz os controles ficam na barra da própria tabela.
-    const topDrill = !mxTable && !bsSides && !!(rowDrill || colDrill || showYearGroup || hasTree);
+    const topDrill = !mxTable && !bsSides && !!(rowDrill || colDrill || showYearGroup || showRowExpand);
     const saveVisible =
-        canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
+        buttons.save && canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
+    const showAdjBtn = buttons.adjustments && model.hasAdjustments;
     /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
     const topTools =
-        topDrill || (analysisToggles && !isMatrix && !bsSides) || (!isMatrix && !studioOpen) || model.hasAdjustments || saveVisible || (hasTree && !mxTable && bsSides);
+        topDrill || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides);
 
 
     return (
@@ -588,7 +595,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         >
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
             {exportMsg ? <div className="mx-toast fs-export-toast">{exportMsg}</div> : null}
-            {showFilter || topTools || (hasTree && !mxTable) ? (
+            {showFilter || topTools ? (
                 <div className={`fs-topline fs-bar fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}${narrow ? " fs-topline-narrow" : ""}`}>
                     {showFilter ? (
                         <PeriodFilter
@@ -619,7 +626,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                         <div className="fs-atoggles fs-drills">
                             {rowDrill ? (
                                 <DrillControl role="rows" drill={rowDrill} onDrill={bridge.drill}>
-                                    {hasTree ? (
+                                    {showRowExpand ? (
                                         <button
                                             type="button"
                                             className="fs-month fs-drill-tree"
@@ -630,7 +637,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                                         </button>
                                     ) : null}
                                 </DrillControl>
-                            ) : hasTree ? (
+                            ) : showRowExpand ? (
                                 <RowExpandControl allCollapsed={allCollapsed} onExpand={expandAll} onCollapse={collapseAll} />
                             ) : null}
                             {showYearGroup ? (
@@ -664,7 +671,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             </button>
                         </div>
                     ) : null}
-                    {model.hasAdjustments ? (
+                    {showAdjBtn ? (
                         <div className="fs-atoggles">
                             <button
                                 type="button"
@@ -676,7 +683,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             </button>
                         </div>
                     ) : null}
-                    {hasTree && !mxTable && bsSides ? (
+                    {showRowExpand && !mxTable && bsSides ? (
                         <div className="fs-atoggles">
                             <button
                                 type="button"
@@ -689,7 +696,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                         </div>
                     ) : null}
                     {analysisToggles && !isMatrix && !bsSides ? <QuickBar {...quickProps} /> : null}
-                    {!isMatrix && !studioOpen ? (
+                    {buttons.exportBtn && !isMatrix && !studioOpen ? (
                         <div className="fs-atoggles fs-export">
                             <ExportButton onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} />
                         </div>
@@ -724,6 +731,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     totalsPosition={totalsPosition}
                     averageBase={averageBase}
                     onGroupYears={changeGroupYears}
+                    showExportBtn={buttons.exportBtn}
                     onYearToggle={toggleYear}
                     onDrill={bridge.drill}
                     onDrillInto={bridge.drillInto}

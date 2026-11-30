@@ -6,6 +6,7 @@
 
 import * as React from "react";
 import { ShowAs, TotalsPosition } from "../types/financialTypes";
+import { ALL_BUTTONS, BarButtons } from "../types/barButtons";
 
 export type AnalysisKey = "vertical" | "horizontal" | "yoy";
 
@@ -28,6 +29,8 @@ export interface QuickBarProps {
     onShowAs?: (v: ShowAs) => void;
     /** Opções liberadas no painel (Valor sempre). */
     showAsChoices?: ShowAs[] | null;
+    /** Botões escolhidos no painel "Botões da barra". */
+    buttons?: BarButtons;
 }
 
 export const SHOW_AS: [ShowAs, string, string][] = [
@@ -54,6 +57,8 @@ const ANALYSES: [AnalysisKey, string, string][] = [
 
 export const QuickBar: React.FC<QuickBarProps> = props => {
     const { total, average, position, showPosition, onTotals, analysis, onAnalysis, totalTitle, yoyMissing, compact, showAs, onShowAs, showAsChoices } = props;
+    const btn = props.buttons ?? ALL_BUTTONS;
+    const analysisOn: Record<AnalysisKey, boolean> = { vertical: btn.av, horizontal: btn.ah, yoy: btn.yoy };
     // Só as opções liberadas no painel (e a que estiver em uso, para não sumir).
     const choices = SHOW_AS.filter(([k]) => (showAsChoices ?? []).includes(k) || k === showAs);
     const [open, setOpen] = React.useState(false);
@@ -67,25 +72,25 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
         return () => document.removeEventListener("mousedown", close);
     }, [open]);
 
-    const totals = (
+    const totals = btn.total || btn.average || (btn.position && showPosition && (total || average)) ? (
         <div className="fs-atoggles" role="group" aria-label="Colunas de total">
-            <button
+            {btn.total ? (<button
                 type="button"
                 className={`fs-chip${total ? " active" : ""}`}
                 title={totalTitle ?? "Coluna Total: soma dos períodos visíveis"}
                 onClick={() => onTotals({ column: !total })}
             >
                 Σ Total
-            </button>
-            <button
+            </button>) : null}
+            {btn.average ? (<button
                 type="button"
                 className={`fs-chip${average ? " active" : ""}`}
                 title="Coluna Média: soma dos períodos visíveis ÷ número de meses"
                 onClick={() => onTotals({ average: !average })}
             >
                 x̄ Média
-            </button>
-            {showPosition && (total || average) ? (
+            </button>) : null}
+            {btn.position && showPosition && (total || average) ? (
                 <div className="fs-months fs-tpos" role="group" aria-label="Onde ficam Total e Média">
                     {POSITIONS.map(([k, label, title]) => (
                         <button key={k} type="button" className={`fs-month${position === k ? " active" : ""}`} title={title} onClick={() => onTotals({ position: k })}>
@@ -95,10 +100,11 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
                 </div>
             ) : null}
         </div>
-    );
-    const analyses = analysis ? (
+    ) : null;
+    const analysisKeys = ANALYSES.filter(([k]) => analysisOn[k]);
+    const analyses = analysis && analysisKeys.length ? (
         <div className="fs-atoggles" role="group" aria-label="Análises">
-            {ANALYSES.map(([k, label, title]) => (
+            {analysisKeys.map(([k, label, title]) => (
                 <button
                     key={k}
                     type="button"
@@ -113,8 +119,9 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
         </div>
     ) : null;
 
-    const showAsSel =
-        showAs && onShowAs && choices.length > 1 && choices.length <= 3 ? (
+    const showAsSel = !btn.showAs
+        ? null
+        : showAs && onShowAs && choices.length > 1 && choices.length <= 3 ? (
             <div className="fs-months fs-showas-seg" role="group" aria-label="Mostrar valores como">
                 {choices.map(([k, l, t]) => (
                     <button key={k} type="button" className={`fs-month${showAs === k ? " active" : ""}`} title={t} onClick={() => onShowAs(k)}>
@@ -134,6 +141,8 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
                 </select>
             </label>
         ) : null;
+
+    if (!totals && !analyses && !showAsSel) return null;
 
     if (!compact) {
         return (

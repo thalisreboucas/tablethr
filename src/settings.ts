@@ -6,6 +6,7 @@
 "use strict";
 
 import powerbi from "powerbi-visuals-api";
+import { BarButtons } from "./types/barButtons";
 import { BarColor, BarShape, PeriodButtonStyle, PeriodControl, legacyBarStyle } from "./components/PeriodPicker";
 import { formattingSettings } from "powerbi-visuals-utils-formattingmodel";
 import {
@@ -568,6 +569,27 @@ class ScenarioCardSettings extends FormattingSettingsCard {
     slices: Array<FormattingSettingsSlice> = [this.ac, this.pl, this.py, this.showAbs, this.showPct];
 }
 
+class ButtonsCardSettings extends FormattingSettingsCard {
+    years = new formattingSettings.ToggleSwitch({ name: "years", displayName: "Ano", value: true });
+    months = new formattingSettings.ToggleSwitch({ name: "months", displayName: "Meses (Jan … Dez)", value: true });
+    periodMenu = new formattingSettings.ToggleSwitch({ name: "periodMenu", displayName: "Período ▾ (atalhos)", value: true });
+    rows = new formattingSettings.ToggleSwitch({ name: "rows", displayName: "Linhas: Expandir / Recolher", value: true });
+    columns = new formattingSettings.ToggleSwitch({ name: "columns", displayName: "Colunas: Mês / Ano", value: true });
+    total = new formattingSettings.ToggleSwitch({ name: "total", displayName: "Σ Total", value: true });
+    average = new formattingSettings.ToggleSwitch({ name: "average", displayName: "x̄ Média", value: true });
+    position = new formattingSettings.ToggleSwitch({ name: "position", displayName: "Geral / Por ano / Ambos", value: true });
+    av = new formattingSettings.ToggleSwitch({ name: "av", displayName: "AV %", value: true });
+    ah = new formattingSettings.ToggleSwitch({ name: "ah", displayName: "AH %", value: true });
+    yoy = new formattingSettings.ToggleSwitch({ name: "yoy", displayName: "YoY %", value: true });
+    showAs = new formattingSettings.ToggleSwitch({ name: "showAs", displayName: "Valor / Acumulado", value: true });
+    exportBtn = new formattingSettings.ToggleSwitch({ name: "exportBtn", displayName: "⤓ Excel (exportar)", value: true });
+    adjustments = new formattingSettings.ToggleSwitch({ name: "adjustments", displayName: "✱ Com / Sem ajustes", value: true });
+    save = new formattingSettings.ToggleSwitch({ name: "save", displayName: "✓ Salvar como padrão", value: true });
+    name: string = "buttons";
+    displayName: string = "Botões da barra";
+    slices: Array<FormattingSettingsSlice> = [this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.save];
+}
+
 export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     editor = new EditorCardSettings();
     layout = new LayoutCardSettings();
@@ -576,7 +598,31 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     grid = new GridCardSettings();
     subTotals = new SubTotalsCardSettings();
     scenarios = new ScenarioCardSettings();
-    cards = [this.editor, this.layout, this.totals, this.analysis, this.scenarios, this.grid, this.subTotals];
+    buttons = new ButtonsCardSettings();
+    cards = [this.editor, this.layout, this.buttons, this.totals, this.analysis, this.scenarios, this.grid, this.subTotals];
+
+    /** Quais botões aparecem na barra (painel "Botões da barra"). */
+    public get barButtons(): BarButtons {
+        const b = this.buttons;
+        const on = (t: formattingSettings.ToggleSwitch): boolean => t.value !== false;
+        return {
+            years: on(b.years),
+            months: on(b.months),
+            periodMenu: on(b.periodMenu),
+            rows: on(b.rows),
+            columns: on(b.columns),
+            total: on(b.total),
+            average: on(b.average),
+            position: on(b.position),
+            av: on(b.av),
+            ah: on(b.ah),
+            yoy: on(b.yoy),
+            showAs: on(b.showAs),
+            exportBtn: on(b.exportBtn),
+            adjustments: on(b.adjustments),
+            save: on(b.save),
+        };
+    }
 
     public get showAs(): ShowAs {
         return pick(SHOWAS_ITEMS, this.analysis.showAs.value, "value") as ShowAs;
@@ -672,14 +718,16 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     /** Relatório antigo: sem cor/formato salvos, mas com o estilo antigo → converte. */
     public legacyBar: { color?: BarColor; shape?: BarShape } | null = null;
 
-    public get periodUi(): { control: PeriodControl; style: PeriodButtonStyle; color: BarColor; shape: BarShape; presets: boolean } {
+    public get periodUi(): { control: PeriodControl; style: PeriodButtonStyle; color: BarColor; shape: BarShape; presets: boolean; years: boolean; months: boolean } {
         const legacy = this.legacyBar;
         return {
             control: pick(PCONTROL_ITEMS, this.layout.periodControl.value, "buttons") as PeriodControl,
             style: pick(PSTYLE_ITEMS, this.layout.periodStyle.value, "segmented") as PeriodButtonStyle,
             color: legacy?.color ?? (pick(PCOLOR_ITEMS, this.layout.periodColor.value, "bw") as BarColor),
             shape: legacy?.shape ?? (pick(PSHAPE_ITEMS, this.layout.periodShape.value, "square") as BarShape),
-            presets: this.layout.periodPresets.value !== false
+            presets: this.layout.periodPresets.value !== false && this.buttons.periodMenu.value !== false,
+            years: this.buttons.years.value !== false,
+            months: this.buttons.months.value !== false
         };
     }
 

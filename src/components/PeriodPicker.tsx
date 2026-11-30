@@ -59,6 +59,9 @@ export interface PeriodUi {
     color?: BarColor;
     shape?: BarShape;
     presets: boolean;
+    /** Mostrar os botões de Ano / dos meses (padrão: sim). */
+    years?: boolean;
+    months?: boolean;
 }
 export const DEFAULT_PERIOD_UI: PeriodUi = { control: "buttons", style: "segmented", presets: true };
 
@@ -589,8 +592,8 @@ export const PeriodFilter: React.FC<PeriodFilterProps> = ({ periods, selection, 
                 years.length ? <CalendarPicker periods={periods} selection={selection} onChange={onChange} /> : null
             ) : (
                 <>
-                    {years.length ? yearsBlock : null}
-                    {hasMonths ? monthsBlock : null}
+                    {years.length && ui.years !== false ? yearsBlock : null}
+                    {hasMonths && ui.months !== false ? monthsBlock : null}
                 </>
             )}
             {ui.presets && presetList.length ? (

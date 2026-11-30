@@ -592,6 +592,7 @@ export class Visual implements IVisual {
                 balanceKpis: this.formattingSettings.balanceKpis,
                 showCharts: this.formattingSettings.showCharts,
                 analysisToggles: this.formattingSettings.analysisToggles,
+                buttons: this.formattingSettings.barButtons,
                 showEditButton: this.formattingSettings.editButton,
                 openEditorRequested: this.formattingSettings.openEditor,
                 showDataInfo: this.formattingSettings.dataInfo,
