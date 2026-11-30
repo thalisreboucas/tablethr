@@ -22,6 +22,8 @@ import { FinancialStudioApp, HostBridge } from "./components/FinancialStudioApp"
 import { legacyBarStyle } from "./components/PeriodPicker";
 import { DrillInfo, DrillRole, DrillState } from "./components/DrillControl";
 
+const DRILL_DISABLED = true;
+
 /** Mostra o erro na tela em vez de deixar o visual em branco. */
 class ErrorBoundary extends React.Component<{ children?: React.ReactNode; resetKey: number }, { error: string | null }> {
     state = { error: null as string | null };
@@ -500,6 +502,8 @@ export class Visual implements IVisual {
      * aparecem assim mesmo: ↑ quando há mais de um nível na tela, ↓ sempre.
      */
     private drillState(): DrillInfo | null {
+        // Drill do Power BI desligado: o agrupamento é feito pelos botões do próprio visual (Mês/Ano, Expandir/Recolher).
+        if (DRILL_DISABLED) return null;
         const roles = this.dataView?.metadata?.dataRoles;
         const matrix = this.dataView?.matrix;
         if (!matrix || roles?.isDrillDisabled) return null;

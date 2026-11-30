@@ -971,11 +971,5 @@
                 }
             ]
         }
-    },
-    "drilldown": {
-        "roles": [
-            "rows",
-            "columns"
-        ]
     }
 }
