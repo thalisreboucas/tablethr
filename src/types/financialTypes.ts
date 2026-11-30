@@ -724,6 +724,10 @@ export interface MatrixColumnConfig {
     heatmap?: boolean;
     /** Ícones ▲ ▼ antes do número. */
     icons?: boolean;
+    /** Cálculo da coluna na Matriz: % da coluna, % do grupo, acumulado ou ranking. */
+    calc?: "pctCol" | "pctGroup" | "running" | "rank";
+    /** Destaca valores fora do padrão da coluna (mais de 2 desvios da média). */
+    outliers?: boolean;
 }
 
 /** Visão salva: aparece como chip com a contagem de linhas. */
@@ -760,6 +764,14 @@ export interface MatrixConfig {
     subtotalAgg?: "sum" | "avg" | "min" | "max" | "first" | "last" | "count";
     /** Repete os rótulos dos grupos (ex.: Banco, Conta) em cada linha. */
     repeatLabels?: boolean;
+    /** Esconde linhas e colunas de número em que tudo é zero ou vazio. */
+    hideZeros?: boolean;
+    /** Coluna com o número da linha (1, 2, 3...). */
+    rowNumbers?: boolean;
+    /** Subtotal do grupo: na linha do grupo (topo) ou numa linha "Total ..." embaixo. */
+    subtotalPos?: "top" | "bottom";
+    /** Linha Total: no rodapé ou fixa no topo. */
+    totalPos?: "bottom" | "top";
     /** Agrupar linhas por estas colunas (em ordem). Vazio/ausente = níveis do campo Linhas. */
     groupBy?: string[] | null;
     /** Gráfico de análise: ranking por dimensão ou evolução por período. */

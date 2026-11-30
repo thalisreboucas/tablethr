@@ -179,6 +179,9 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const [notesOpen, setNotesOpen] = React.useState(false);
     const [sel, setSel] = React.useState<{ r: number; c: number; r2: number; c2: number } | null>(null);
     const [toast, setToast] = React.useState("");
+    const [findOpen, setFindOpen] = React.useState(false);
+    const [findText, setFindText] = React.useState("");
+    const [findIdx, setFindIdx] = React.useState(0);
     const [scrollTop, setScrollTop] = React.useState(0);
     const [viewH, setViewH] = React.useState(600);
     const dragCol = React.useRef<string | null>(null);
@@ -263,7 +266,8 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     }, [display, groupBy, data.columns, colsById]);
     const visibleCols = React.useMemo(() => {
         // Na Matriz, as colunas usadas nos grupos viram os cabeçalhos dos grupos.
-        let vis = data.columns.filter(c => !hiddenOf(c) && (config.repeatLabels || !activeGroups.includes(c.id)));
+        const allZero = (c: TCol): boolean => c.kind === "number" && c.source === "data" && data.rows.every(r => !r.values[c.id]?.num);
+        let vis = data.columns.filter(c => !hiddenOf(c) && (config.repeatLabels || !activeGroups.includes(c.id)) && !(config.hideZeros && allZero(c)));
         if (colOrder && colOrder.length) {
             const pos = new Map(colOrder.map((id, i) => [id, i]));
             vis = vis
@@ -273,7 +277,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         }
         return [...vis.filter(c => c.cfg.pinned), ...vis.filter(c => !c.cfg.pinned)];
         // eslint-disable-next-line
-    }, [data.columns, localHidden, activeGroups, colOrder]);
+    }, [data.columns, data.rows, localHidden, activeGroups, colOrder, config.hideZeros, config.repeatLabels]);
 
     // ---- Filtros ----
     const formulaFn = React.useMemo<{ fn?: RowPredicate; error?: string }>(() => {
@@ -308,15 +312,17 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         const colTests = Object.entries(colSearch)
             .filter(([id, t]) => t.trim() && colsById.has(id))
             .map(([id, t]) => columnSearchTest(colsById.get(id)!, t.trim()));
+        const numCols = config.hideZeros ? data.columns.filter(c => c.kind === "number" && c.source === "data") : [];
         return data.rows.filter(
             r =>
+                (!config.hideZeros || numCols.some(c => !!r.values[c.id]?.num)) &&
                 (!q || r.search.includes(q)) &&
                 vp(r) &&
                 (!filter || testGroup(r, filter, colsById)) &&
                 (!formulaFn.fn || formulaFn.fn(r)) &&
                 colTests.every(t => t(r))
         );
-    }, [data.rows, search, activeView, viewPredicate, filter, colsById, formulaFn, colSearch]);
+    }, [data.rows, search, activeView, viewPredicate, filter, colsById, formulaFn, colSearch, config.hideZeros, data.columns]);
     /** Linhas que o gráfico usa (sem o clique do próprio gráfico, para as outras barras continuarem visíveis). */
     const baseFiltered = filteredAll;
     const filtered = React.useMemo(
@@ -324,7 +330,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         [filteredAll, pick]
     );
 
-    const sorted = React.useMemo(() => {
+    const sortedRaw = React.useMemo(() => {
         const keys = [sort, sort2].filter((x): x is { id: string; dir: "asc" | "desc" } => !!x && colsById.has(x.id));
         if (!keys.length) return filtered;
         const cmp = (a: TRow, b: TRow, key: { id: string; dir: "asc" | "desc" }): number => {
@@ -344,6 +350,48 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             return 0;
         });
     }, [filtered, sort, sort2, colsById, locale]);
+    /** Cálculos por coluna da Matriz (menu da coluna): % da coluna, % do grupo, acumulado, ranking. */
+    const calcOf = (c: TCol): MatrixColumnConfig["calc"] => (c.kind === "number" ? ({ ...c.cfg, ...(localCfg[c.id] ?? {}) }).calc : undefined);
+    const sorted = React.useMemo(() => {
+        const calcCols = data.columns.filter(c => calcOf(c));
+        if (!calcCols.length) return sortedRaw;
+        const groupCol = activeGroups[0];
+        const out = sortedRaw.map(r => ({ ...r, values: { ...r.values } }));
+        const pctFmt = (n: number): string => `${(n * 100).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+        for (const c of calcCols) {
+            const kind = calcOf(c)!;
+            const num = (r: TRow): number => r.values[c.id]?.num ?? 0;
+            const set = (r: TRow, n: number | null, display: string): void => {
+                r.values[c.id] = { ...(r.values[c.id] ?? { text: "", date: null }), text: display, num: n, display, negative: n !== null && n < 0 } as TValue;
+            };
+            if (kind === "pctCol") {
+                const tot = out.reduce((a, r) => a + num(r), 0);
+                out.forEach(r => set(r, tot ? num(r) / tot : null, tot ? pctFmt(num(r) / tot) : ""));
+            } else if (kind === "pctGroup") {
+                const key = (r: TRow): string => (groupCol ? r.values[groupCol]?.display ?? "" : "");
+                const tots = new Map<string, number>();
+                out.forEach(r => tots.set(key(r), (tots.get(key(r)) ?? 0) + num(r)));
+                out.forEach(r => {
+                    const t = tots.get(key(r)) ?? 0;
+                    set(r, t ? num(r) / t : null, t ? pctFmt(num(r) / t) : "");
+                });
+            } else if (kind === "running") {
+                const acc = new Map<string, number>();
+                const key = (r: TRow): string => (groupCol ? r.values[groupCol]?.display ?? "" : "");
+                out.forEach(r => {
+                    const v = (acc.get(key(r)) ?? 0) + num(r);
+                    acc.set(key(r), v);
+                    set(r, v, formatNumber(v, { ...(c.model?.measureFormat ?? { type: "auto", decimals: 0 }), negative: theme.negativeStyle ?? "minus" } as NumberFormatSpec, locale));
+                });
+            } else if (kind === "rank") {
+                const order = [...out].sort((a, b) => num(b) - num(a));
+                const pos = new Map(order.map((r, i) => [r.id, i + 1]));
+                out.forEach(r => set(r, pos.get(r.id) ?? null, `${pos.get(r.id)}º`));
+            }
+        }
+        return out;
+        // eslint-disable-next-line
+    }, [sortedRaw, data.columns, localCfg, activeGroups, locale, theme.negativeStyle]);
 
     /** Soma de uma coluna num grupo de linhas (para ordenar grupos e o Top N). */
     const groupSum = (colId: string, rows: TRow[]): number => rows.reduce((a, r) => a + (r.values[colId]?.num ?? 0), 0);
@@ -377,7 +425,10 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
 
     // ---- Agrupamento ----
     const isGroupOpenFn = (key: string): boolean => (groupsAllOpen ? !collapsedGroups.has(key) : collapsedGroups.has(key));
-    type Item = { kind: "group"; key: string; depth: number; col: TCol; value: TValue | undefined; rows: TRow[] } | { kind: "row"; row: TRow; depth: number };
+    type Item =
+        | { kind: "group"; key: string; depth: number; col: TCol; value: TValue | undefined; rows: TRow[] }
+        | { kind: "gsub"; key: string; depth: number; col: TCol; value: TValue | undefined; rows: TRow[] }
+        | { kind: "row"; row: TRow; depth: number };
     const items = React.useMemo<Item[]>(() => {
         if (!activeGroups.length) {
             if (topN > 0 && rankColId && sorted.length > topN) {
@@ -410,12 +461,14 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 if (!open) return;
                 if (level + 1 < activeGroups.length) walk(rs, level + 1, `${key}›`);
                 else rs.forEach(row => out.push({ kind: "row", row, depth: level + 1 }));
+                // Subtotal embaixo do grupo ("Total Itaú").
+                if (config.subtotalPos === "bottom" && config.groupSubtotals !== false) out.push({ kind: "gsub", key, depth: level, col, value, rows: rs });
             });
         };
         walk(sorted, 0, "");
         return out;
         // eslint-disable-next-line
-    }, [sorted, activeGroups, collapsedGroups, groupsAllOpen, colsById, arrangeBuckets, topN, rankColId, visibleCols]);
+    }, [sorted, activeGroups, collapsedGroups, groupsAllOpen, colsById, arrangeBuckets, topN, rankColId, visibleCols, config.subtotalPos, config.groupSubtotals]);
     /** Grupos do 1º nível (para as contagens do topo e do rodapé). */
     const topGroups = activeGroups.length ? items.filter(i => i.kind === "group" && i.depth === 0).length : 0;
     /** Grupos: por padrão fechados; "Expandir todos" inverte (o Set guarda as exceções). */
@@ -462,15 +515,17 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const numText = (c: TCol, v: TValue | undefined): string => {
         if (!v) return "";
         if (v.num === null) return v.display;
+        if (calcOf(c)) return v.display;
         const f = fmtFor(c);
         if (f) return formatNumber(v.num, f, locale);
         // Mesmo estilo de negativo do Financeiro: (1.234) quando o painel pede parênteses.
-        if (v.num < 0 && c.kind === "number" && theme.negativeStyle === "parens" && c.model?.measureFormat?.type !== "percent" && !c.model?.showAsPercent) {
-            return formatNumber(v.num, { ...(c.model?.measureFormat ?? { type: "auto" as const, decimals: 0 }), negative: "parens" } as NumberFormatSpec, locale);
+        if (v.num < 0 && c.kind === "number" && theme.negativeStyle && c.model?.measureFormat?.type !== "percent" && !c.model?.showAsPercent) {
+            return formatNumber(v.num, { ...(c.model?.measureFormat ?? { type: "auto" as const, decimals: 0 }), negative: theme.negativeStyle } as NumberFormatSpec, locale);
         }
         return v.display;
     };
     const formatTotal = (c: TCol, n: number): string => {
+        if (calcOf(c) === "pctCol" || calcOf(c) === "pctGroup") return `${(n * 100).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
         const f = fmtFor(c) ?? {
             ...(c.model?.measureFormat ?? { type: "auto" as const, decimals: 2, negative: "minus" as const }),
             ...(theme.valuePrefix && c.model?.measureFormat?.type !== "percent" ? { prefix: theme.valuePrefix } : {})
@@ -668,6 +723,24 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         if (n > 0) return st.max > 0 ? `rgba(60, 88, 180, ${(0.06 + 0.38 * (n / st.max)).toFixed(3)})` : undefined;
         return st.min < 0 ? `rgba(192, 57, 43, ${(0.06 + 0.34 * (n / st.min)).toFixed(3)})` : undefined;
     };
+    /** Fora do padrão: mais de 2 desvios-padrão da média da coluna (linhas na tela). */
+    const outlierStats = React.useMemo(() => {
+        const m = new Map<string, { mean: number; sd: number }>();
+        data.columns.forEach(c => {
+            if (c.kind !== "number" || !({ ...c.cfg, ...(localCfg[c.id] ?? {}) }).outliers) return;
+            const xs = sorted.map(r => r.values[c.id]?.num).filter((n): n is number => typeof n === "number");
+            if (xs.length < 5) return;
+            const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+            const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length);
+            if (sd > 0) m.set(c.id, { mean, sd });
+        });
+        return m;
+    }, [data.columns, sorted, localCfg]);
+    const isOutlier = (c: TCol, r: TRow): boolean => {
+        const st = outlierStats.get(c.id);
+        const n = r.values[c.id]?.num;
+        return !!st && typeof n === "number" && Math.abs(n - st.mean) > 2 * st.sd;
+    };
     const cellStyle = (c: TCol, r: TRow): React.CSSProperties | undefined => {
         const v = r.values[c.id];
         const rule = (c.cfg.rules ?? []).find(x => testRule(v, c.kind, x));
@@ -695,7 +768,10 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     // Na Matriz a primeira coluna também mostra os grupos: fica mais larga.
     const widthOf = (c: TCol): number =>
         activeGroups.length && c.id === visibleCols[0]?.id ? Math.max(baseWidth(c), 240 + activeGroups.length * 18) : baseWidth(c);
-    const lead = config.expandable ? 28 : 0;
+    const numW = config.rowNumbers ? 40 : 0;
+    const lead = (config.expandable ? 28 : 0) + numW;
+    const hasLead = lead > 0;
+    const rowNo = new Map(sorted.map((r, i) => [r.id, i + 1]));
     const stickyLeft: Record<string, number> = {};
     {
         let x = lead;
@@ -1068,7 +1144,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         );
     };
 
-    const colSpan = visibleCols.length + (config.expandable ? 1 : 0);
+    const colSpan = visibleCols.length + (hasLead ? 1 : 0);
 
     // ---- Muitas linhas sem paginação: desenha só o que aparece na tela ----
     const rowH = density === "s" ? 29 : density === "l" ? 47 : 37;
@@ -1076,6 +1152,71 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const vStart = virtual ? Math.max(0, Math.floor(scrollTop / rowH) - 20) : 0;
     const vEnd = virtual ? Math.min(pageItems.length, vStart + Math.ceil(viewH / rowH) + 40) : pageItems.length;
     const renderItems = virtual ? pageItems.slice(vStart, vEnd) : pageItems;
+
+    // ---- Localizar (destaca e navega sem filtrar) ----
+    const findMatches = React.useMemo(() => {
+        const q = findText.trim().toLowerCase();
+        if (!q) return [] as { ii: number; ci: number }[];
+        const out: { ii: number; ci: number }[] = [];
+        items.forEach((it, ii) => {
+            if (it.kind === "row") {
+                visibleCols.forEach((c, ci) => {
+                    const v = it.row.values[c.id];
+                    const t = (c.kind === "number" ? numText(c, v) : v?.display) ?? "";
+                    if (t.toLowerCase().includes(q)) out.push({ ii, ci });
+                });
+            } else if ((it.value?.display ?? "").toLowerCase().includes(q)) out.push({ ii, ci: 0 });
+        });
+        return out;
+        // eslint-disable-next-line
+    }, [findText, items, visibleCols]);
+    const findSet = React.useMemo(() => new Set(findMatches.map(m => `${m.ii}:${m.ci}`)), [findMatches]);
+    const findCur = findMatches.length ? findMatches[Math.min(findIdx, findMatches.length - 1)] : null;
+    const pageBase = pageSize > 0 ? safePage * pageSize : 0;
+    const findCls = (ri: number, ci: number): string => {
+        const g = pageBase + ri;
+        if (findCur && findCur.ii === g && findCur.ci === ci) return " mx-find-cur";
+        return findSet.has(`${g}:${ci}`) ? " mx-find" : "";
+    };
+    const goFind = (dir: 1 | -1): void => {
+        if (!findMatches.length) return;
+        const next = (Math.min(findIdx, findMatches.length - 1) + dir + findMatches.length) % findMatches.length;
+        setFindIdx(next);
+        const m = findMatches[next];
+        if (pageSize > 0) setPage(Math.floor(m.ii / pageSize));
+        const local = pageSize > 0 ? m.ii % pageSize : m.ii;
+        window.requestAnimationFrame(() => {
+            if (scrollRef.current) scrollRef.current.scrollTop = Math.max(0, local * rowH - 80);
+        });
+    };
+
+    // ---- Soma da seleção (barra de status, como no Excel) ----
+    const selStats = React.useMemo(() => {
+        if (!sel) return null;
+        const [r0, r1] = sel.r <= sel.r2 ? [sel.r, sel.r2] : [sel.r2, sel.r];
+        const [c0, c1] = sel.c <= sel.c2 ? [sel.c, sel.c2] : [sel.c2, sel.c];
+        const xs: number[] = [];
+        let cells = 0;
+        for (let ri = r0; ri <= r1; ri++) {
+            const it = pageItems[ri];
+            if (!it) continue;
+            for (let ci = c0; ci <= c1; ci++) {
+                const c = visibleCols[ci];
+                if (!c) continue;
+                cells++;
+                if (c.kind !== "number") continue;
+                let n: number | null | undefined;
+                if (it.kind === "row") n = it.row.values[c.id]?.num;
+                else if (ci >= groupSpan && !(it.kind === "group" && config.subtotalPos === "bottom" && isGroupOpen(it.key))) n = sumOf(c, it.rows);
+                if (typeof n === "number") xs.push(n);
+            }
+        }
+        if (cells < 2 || !xs.length) return null;
+        const sum = xs.reduce((a, b) => a + b, 0);
+        return { cells, count: xs.length, sum, avg: sum / xs.length, min: Math.min(...xs), max: Math.max(...xs) };
+        // eslint-disable-next-line
+    }, [sel, pageItems, visibleCols]);
+    const fmtStat = (n: number): string => n.toLocaleString(locale, { maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0 });
 
     // ---- Seleção de células (teclado, Shift, Ctrl+C) ----
     const inSel = (ri: number, ci: number): boolean => {
@@ -1091,8 +1232,9 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         const item = pageItems[ri];
         const c = visibleCols[ci];
         if (!item || !c) return "";
-        if (item.kind === "group") {
-            if (ci < groupSpan) return ci === 0 ? item.value?.display ?? "" : "";
+        if (item.kind !== "row") {
+            if (ci < groupSpan) return ci === 0 ? (item.kind === "gsub" ? `Total ${item.value?.display ?? ""}` : item.value?.display ?? "") : "";
+            if (item.kind === "group" && config.subtotalPos === "bottom" && isGroupOpen(item.key)) return "";
             const sum = config.groupSubtotals === false ? null : sumOf(c, item.rows);
             const pct = config.groupSubtotals === false ? null : analysisOf(c, item.rows, item.depth);
             return pct ?? (sum !== null ? formatTotal(c, sum) : "");
@@ -1144,6 +1286,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
             e.preventDefault();
             copySelection();
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+            e.preventDefault();
+            setFindOpen(true);
             return;
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
@@ -1206,7 +1353,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         setTopN(config.topN ?? 0);
         setSel(null);
     };
-    const toggleCfg = (id: string, key: "heatmap" | "icons"): void => {
+    const setCalc = (id: string, calc: MatrixColumnConfig["calc"]): void => {
+        setLocalCfg(prev => ({ ...prev, [id]: { ...(prev[id] ?? {}), calc } }));
+        if (canEdit) patchColumn(id, { calc } as Partial<MatrixColumnConfig>);
+    };
+    const toggleCfg = (id: string, key: "heatmap" | "icons" | "outliers"): void => {
         const cur = !!cfgOf(colsById.get(id)!)[key];
         setLocalCfg(prev => ({ ...prev, [id]: { ...(prev[id] ?? {}), [key]: !cur } }));
         if (canEdit) patchColumn(id, { [key]: !cur || undefined } as Partial<MatrixColumnConfig>);
@@ -1221,7 +1372,9 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         const pctAdd = (model.showAs === "pctCol" || model.showAs === "pctTotal") && !!c.model?.showAsPercent;
         const summable = pctAdd || (c.kind === "number" && c.type !== "percent" && c.model?.measureFormat?.type !== "percent" && c.type !== "sparkline");
         if (!summable) return null;
-        const agg = pctAdd ? "sum" : config.subtotalAgg ?? "sum";
+        const calc = calcOf(c);
+        if (calc === "running" || calc === "rank") return null;
+        const agg = pctAdd || calc ? "sum" : config.subtotalAgg ?? "sum";
         if (agg === "sum") return rows.reduce((s, r) => s + (r.values[c.id]?.num ?? 0), 0);
         const nums = rows.map(r => r.values[c.id]?.num).filter((n): n is number => typeof n === "number");
         if (agg === "count") return nums.length;
@@ -1346,6 +1499,17 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     ) : null}
                     <button
                         type="button"
+                        className={`mx-btn${findOpen ? " on" : ""}`}
+                        title="Localizar na tabela sem filtrar (Ctrl+F)"
+                        onClick={e => {
+                            e.stopPropagation();
+                            setFindOpen(o => !o);
+                        }}
+                    >
+                        ⌕ Localizar
+                    </button>
+                    <button
+                        type="button"
                         className={`mx-btn${filterCount ? " on" : ""}`}
                         onClick={e => {
                             e.stopPropagation();
@@ -1448,6 +1612,20 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                     <input type="checkbox" checked={!!config.repeatLabels} onChange={e => props.onConfig({ repeatLabels: e.target.checked })} />
                                     Repetir rótulos dos grupos em cada linha
                                 </label>
+                                <label className="mx-field">
+                                    <span>Subtotal do grupo</span>
+                                    <select value={config.subtotalPos ?? "top"} onChange={e => props.onConfig({ subtotalPos: e.target.value as "top" | "bottom" })}>
+                                        <option value="top">Na linha do grupo</option>
+                                        <option value="bottom">Embaixo ("Total Itaú")</option>
+                                    </select>
+                                </label>
+                                <label className="mx-field">
+                                    <span>Linha Total</span>
+                                    <select value={config.totalPos ?? "bottom"} onChange={e => props.onConfig({ totalPos: e.target.value as "top" | "bottom" })}>
+                                        <option value="bottom">No rodapé</option>
+                                        <option value="top">Fixa no topo</option>
+                                    </select>
+                                </label>
                                 {!canEdit ? <div className="mx-hint">No relatório publicado essas opções valem só para você.</div> : null}
                             </div>
                         ) : null}
@@ -1521,6 +1699,14 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                             </option>
                                         ))}
                                     </select>
+                                </label>
+                                <label className="mx-check">
+                                    <input type="checkbox" checked={!!config.hideZeros} onChange={e => props.onConfig({ hideZeros: e.target.checked })} />
+                                    Ocultar linhas e colunas zeradas
+                                </label>
+                                <label className="mx-check">
+                                    <input type="checkbox" checked={!!config.rowNumbers} onChange={e => props.onConfig({ rowNumbers: e.target.checked })} />
+                                    Número da linha (#)
                                 </label>
                                 <button type="button" className="mx-link mx-reset" onClick={resetView} title="Larguras, ordem, filtros, ordenação, escala e Top N voltam ao padrão">
                                     ↺ Restaurar padrão
@@ -1709,6 +1895,43 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 </div>
             ) : null}
 
+            {findOpen ? (
+                <div className="mx-findbar" onClick={e => e.stopPropagation()}>
+                    <span className="mx-search-icon">⌕</span>
+                    <input
+                        autoFocus
+                        value={findText}
+                        placeholder="Localizar (não esconde linhas)…"
+                        onChange={e => {
+                            setFindText(e.target.value);
+                            setFindIdx(0);
+                        }}
+                        onKeyDown={e => {
+                            if (e.key === "Enter") goFind(e.shiftKey ? -1 : 1);
+                            if (e.key === "Escape") setFindOpen(false);
+                        }}
+                    />
+                    <span className="mx-find-count">{findText.trim() ? (findMatches.length ? `${Math.min(findIdx, findMatches.length - 1) + 1} de ${findMatches.length}` : "nada encontrado") : ""}</span>
+                    <button type="button" className="mx-btn" title="Anterior (Shift+Enter)" onClick={() => goFind(-1)} disabled={!findMatches.length}>
+                        ↑
+                    </button>
+                    <button type="button" className="mx-btn" title="Próximo (Enter)" onClick={() => goFind(1)} disabled={!findMatches.length}>
+                        ↓
+                    </button>
+                    <button
+                        type="button"
+                        className="mx-btn"
+                        title="Fechar"
+                        onClick={() => {
+                            setFindOpen(false);
+                            setFindText("");
+                        }}
+                    >
+                        ×
+                    </button>
+                </div>
+            ) : null}
+
             {formulaFn.error ? <div className="mx-error">Fórmula do filtro: {formulaFn.error}</div> : null}
 
             {chartsOn && config.view !== "table" ? (
@@ -1798,14 +2021,14 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             aria-label="Tabela: use as setas para navegar e Ctrl+C para copiar"
                         >
                             <colgroup>
-                                {config.expandable ? <col style={{ width: 28 }} /> : null}
+                                {hasLead ? <col style={{ width: lead }} /> : null}
                                 {visibleCols.map(c => (
                                     <col key={c.id} style={{ width: widthOf(c) }} />
                                 ))}
                             </colgroup>
                             <thead style={{ ["--mx-h1" as string]: `${headH}px`, ["--mx-h12" as string]: `${headH + (hasHeadGroups ? head2H : 0)}px` } as React.CSSProperties}>
                                 <tr ref={headRowRef}>
-                                    {config.expandable ? <th className="mx-sticky" rowSpan={hasHeadGroups ? 2 : 1} style={{ left: 0 }} /> : null}
+                                    {hasLead ? <th className="mx-sticky mx-rownum-h" rowSpan={hasHeadGroups ? 2 : 1} style={{ left: 0 }}>{config.rowNumbers ? "#" : null}</th> : null}
                                     {visibleCols.map((c, i) => {
                                         if (hasHeadGroups && c.group) {
                                             if (i > 0 && visibleCols[i - 1].group === c.group) return null;
@@ -1843,7 +2066,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 ) : null}
                                 {config.columnSearch !== false ? (
                                     <tr className="mx-search-row">
-                                        {config.expandable ? <th className="mx-sticky" style={{ left: 0 }} /> : null}
+                                        {hasLead ? <th className="mx-sticky" style={{ left: 0 }} /> : null}
                                         {visibleCols.map(c => {
                                             const pinned = stickyLeft[c.id] !== undefined;
                                             return (
@@ -1860,6 +2083,25 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         })}
                                     </tr>
                                 ) : null}
+                                {config.showTotalRow && config.totalPos === "top" && sorted.length ? (
+                                    <tr className="mx-total-top">
+                                        {hasLead ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
+                                        {visibleCols.map((c, i) => {
+                                            const pinned = stickyLeft[c.id] !== undefined;
+                                            const sum = sumOf(c, sorted);
+                                            const pctText = analysisOf(c, sorted, null);
+                                            return (
+                                                <td
+                                                    key={c.id}
+                                                    className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${i > 0 && !pctText && sum !== null && sum < 0 && theme.negativeRed !== false ? " mx-neg" : ""}`}
+                                                    style={pinned ? { left: stickyLeft[c.id] } : undefined}
+                                                >
+                                                    {i === 0 ? "Total" : pctText ?? (sum !== null ? formatTotal(c, sum) : "")}
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                ) : null}
                             </thead>
                             <tbody>
                                 {virtual && vStart > 0 ? (
@@ -1869,25 +2111,33 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 ) : null}
                                 {renderItems.map((item, k) => {
                                     const ri = vStart + k;
-                                    if (item.kind === "group") {
-                                        const open = isGroupOpen(item.key);
+                                    if (item.kind === "group" || item.kind === "gsub") {
+                                        const isSub = item.kind === "gsub";
+                                        const open = isSub ? true : isGroupOpen(item.key);
+                                        const noNums = !isSub && open && config.subtotalPos === "bottom";
                                         return (
-                                            <tr key={`g:${item.key}`} className={`mx-group mx-group-d${item.depth}`} onClick={() => toggleGroup(item.key)}>
-                                                {config.expandable ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
+                                            <tr key={`${isSub ? "s" : "g"}:${item.key}`} className={`mx-group mx-group-d${item.depth}${isSub ? " mx-gsub" : ""}`} onClick={() => !isSub && toggleGroup(item.key)}>
+                                                {hasLead ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
                                                 <td
                                                     colSpan={groupSpan}
-                                                    className={`mx-sticky mx-group-label${inSel(ri, 0) ? " mx-sel" : ""}`}
+                                                    className={`mx-sticky mx-group-label${inSel(ri, 0) ? " mx-sel" : ""}${findCls(ri, 0)}`}
                                                     style={{ left: lead, paddingLeft: 10 + item.depth * 18 }}
                                                     title={item.value?.display || undefined}
                                                     onMouseDown={e => pickCell(ri, 0, e.shiftKey)}
                                                 >
-                                                    <span className="mx-group-caret">{open ? "▾" : "▸"}</span>
-                                                    {renderGroupValue(item)}
-                                                    <span className="mx-group-count">{item.rows.length}</span>
+                                                    {isSub ? (
+                                                        <span className="mx-gsub-label">Total {item.value?.display ?? ""}</span>
+                                                    ) : (
+                                                        <>
+                                                            <span className="mx-group-caret">{open ? "▾" : "▸"}</span>
+                                                            {renderGroupValue(item)}
+                                                            <span className="mx-group-count">{item.rows.length}</span>
+                                                        </>
+                                                    )}
                                                 </td>
                                                 {visibleCols.slice(groupSpan).map((c, gk) => {
-                                                    const sum = config.groupSubtotals === false ? null : sumOf(c, item.rows);
-                                                    const pctText = config.groupSubtotals === false ? null : analysisOf(c, item.rows, item.depth);
+                                                    const sum = config.groupSubtotals === false || noNums ? null : sumOf(c, item.rows);
+                                                    const pctText = config.groupSubtotals === false || noNums ? null : analysisOf(c, item.rows, item.depth);
                                                     const gci = groupSpan + gk;
                                                     return (
                                                         <td
@@ -1920,8 +2170,10 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                     props.bridge.contextMenu(r.row, e.clientX, e.clientY, null);
                                                 }}
                                             >
-                                                {config.expandable ? (
+                                                {hasLead ? (
                                                     <td className="mx-sticky mx-exp" style={{ left: 0 }}>
+                                                        {config.rowNumbers ? <span className="mx-rownum">{rowNo.get(r.id)}</span> : null}
+                                                        {config.expandable ? (
                                                         <button
                                                             type="button"
                                                             onClick={e => {
@@ -1936,6 +2188,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                         >
                                                             {open ? "▾" : "▸"}
                                                         </button>
+                                                        ) : null}
                                                     </td>
                                                 ) : null}
                                                 {visibleCols.map((c, ci) => {
@@ -1946,7 +2199,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                     return (
                                                         <td
                                                             key={c.id}
-                                                            className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${c.source === "level" && c.level === 0 && !activeGroups.length ? " mx-primary" : ""}${v?.note ? " mx-has-note" : ""}${editor?.activeCell && c.model && editor.activeCell.rowId === r.id && editor.activeCell.colId === c.model.id ? " mx-active-cell" : ""}${inSel(ri, ci) ? " mx-sel" : ""}`}
+                                                            className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${c.source === "level" && c.level === 0 && !activeGroups.length ? " mx-primary" : ""}${v?.note ? " mx-has-note" : ""}${editor?.activeCell && c.model && editor.activeCell.rowId === r.id && editor.activeCell.colId === c.model.id ? " mx-active-cell" : ""}${inSel(ri, ci) ? " mx-sel" : ""}${findCls(ri, ci)}${isOutlier(c, r) ? " mx-outlier" : ""}`}
                                                             style={{ ...(pinned ? { left: stickyLeft[c.id] } : {}), ...indent, ...style }}
                                                             title={v?.note ? `Nota: ${v.note}` : c.kind === "text" && v?.display ? v.display : undefined}
                                                             onMouseDown={e => pickCell(ri, ci, e.shiftKey)}
@@ -2020,10 +2273,10 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                     </tr>
                                 ) : null}
                             </tbody>
-                            {config.showTotalRow && sorted.length ? (
+                            {config.showTotalRow && config.totalPos !== "top" && sorted.length ? (
                                 <tfoot>
                                     <tr>
-                                        {config.expandable ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
+                                        {hasLead ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
                                         {visibleCols.map((c, i) => {
                                             const pinned = stickyLeft[c.id] !== undefined;
                                             const sum = sumOf(c, sorted);
@@ -2044,6 +2297,12 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         </table>
                     </div>
                     <div className="mx-foot">
+                        {selStats ? (
+                            <span className="mx-selstats" title="Células numéricas selecionadas">
+                                Soma <b>{fmtStat(selStats.sum)}</b> · Média <b>{fmtStat(selStats.avg)}</b> · Contagem <b>{selStats.count}</b> · Mín <b>{fmtStat(selStats.min)}</b> · Máx{" "}
+                                <b>{fmtStat(selStats.max)}</b>
+                            </span>
+                        ) : null}
                         <span>
                             {sorted.length
                                 ? pageSize > 0
@@ -2125,6 +2384,22 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 {item("⚲ Filtrar esta coluna…", () => setFilterOpen({ columnId: c.id }))}
                                 {c.kind === "number" ? item(cfgOf(c).heatmap ? "▦ Tirar mapa de calor" : "▦ Mapa de calor", () => toggleCfg(c.id, "heatmap")) : null}
                                 {c.kind === "number" ? item(cfgOf(c).icons ? "▲ Tirar ícones" : "▲ Ícones ▲ ▼", () => toggleCfg(c.id, "icons")) : null}
+                                {c.kind === "number" ? item(cfgOf(c).outliers ? "◆ Tirar destaque fora do padrão" : "◆ Destacar fora do padrão", () => toggleCfg(c.id, "outliers")) : null}
+                                {c.kind === "number" && c.source === "data" ? (
+                                    <>
+                                        <div className="mx-sep" />
+                                        <div className="mx-pop-title">Mostrar esta coluna como</div>
+                                        {([
+                                            [undefined, "Valor"],
+                                            ["pctCol", "% da coluna"],
+                                            ["pctGroup", "% do grupo"],
+                                            ["running", "Acumulado (na ordem da tela)"],
+                                            ["rank", "Ranking (1º = maior)"]
+                                        ] as [MatrixColumnConfig["calc"], string][]).map(([k, l]) =>
+                                            item(`${cfgOf(c).calc === k ? "● " : "○ "}${l}`, () => setCalc(c.id, k))
+                                        )}
+                                    </>
+                                ) : null}
                                 {props.drill?.columns?.canDown && props.onDrillInto && c.model && c.source === "data" && !c.model.derived && (c.model.matrixNodes?.length || c.model.matrixNode)
                                     ? (
                                           <>
