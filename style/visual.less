@@ -2478,7 +2478,6 @@ th .mx-th-label .fs-head-note { display: inline; margin-left: 6px; }
 .fs-dd-menu.fs-export-menu { left: auto; right: 0; min-width: 190px; }
 
 /* ---------- Matriz 1.60: redimensionar, busca, ícones, seleção, cenários, notas ---------- */
-.mx-table thead th { position: relative; }
 .mx-resize {
     position: absolute; top: 0; right: -3px; width: 7px; height: 100%; z-index: 6;
     cursor: col-resize; user-select: none;
@@ -2511,8 +2510,8 @@ mark.mx-hit { background: rgba(255, 91, 0, .22); color: inherit; border-radius: 
 .mx-year-toggle { cursor: pointer; &:hover { text-decoration: underline; } }
 .fs-year-toggle { cursor: pointer; user-select: none; &:hover { color: #FF5B00; } }
 /* Mostrar como */
-.fs-showas { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: #6B6D74;
-    select { height: 26px; padding: 0 6px; border: 1px solid var(--b-line, #D9DAE0); border-radius: var(--b-radius, 6px); background: #FFFFFF;
+.fs-showas { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: #6B6D74;
+    select { width: auto !important; min-width: 0 !important; max-width: 170px; flex: 0 0 auto; height: 26px; padding: 0 6px; border: 1px solid var(--b-line, #D9DAE0); border-radius: var(--b-radius, 6px); background: #FFFFFF;
         font: inherit; font-weight: 600; color: var(--b-strong, #05244F); cursor: pointer; }
     &.active select { border-color: var(--b-acc, #FF5B00); box-shadow: inset 0 0 0 1px var(--b-acc, #FF5B00); } }
 .fs-quick-menu .fs-showas { padding: 6px 4px 2px; }
@@ -2522,3 +2521,5 @@ mark.mx-hit { background: rgba(255, 91, 0, .22); color: inherit; border-radius: 
 .fs-head.fs-sc-pl { background: #FFFFFF !important; color: #05244F !important; box-shadow: inset 0 0 0 2px #05244F; }
 .fs-head.fs-sc-delta { color: #FF5B00 !important; }
 .fs-year-caret { color: #FF5B00; font-size: 10px; }
+
+.mx-pop.mx-pop-flip { right: auto; left: 0; }

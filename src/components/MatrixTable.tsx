@@ -1127,6 +1127,14 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         [sorted, visibleCols]
     );
 
+    /** Menu alinhado à direita que sairia pela esquerda do visual: abre para a direita. */
+    const flipRef = (el: HTMLDivElement | null): void => {
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const root = rootRef.current?.getBoundingClientRect();
+        if (root && r.left < root.left + 4) el.classList.add("mx-pop-flip");
+    };
+
     /** Volta tudo que foi mexido na tela ao padrão do relatório. */
     const resetView = (): void => {
         setLocalWidths({});
@@ -1158,7 +1166,9 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const firstNum = visibleCols.findIndex(c => c.kind === "number");
     const groupSpan = Math.max(1, firstNum < 0 ? visibleCols.length : firstNum);
     const sumOf = (c: TCol, rows: TRow[]): number | null => {
-        const summable = c.kind === "number" && c.type !== "percent" && c.model?.measureFormat?.type !== "percent" && c.type !== "sparkline";
+        // % do total / da coluna somam (as partes somam o todo); os outros % não.
+        const pctAdd = (model.showAs === "pctCol" || model.showAs === "pctTotal") && !!c.model?.showAsPercent;
+        const summable = pctAdd || (c.kind === "number" && c.type !== "percent" && c.model?.measureFormat?.type !== "percent" && c.type !== "sparkline");
         if (!summable) return null;
         return rows.reduce((s, r) => s + (r.values[c.id]?.num ?? 0), 0);
     };
@@ -1168,7 +1178,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
      */
     const analysisOf = (c: TCol, rows: TRow[], depth: number | null): string | null => {
         const t = c.model?.derived?.type;
-        const nonAdditive = (model.showAs === "pctRow" || model.showAs === "pctParent") && !!c.model?.showAsPercent;
+        const nonAdditive = !!model.showAs && model.showAs !== "value" && !!c.model?.showAsPercent;
         if (t !== "av" && t !== "ah" && t !== "yoy" && t !== "dplp" && t !== "dpyp" && !nonAdditive) return null;
         const ci = model.columns.indexOf(c.model!);
         if (ci < 0) return null;
@@ -1397,7 +1407,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             ⚙
                         </button>
                         {gearOpen ? (
-                            <div className="mx-pop mx-pop-right mx-gear">
+                            <div className="mx-pop mx-pop-right mx-gear" ref={flipRef}>
                                 <div className="mx-pop-title">Números</div>
                                 <div className="mx-seg mx-seg-block">
                                     {([
@@ -1507,7 +1517,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 💬 {notes.length}
                             </button>
                             {notesOpen ? (
-                                <div className="mx-pop mx-pop-right mx-notes">
+                                <div className="mx-pop mx-pop-right mx-notes" ref={flipRef}>
                                     <div className="mx-pop-title">Notas ({notes.length})</div>
                                     {notes.map(n => (
                                         <div key={n.key} className="mx-note-item">
