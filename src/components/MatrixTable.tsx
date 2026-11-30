@@ -45,6 +45,7 @@ import { InsightKind, MatrixInsightChart } from "./MatrixInsightChart";
 import type { MatrixEditorApi } from "./StudioEditor";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, hasDrill } from "./DrillControl";
 import { QuickBar, QuickBarProps } from "./QuickBar";
+import type { MatrixViewApi } from "../types/savedViews";
 import { EXPORT_BLOCKED_MSG, ExportButton, copyText } from "./ExportButton";
 import { ExportRow, ExportTable, safeFileName, toBase64, toTsv } from "../export/exportTable";
 import { buildXlsx } from "../export/xlsx";
@@ -62,6 +63,10 @@ export interface MatrixTableBridge {
 }
 
 export interface MatrixTableProps {
+    /** Menu ☰ Visões (o mesmo do Financeiro), mostrado na barra da Matriz. */
+    viewsSlot?: React.ReactNode;
+    /** Ler e aplicar o estado da Matriz numa visão salva. */
+    stateRef?: React.MutableRefObject<MatrixViewApi | null>;
     model: ProcessedModel;
     config: MatrixConfig;
     theme: SpecTheme;
@@ -220,6 +225,34 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     }, []);
 
     const hiddenOf = (c: TCol): boolean => localHidden[c.id] ?? !!c.cfg.hidden;
+    if (props.stateRef) {
+        props.stateRef.current = {
+            get: () => ({
+                filter,
+                formula,
+                groupBy,
+                groupsAllOpen,
+                collapsedGroups: Array.from(collapsedGroups),
+                display,
+                sort,
+                search,
+                hidden: localHidden
+            }),
+            set: st => {
+                setFilter(st.filter as FilterGroup | undefined);
+                setFormula(st.formula ?? "");
+                if (st.groupBy !== undefined) setGroupBy(st.groupBy);
+                setGroupsAllOpen(!!st.groupsAllOpen);
+                setCollapsedGroups(new Set(st.collapsedGroups ?? []));
+                if (st.display) setDisplay(st.display);
+                if (st.sort !== undefined) setSort(st.sort);
+                setSearch(st.search ?? "");
+                if (st.hidden) setLocalHidden(st.hidden);
+                setViewId("");
+                setPage(0);
+            }
+        };
+    }
     // Matriz: agrupa pelos níveis de linha (todos menos o último) ou pelo que o usuário escolheu.
     // Tabela: linhas soltas, sem grupos.
     const activeGroups = React.useMemo(() => {
@@ -383,6 +416,8 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         return out;
         // eslint-disable-next-line
     }, [sorted, activeGroups, collapsedGroups, groupsAllOpen, colsById, arrangeBuckets, topN, rankColId, visibleCols]);
+    /** Grupos do 1º nível (para as contagens do topo e do rodapé). */
+    const topGroups = activeGroups.length ? items.filter(i => i.kind === "group" && i.depth === 0).length : 0;
     /** Grupos: por padrão fechados; "Expandir todos" inverte (o Set guarda as exceções). */
     const isGroupOpen = (key: string): boolean => (groupsAllOpen ? !collapsedGroups.has(key) : collapsedGroups.has(key));
     const toggleGroup = (key: string): void =>
@@ -781,6 +816,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     // ---- Subtítulo ----
     const subtitle = React.useMemo(() => {
         const parts = [`${filtered.length.toLocaleString(locale)} ${filtered.length === 1 ? "linha" : "linhas"}`];
+        if (topGroups > 0) parts.push(`${topGroups.toLocaleString(locale)} ${topGroups === 1 ? "grupo" : "grupos"}`);
         if (scale !== "none") parts.push(scale === "thousands" ? "valores em mil (K)" : "valores em milhões (M)");
         if (topN > 0) parts.push(`Top ${topN} + Outros`);
         // Soma da 1ª medida: coluna Total dela, ou a própria coluna quando só há uma.
@@ -793,7 +829,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         }
         return parts.join(" · ");
         // eslint-disable-next-line
-    }, [filtered, firstNumeric, locale, data.columns, scale, topN]);
+    }, [filtered, firstNumeric, locale, data.columns, scale, topN, topGroups]);
 
     // ---- Gráfico de análise ----
     const numericCols = data.columns.filter(c => c.kind === "number" && c.type !== "sparkline");
@@ -1289,6 +1325,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     {props.yearGroup && props.onGroupYears && !editor ? (
                         <ColumnGroupControl grouped={props.yearGroup === "grouped"} onChange={props.onGroupYears} className="mx-drill" />
                     ) : null}
+                    {props.viewsSlot && !editor ? props.viewsSlot : null}
                     {props.quick && !editor ? <QuickBar {...props.quick} /> : null}
                     {props.onDrill && !editor && !props.yearGroup && hasDrill(props.drill?.columns) ? (
                         <DrillControl role="columns" drill={props.drill!.columns!} onDrill={props.onDrill} className="mx-drill" />
@@ -1592,7 +1629,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 </div>
             ) : null}
 
-            {config.views.length || (hasAdhoc && canEdit) ? (
+            {!props.viewsSlot && (config.views.length || (hasAdhoc && canEdit)) ? (
                 <div className="mx-views">
                     <button type="button" className={`mx-pill${!viewId ? " active" : ""}`} onClick={() => setViewId("")}>
                         Todos <span>{data.rows.length}</span>
@@ -1967,8 +2004,12 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         <span>
                             {sorted.length
                                 ? pageSize > 0
-                                    ? `Mostrando ${safePage * pageSize + 1}–${Math.min(items.length, (safePage + 1) * pageSize)} de ${items.length.toLocaleString(locale)}${activeGroups.length ? " itens" : ""}`
-                                    : `${sorted.length.toLocaleString(locale)} linhas`
+                                    ? activeGroups.length
+                                        ? `Itens ${safePage * pageSize + 1}–${Math.min(items.length, (safePage + 1) * pageSize)} de ${items.length.toLocaleString(locale)} na tela · ${topGroups.toLocaleString(locale)} ${topGroups === 1 ? "grupo" : "grupos"} · ${sorted.length.toLocaleString(locale)} linhas`
+                                        : `Mostrando ${safePage * pageSize + 1}–${Math.min(items.length, (safePage + 1) * pageSize)} de ${sorted.length.toLocaleString(locale)} linhas`
+                                    : activeGroups.length
+                                      ? `${topGroups.toLocaleString(locale)} ${topGroups === 1 ? "grupo" : "grupos"} · ${sorted.length.toLocaleString(locale)} linhas`
+                                      : `${sorted.length.toLocaleString(locale)} linhas`
                                 : "0 linhas"}
                         </span>
                         <span className="mx-foot-right">

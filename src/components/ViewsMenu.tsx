@@ -150,7 +150,7 @@ export const ViewsMenu: React.FC<ViewsMenuProps> = props => {
                                 <input type="checkbox" checked={withPeriod} onChange={e => setWithPeriod(e.target.checked)} />
                                 Guardar também o período selecionado
                             </label>
-                            <div className="fs-views-hint">Guarda Total, Média, AV/AH/YoY, Mostrar como, Mês/Ano e as contas abertas.</div>
+                            <div className="fs-views-hint">Guarda Total, Média, AV/AH/YoY, Mostrar como, Mês/Ano e as contas abertas. Na Matriz, também filtros, busca, agrupamento e ordenação.</div>
                         </div>
                     ) : (
                         <div className="fs-views-hint">Para salvar visões, abra o relatório em modo de edição.</div>

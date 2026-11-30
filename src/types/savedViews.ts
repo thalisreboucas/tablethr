@@ -11,6 +11,24 @@ export interface SavedViewPeriod {
     keys?: string[];
 }
 
+/** Estado próprio da Matriz guardado na visão (filtro, agrupamento, ordenação...). */
+export interface MatrixViewState {
+    filter?: unknown;
+    formula?: string;
+    groupBy?: string[] | null;
+    groupsAllOpen?: boolean;
+    collapsedGroups?: string[];
+    display?: "matrix" | "table";
+    sort?: { id: string; dir: "asc" | "desc" } | null;
+    search?: string;
+    hidden?: Record<string, boolean>;
+}
+
+export interface MatrixViewApi {
+    get: () => MatrixViewState;
+    set: (s: MatrixViewState) => void;
+}
+
 export interface SavedView {
     id: string;
     name: string;
@@ -27,6 +45,10 @@ export interface SavedView {
     open: "all" | "none" | string[];
     /** Período guardado junto (opcional). */
     period?: SavedViewPeriod | null;
+    /** Modo Matriz: filtro, agrupamento, ordenação, colunas ocultas. */
+    matrix?: MatrixViewState;
+    /** Visão antiga da Matriz (só filtro): não mexe em Total, análises etc. */
+    filterOnly?: boolean;
 }
 
 /** Três visões prontas quando o relatório ainda não tem nenhuma salva. */
