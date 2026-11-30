@@ -4,6 +4,7 @@
  */
 
 import * as React from "react";
+import { HexField } from "./HexField";
 import { ConditionalRule, FilterOperator, MatrixColumnConfig, MatrixColumnType } from "../types/financialTypes";
 import { newId } from "../engine/specStore";
 import { NO_VALUE_OPS, OPERATORS, TCol, TONES, TRow, autoTone } from "../engine/tableModel";
@@ -256,10 +257,12 @@ export const MatrixColumnSettings: React.FC<MatrixColumnSettingsProps> = ({ colu
                             A
                             <input type="color" value={r.color ?? "#C0392B"} onChange={e => patchRule(r.id, { color: e.target.value })} />
                         </label>
+                        <HexField value={r.color ?? "#C0392B"} onChange={h => patchRule(r.id, { color: h })} title="Cor do texto em HEX" />
                         <label className="mx-swatch" title="Cor de fundo">
                             ▇
                             <input type="color" value={r.background ?? "#FFF4CC"} onChange={e => patchRule(r.id, { background: e.target.value })} />
                         </label>
+                        <HexField value={r.background ?? "#FFF4CC"} onChange={h => patchRule(r.id, { background: h })} title="Cor de fundo em HEX" />
                         <label className="mx-check" title="Negrito">
                             <input type="checkbox" checked={!!r.bold} onChange={e => patchRule(r.id, { bold: e.target.checked || undefined })} />N
                         </label>

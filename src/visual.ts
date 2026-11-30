@@ -249,6 +249,11 @@ export class Visual implements IVisual {
                     merge: [{ objectName: "analysis", selector: null as unknown as powerbi.data.Selector, properties: props }]
                 });
             },
+            hideDataInfo: () => {
+                this.host.persistProperties({
+                    merge: [{ objectName: "editor", selector: null as unknown as powerbi.data.Selector, properties: { dataInfo: false } }]
+                });
+            },
             setOpenEditor: on => {
                 this.host.persistProperties({
                     merge: [{ objectName: "editor", selector: null as unknown as powerbi.data.Selector, properties: { openEditor: on } }]

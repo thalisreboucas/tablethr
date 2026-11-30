@@ -75,6 +75,8 @@ export interface HostBridge {
     setTotals: (patch: TotalsPatch) => void;
     /** Grava a lista de visões salvas no relatório. */
     saveViews: (views: SavedView[]) => void;
+    /** Desliga o selo "Dados recebidos" (painel Editar tabela). */
+    hideDataInfo: () => void;
     /** Grava as larguras das colunas do Financeiro. */
     saveWidths: (widths: Record<string, number>) => void;
     select: (row: ProcessedRow, multi: boolean) => void;
@@ -170,7 +172,7 @@ export interface FinancialStudioAppProps {
 /** Matriz: análises do demonstrativo desligadas. */
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
-const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null }> = ({ periods, model, drill }) => {
+const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null; onHide?: () => void }> = ({ periods, model, drill, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const label = (p: PeriodInfo | undefined): string =>
         !p ? "—" : p.month !== undefined && p.year !== undefined ? `${months[p.month]}/${p.year}` : p.label;
@@ -181,6 +183,11 @@ const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?:
         <div className="fs-datainfo" title="Aparece só no modo de edição">
             Dados recebidos: {datedPeriods.length ? `${label(datedPeriods[0])} → ${label(datedPeriods[datedPeriods.length - 1])} · ` : "sem datas em Colunas · "}
             {dataCols} colunas · {rows} linhas recebidas (com subtotais)
+            {onHide ? (
+                <button type="button" className="fs-datainfo-x" title="Esconder este selo (volta em Formatar › Editar tabela › Mostrar Dados recebidos)" onClick={onHide}>
+                    ×
+                </button>
+            ) : null}
         </div>
     );
 };
@@ -863,6 +870,12 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     </div>
                 </div>
             ) : null}
+            {yoyMissing && !studioOpen && !isMatrix ? (
+                <div className="fs-yoy-warn">
+                    <b>YoY sem dados:</b> o relatório não trouxe o ano anterior às colunas. Tire o filtro de ano da página/relatório (ou inclua o ano anterior) para o
+                    visual comparar; o filtro de Ano da barra do visual pode continuar no ano atual.
+                </div>
+            ) : null}
             {studioCapable && !studioOpen && showEditButton ? (
                 <button type="button" className="fs-edit-fab" onClick={openStudio} title="Editar estrutura (Studio)">
                     <span className="fs-fx">fx</span> Editar
@@ -1105,7 +1118,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     </div>
                 </div>
             ) : null}
-            {canEdit && !studioOpen && showDataInfo ? <DataInfo periods={periods} model={model} drill={drill} /> : null}
+            {canEdit && !studioOpen && showDataInfo ? <DataInfo periods={periods} model={model} drill={drill} onHide={() => bridge.hideDataInfo()} /> : null}
         </div>
     );
 };

@@ -778,6 +778,28 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     // 1ª coluna com grupos: larga por padrão, mas o usuário pode estreitar arrastando.
     const widthOf = (c: TCol): number =>
         activeGroups.length && c.id === visibleCols[0]?.id && !localWidths[c.id] && !c.cfg.width ? Math.max(baseWidth(c), 240 + activeGroups.length * 18) : baseWidth(c);
+    /** Largura que cabe o conteúdo (cabeçalho + valores na tela), como o duplo clique do Excel. */
+    const fitWidth = (c: TCol): number => {
+        const sample = sorted.slice(0, 400);
+        let chars = c.label.length + 2;
+        sample.forEach(r => {
+            const v = r.values[c.id];
+            const t = (c.kind === "number" ? numText(c, v) : v?.display) ?? "";
+            if (t.length > chars) chars = t.length;
+        });
+        const px = Math.round(chars * (density === "s" ? 6.6 : 7.2) + 34 + (activeGroups.length && c.id === visibleCols[0]?.id ? 30 + activeGroups.length * 18 : 0));
+        return Math.max(56, Math.min(520, px));
+    };
+    const fitAll = (): void => {
+        const next: Record<string, number> = {};
+        visibleCols.forEach(c => (next[c.id] = fitWidth(c)));
+        setLocalWidths(prev => ({ ...prev, ...next }));
+        if (canEdit) {
+            const cols: Record<string, MatrixColumnConfig> = { ...config.columns };
+            Object.entries(next).forEach(([id, w]) => (cols[id] = { ...(cols[id] ?? {}), width: w }));
+            props.onConfig({ columns: cols });
+        }
+    };
     const numW = config.rowNumbers ? 40 : 0;
     const lead = (config.expandable ? 28 : 0) + numW;
     const hasLead = lead > 0;
@@ -1177,17 +1199,14 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 {!editor ? (
                     <span
                         className="mx-resize"
-                        title="Arraste para mudar a largura · Shift: todas as colunas de número · duplo clique: volta ao padrão"
+                        title="Arraste para mudar a largura · Shift: todas as colunas de número · duplo clique: ajusta ao conteúdo"
                         draggable={false}
                         onClick={e => e.stopPropagation()}
                         onDoubleClick={e => {
                             e.stopPropagation();
-                            setLocalWidths(prev => {
-                                const n = { ...prev };
-                                delete n[c.id];
-                                return n;
-                            });
-                            if (canEdit) patchColumn(c.id, { width: undefined });
+                            const w = fitWidth(c);
+                            setLocalWidths(prev => ({ ...prev, [c.id]: w }));
+                            if (canEdit) patchColumn(c.id, { width: w });
                         }}
                         onMouseDown={e => {
                             e.preventDefault();
@@ -1231,7 +1250,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
 
     // ---- Muitas linhas sem paginação: desenha só o que aparece na tela ----
     const rowH = density === "s" ? 29 : density === "l" ? 47 : 37;
-    const virtual = pageSize === 0 && pageItems.length > 300 && expanded.size === 0;
+    const virtual = pageSize === 0 && pageItems.length > 300 && expanded.size === 0 && !config.wrapText;
     const vStart = virtual ? Math.max(0, Math.floor(scrollTop / rowH) - 20) : 0;
     const vEnd = virtual ? Math.min(pageItems.length, vStart + Math.ceil(viewH / rowH) + 40) : pageItems.length;
     const renderItems = virtual ? pageItems.slice(vStart, vEnd) : pageItems;
@@ -1442,7 +1461,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const [pasteText, setPasteText] = React.useState("");
     const TPL_KEYS: (keyof MatrixConfig)[] = [
         "display", "groupBy", "density", "pageSize", "numberScale", "topN", "columnOrder", "columns", "showTotalRow", "groupSubtotals",
-        "subtotalAgg", "subtotalPos", "totalPos", "repeatLabels", "hideZeros", "rowNumbers", "columnSearch", "showSubtitle", "charts",
+        "subtotalAgg", "subtotalPos", "totalPos", "repeatLabels", "hideZeros", "wrapText", "rowNumbers", "columnSearch", "showSubtitle", "charts",
         "chartLayout", "view", "showExport", "expandable", "microCharts", "insight"
     ];
     const layoutSnapshot = (): Partial<MatrixConfig> => {
@@ -1585,7 +1604,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     return (
         <div
             ref={rootRef}
-            className={`mx-root mx-density-${density} mx-theme-${theme.style}${toast ? " mx-has-toast" : ""}${(["tabs", "search", "find", "filter", "totals", "columns", "chart", "gear"] as const).filter(k => !ui[k]).map(k => ` mx-ui-no-${k}`).join("")}`}
+            className={`mx-root mx-density-${density} mx-theme-${theme.style}${toast ? " mx-has-toast" : ""}${config.wrapText ? " mx-wrap" : ""}${(["tabs", "search", "find", "filter", "totals", "columns", "chart", "gear"] as const).filter(k => !ui[k]).map(k => ` mx-ui-no-${k}`).join("")}`}
             style={
                 {
                     "--mx-accent": theme.style === "statement" ? "#05244F" : "#111111",
@@ -1908,6 +1927,13 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 <label className="mx-check">
                                     <input type="checkbox" checked={!!config.rowNumbers} onChange={e => props.onConfig({ rowNumbers: e.target.checked })} />
                                     Número da linha (#)
+                                </label>
+                                <button type="button" className="mx-link" title="Cada coluna fica com a largura do seu conteúdo" onClick={fitAll}>
+                                    ↔ Ajustar larguras ao conteúdo
+                                </button>
+                                <label className="mx-check">
+                                    <input type="checkbox" checked={!!config.wrapText} onChange={e => props.onConfig({ wrapText: e.target.checked })} />
+                                    Quebrar texto nas células (linha com altura automática)
                                 </label>
                                 <button type="button" className="mx-link mx-reset" onClick={resetView} title="Larguras, ordem, filtros, ordenação, escala e Top N voltam ao padrão">
                                     ↺ Restaurar padrão

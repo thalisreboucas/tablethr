@@ -129,7 +129,7 @@ const ChartSvg: React.FC<{
     onPick?: (label: string) => void;
 }> = ({ def, points, fmt, active, onPick }) => {
     const [ref, W] = useWidth();
-    const H = def.type === "kpi" ? 110 : 210;
+    const H = def.type === "kpi" ? 110 : def.h === "s" ? 150 : def.h === "l" ? 320 : 210;
     const clickable = !!onPick;
     const pickable = (l: string): boolean => clickable && !l.startsWith("Outros (");
     let body: React.ReactNode = null;
@@ -646,7 +646,7 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                     const fmt = (n: number): string => (valueCol ? p.format(valueCol, n) : n.toLocaleString(p.locale));
                     const by = def.byId === PERIOD_BY ? undefined : p.dimCols.find(c => c.id === def.byId) ?? p.defaultBy;
                     return (
-                        <div key={def.id} className={`mxc-card mxc-card-${def.type}`}>
+                        <div key={def.id} className={`mxc-card mxc-card-${def.type} mxc-h-${def.h ?? "m"}`} style={def.w && def.w > 1 ? { gridColumn: `span ${def.w}` } : undefined}>
                             {!editing ? <div className="mxc-head"><span className="mxc-title-ro">{def.title}</span></div> : null}
                             {editing ? (
                             <>
@@ -656,6 +656,18 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                                     {KINDS.map(([k, icon, label]) => (
                                         <button key={k} type="button" className={def.type === k ? "active" : ""} title={label} onClick={() => patch(def.id, { type: k })}>
                                             {icon}
+                                        </button>
+                                    ))}
+                                </span>
+                                <span className="mxc-size" title="Tamanho: largura (colunas) e altura">
+                                    {([1, 2, 3] as const).map(n => (
+                                        <button key={`w${n}`} type="button" className={(def.w ?? 1) === n ? "active" : ""} title={`Largura: ${n} coluna${n > 1 ? "s" : ""}`} onClick={() => patch(def.id, { w: n })}>
+                                            {n === 1 ? "▯" : n === 2 ? "▭" : "▬"}
+                                        </button>
+                                    ))}
+                                    {(["s", "m", "l"] as const).map(k => (
+                                        <button key={`h${k}`} type="button" className={(def.h ?? "m") === k ? "active" : ""} title={`Altura: ${k === "s" ? "pequena" : k === "m" ? "média" : "grande"}`} onClick={() => patch(def.id, { h: k })}>
+                                            {k === "s" ? "P" : k === "m" ? "M" : "G"}
                                         </button>
                                     ))}
                                 </span>

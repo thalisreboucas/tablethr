@@ -7,6 +7,7 @@
  */
 
 import * as React from "react";
+import { HexField } from "./HexField";
 import {
     CalculatedColumnDefinition,
     ColumnModel,
@@ -162,6 +163,7 @@ const ColorInput: React.FC<{ value?: string; fallback: string; onChange: (v: str
 }) => (
     <span className="fs-color">
         <input type="color" title={title} value={value || fallback} onChange={e => onChange(e.target.value)} />
+        <HexField value={value || fallback} onChange={onChange} />
         {value ? (
             <button type="button" className="fs-link" onClick={() => onChange(undefined)}>
                 limpar

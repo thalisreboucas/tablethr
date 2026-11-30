@@ -645,6 +645,9 @@ export interface MatrixChartDef {
     byId?: string;
     /** Quantos itens (0 = todos). */
     top?: number;
+    /** Tamanho no painel: largura (1, 2 ou 3 colunas) e altura (P, M, G). */
+    w?: 1 | 2 | 3;
+    h?: "s" | "m" | "l";
     /** Cartões: base do valor (último mês com dados, acumulado no ano ou total). */
     basis?: "last" | "ytd" | "total";
     /** Cartões: comparar com o mês anterior, o mesmo período do ano anterior, ambos ou nada. */
@@ -802,6 +805,8 @@ export interface MatrixConfig {
     repeatLabels?: boolean;
     /** Esconde linhas e colunas de número em que tudo é zero ou vazio. */
     hideZeros?: boolean;
+    /** Quebra o texto das células em várias linhas (altura automática). */
+    wrapText?: boolean;
     /** Coluna com o número da linha (1, 2, 3...). */
     rowNumbers?: boolean;
     /** Subtotal do grupo: na linha do grupo (topo) ou numa linha "Total ..." embaixo. */

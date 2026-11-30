@@ -2697,3 +2697,20 @@ mark.mx-hit { background: rgba(255, 91, 0, .22); color: inherit; border-radius: 
 }
 .mx-resize { width: 9px; right: -4px; &::after { background: rgba(0, 0, 0, .12); top: 25%; bottom: 25%; left: 4px; } }
 body.mx-resizing, body.mx-resizing * { cursor: col-resize !important; user-select: none !important; }
+
+/* HEX ao lado do seletor de cor */
+.fs-hex { width: 78px; height: 24px; margin-left: 6px; padding: 0 6px; border: 1px solid #D5D7DD; border-radius: 4px; font: 11.5px ui-monospace, Consolas, monospace; text-transform: uppercase; vertical-align: middle;
+    &.invalid { border-color: #C0392B; } }
+/* Selo "Dados recebidos": × para esconder */
+.fs-datainfo-x { margin-left: 6px; border: 0; background: transparent; color: #8A8C93; cursor: pointer; font-size: 12px; line-height: 1; padding: 0 2px; &:hover { color: #111; } }
+.fs-datainfo { pointer-events: auto; }
+/* Aviso de YoY sem ano anterior */
+.fs-yoy-warn { margin: 6px 10px 0; padding: 6px 10px; border-left: 3px solid #FF5B00; background: #FFF6F0; font-size: 11.5px; color: #333; line-height: 1.4; b { color: #111; } }
+/* Matriz: quebrar texto */
+.mx-wrap .mx-table tbody td { white-space: normal; overflow-wrap: anywhere; height: auto; line-height: 1.3; vertical-align: top; padding-top: 7px; padding-bottom: 7px; }
+.mx-wrap .mx-table tbody td > * { white-space: normal; }
+/* Gráficos: tamanho */
+.mxc-size { display: inline-flex; gap: 1px; margin-right: 4px; padding-right: 4px; border-right: 1px solid #ECECEF;
+    button { width: 20px; height: 22px; border: 0; background: transparent; border-radius: 4px; cursor: pointer; color: #8A8C93; font-size: 11px; &:hover { background: #F2F3F5; color: #111; } &.active { background: #111; color: #FFF; } } }
+.mx-layout-right .mxc-card, .mx-layout-left .mxc-card { grid-column: auto !important; }
+.mxc-grid { align-items: start; }
