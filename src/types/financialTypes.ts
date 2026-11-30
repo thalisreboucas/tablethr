@@ -1,0 +1,748 @@
+/**
+ * Financial Studio & Matrix Grid — modelo de tipos.
+ * Autor: Thalis Rebouças
+ */
+
+import powerbi from "powerbi-visuals-api";
+import ISelectionId = powerbi.visuals.ISelectionId;
+
+// ---------------------------------------------------------------------------
+// Formato numérico
+// ---------------------------------------------------------------------------
+
+export type NumberFormatType =
+    | "auto"
+    | "number"
+    | "percent"
+    | "thousands"
+    | "millions"
+    | "billions"
+    | "compact";
+
+export type NegativeStyle = "minus" | "parens";
+
+export interface NumberFormatSpec {
+    type: NumberFormatType;
+    decimals: number;
+    negative: NegativeStyle;
+    prefix?: string;
+    suffix?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Estilo contábil / IBCS
+// ---------------------------------------------------------------------------
+
+export type RowStylePreset = "normal" | "subtotal" | "kpi" | "total" | "section";
+
+export type SignFlipMode = "none" | "display" | "calculation";
+
+export interface DeviationRule {
+    enabled: boolean;
+    positiveColor: string;
+    negativeColor: string;
+}
+
+export interface RowStyle {
+    preset: RowStylePreset;
+    indent?: number;
+    bold?: boolean;
+    italic?: boolean;
+    textColor?: string;
+    backgroundColor?: string;
+    format?: NumberFormatSpec;
+    deviation?: DeviationRule;
+    signFlip?: SignFlipMode;
+    /** Como a linha entra na coluna Total do período (ex.: saldo inicial = primeiro mês). */
+    totalMode?: RowTotalMode;
+    /** Bordas da linha. */
+    borderTop?: BorderStyle;
+    borderBottom?: BorderStyle;
+    /** Letra da linha. */
+    fontSize?: number;
+    fontFamily?: string;
+    /** Prefixo (ex.: R$) e casas decimais desta linha. */
+    prefix?: string;
+    decimals?: number;
+    /** Negativos desta linha (sobrepõe o padrão da tabela). */
+    negativeStyle?: NegativeStyle;
+    negativeRed?: boolean;
+    negativeColor?: string;
+    /** Como mostrar valores vazios nesta linha. */
+    blankStyle?: BlankStyle;
+}
+
+/** Valor vazio: em branco, traço ou zero. */
+export type BlankStyle = "blank" | "dash" | "zero";
+
+/** Fontes disponíveis (as mesmas do Power BI). */
+export const FONT_FAMILIES = [
+    "Segoe UI",
+    "Segoe UI Semibold",
+    "Segoe UI Light",
+    "Arial",
+    "Calibri",
+    "Verdana",
+    "Tahoma",
+    "Trebuchet MS",
+    "Georgia",
+    "Cambria",
+    "Times New Roman",
+    "Courier New",
+    "Consolas",
+    "DIN"
+];
+
+export type BorderStyle = "none" | "thin" | "thick" | "double";
+
+export type RowTotalMode = "sum" | "first" | "last" | "average";
+
+export interface ColumnStyle {
+    format?: NumberFormatSpec;
+    width?: number;
+    deviation?: DeviationRule;
+    hidden?: boolean;
+    alias?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Linhas
+// ---------------------------------------------------------------------------
+
+export type RowKind = "native" | "calculated" | "separator" | "header";
+
+/** Definição persistida de uma linha (nativa ou criada pelo usuário). */
+export interface RowDefinition {
+    id: string;
+    kind: RowKind;
+    /** Nome exibido (para linhas nativas funciona como alias). */
+    label?: string;
+    /** Fórmula para linhas calculadas. */
+    formula?: string;
+    /** Código fixo para linhas calculadas (F1, F2...). */
+    code?: string;
+    hidden?: boolean;
+    /** Esconde as sub-contas desta linha (ela vira uma linha final, sem setinha). */
+    hideChildren?: boolean;
+    style?: RowStyle;
+    /** Balanço lado a lado: em qual bloco a conta aparece (vazio = pelo nome). */
+    bsSide?: BalanceSide | "none";
+}
+
+/** Blocos do Balanço Patrimonial. */
+export type BalanceSide = "asset" | "liability" | "equity";
+
+// ---------------------------------------------------------------------------
+// Colunas calculadas
+// ---------------------------------------------------------------------------
+
+export interface CalculatedColumnDefinition {
+    id: string;
+    code: string;
+    label: string;
+    /** Fórmula avaliada linha a linha. Vazia = coluna apenas para micro-gráfico. */
+    formula: string;
+    /** Coluna base usada por [CurrentRow] e por referências de linha. */
+    baseColumnId?: string;
+    /** Rótulo do super-cabeçalho (grupo). */
+    group?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Micro-visualizações
+// ---------------------------------------------------------------------------
+
+export type MicroChartType = "none" | "bullet" | "sparkline" | "databar" | "badge";
+export type SparklineType = "line" | "area" | "column" | "winloss";
+
+export interface MicroChartConfig {
+    columnId: string;
+    type: MicroChartType;
+    /** Bullet: coluna do realizado. */
+    actualColumnId?: string;
+    /** Bullet: coluna da meta. */
+    targetColumnId?: string;
+    /** Sparkline: colunas que formam a série (vazio = todas as colunas de dados). */
+    seriesColumnIds?: string[];
+    sparklineType?: SparklineType;
+    /** Mostrar o valor numérico ao lado do gráfico. */
+    showValue?: boolean;
+    positiveColor?: string;
+    negativeColor?: string;
+    /** Badge: inverter semântica (queda é boa, ex.: custos). */
+    invertSemantic?: boolean;
+}
+
+export interface MasterDetailConfig {
+    enabled: boolean;
+    /** Vazio = todas as linhas com valores. */
+    rowIds: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Spec (JSON exportável estilo Deneb)
+// ---------------------------------------------------------------------------
+
+export type GridDensity = "compact" | "normal" | "comfortable";
+
+/** Matriz comum (igual à nativa) ou grade financeira com Studio. */
+export type VisualMode = "matrix" | "financial";
+
+export type AnalysisDisplay = "below" | "columns";
+export type HorizontalMode = "previous" | "yoy";
+/** Alterações de totais vindas dos botões (linha Total, coluna Total, coluna Média). */
+export interface TotalsPatch {
+    row?: boolean;
+    column?: boolean;
+    average?: boolean;
+}
+
+export type TotalsPosition = "end" | "year" | "both";
+export type AverageBase = "months" | "columns";
+
+export type TotalColumnMode = "none" | "sum" | "last" | "auto";
+export type ThemeStyle = "minimal" | "bw" | "statement" | "card";
+export type HorizontalLines = "none" | "thin" | "zebra";
+
+export interface AnalysisOptions {
+    /** Análise vertical (% sobre a linha base). */
+    vertical: boolean;
+    /** Nome ou código da linha base da AV (vazio = primeira linha com valores). */
+    verticalBase: string;
+    /** Análise horizontal (variação % contra mês anterior ou ano anterior). */
+    horizontal: boolean;
+    /** Legado: modo antigo de uma única análise horizontal. */
+    horizontalMode: HorizontalMode;
+    /** Variação contra o mesmo período do ano anterior (independente do AH). */
+    yoy: boolean;
+    display: AnalysisDisplay;
+    decimals: number;
+}
+
+export interface ProcessOptions {
+    mode: VisualMode;
+    /** Agrupa as colunas de mês em colunas de ano, dentro do visual (sem drill do Power BI). */
+    groupYears?: boolean;
+    /** Monta a árvore de contas a partir do código (1 › 1.1 › 1.1.01). */
+    codeHierarchy: boolean;
+    showGrandTotal?: boolean;
+    showColumnSubtotals?: boolean;
+    totalColumn?: TotalColumnMode;
+    /** Coluna Média (média dos períodos visíveis), independente da coluna Total. */
+    averageColumn?: boolean;
+    /** Onde ficam Total e Média: só no final (geral), no fim de cada ano, ou os dois. */
+    totalsPosition?: TotalsPosition;
+    /** Média: divide pelos meses com dados (padrão) ou pelas colunas exibidas. */
+    averageBase?: AverageBase;
+    /** Negrito da linha vale também para AV / AH / YoY. */
+    boldAnalysis?: boolean;
+    analysis?: AnalysisOptions;
+    /** Períodos visíveis (seletor de período). null = todos. */
+    visiblePeriods?: string[] | null;
+    /** Aplica provisões/modificações manuais (false = ver sem ajustes). */
+    applyAdjustments?: boolean;
+    /** Agrupa colunas de Data em Ano › Mês: soma (DRE/DFC) ou último valor (Balanço). */
+    monthGrouping?: "sum" | "last" | null;
+    /** Exibe os anos do mais recente para o mais antigo. */
+    yearsDescending?: boolean;
+    /** Ordem das colunas de período. */
+    columnOrder?: ColumnOrder;
+}
+
+export interface PeriodInfo {
+    key: string;
+    label: string;
+    group: string;
+    /** Ano detectado na coluna (2023, "jan-26", 15/01/2023...). */
+    year?: number;
+    /** Mês detectado (0 = janeiro). */
+    month?: number;
+}
+
+/** Como as contas aparecem ao abrir o relatório. */
+export type OpenState = "collapsed" | "expanded" | "level2" | "level3";
+
+/** yearsDesc: 2026 (jan→dez), 2025…  ·  allDesc: dez/26, nov/26…  ·  chrono: jan/18 → dez/26 */
+export type ColumnOrder = "yearsDesc" | "allDesc" | "chrono";
+
+export type StatementType = "matrix" | "dre" | "balance" | "cashflow";
+
+export interface SpecTheme {
+    textColor: string;
+    backgroundColor: string;
+    headerBackground: string;
+    headerTextColor: string;
+    gridLineColor: string;
+    accentColor: string;
+    kpiBackground: string;
+    fontSize: number;
+    density: GridDensity;
+    showRowCodes: boolean;
+    style: ThemeStyle;
+    negativeColor: string;
+    /** Linhas horizontais entre as linhas da tabela. */
+    horizontalLines: HorizontalLines;
+    /** Linhas verticais entre as colunas. */
+    verticalLines: boolean;
+    /** Largura padrão das colunas de valor (px). */
+    columnWidth: number;
+    /** Largura da coluna de contas (px). */
+    labelWidth: number;
+    /** Cabeçalho em caixa alta. */
+    headerUppercase: boolean;
+    /** Negativos entre parênteses (1.234) ou com sinal -1.234 (vale para a tabela toda). */
+    negativeStyle: NegativeStyle;
+    /** Pintar os negativos com a cor de negativos. */
+    negativeRed: boolean;
+    /** Valores vazios: em branco, "-" ou 0. */
+    blankStyle?: BlankStyle;
+    /** Fonte da tabela. */
+    fontFamily: string;
+    /** Prefixo dos valores (ex.: "R$ "). Não vale para percentuais. */
+    valuePrefix: string;
+    /** Casas decimais dos valores (-1 = manter o formato). */
+    valueDecimals: number;
+}
+
+export interface FinancialSpec {
+    $schema: "financial-studio/v1";
+    version: number;
+    /** Ordem de exibição (ids de linhas nativas e criadas). */
+    order: string[];
+    rows: Record<string, RowDefinition>;
+    calculatedColumns: CalculatedColumnDefinition[];
+    columnStyles: Record<string, ColumnStyle>;
+    microCharts: MicroChartConfig[];
+    masterDetail: MasterDetailConfig;
+    theme: SpecTheme;
+    defaultFormat: NumberFormatSpec;
+    /** Quantos níveis do plano de contas exibir (0 = todos, 1 = só Macro...). */
+    maxLevel: number;
+    /** Abrir o relatório com todas as contas recolhidas. */
+    startCollapsed?: boolean;
+    /** Provisões e valores modificados manualmente (marcados com *). */
+    adjustments: Adjustment[];
+    /** Observações em células de valor (aparecem ao passar o mouse). */
+    notes: CellNote[];
+    /** Cores pintadas em células específicas. */
+    cellStyles?: CellPaint[];
+}
+
+export interface CellPaint {
+    rowId: string;
+    columnId: string;
+    background?: string;
+    color?: string;
+    bold?: boolean;
+}
+
+export interface CellNote {
+    rowId: string;
+    columnId: string;
+    text: string;
+}
+
+/** add = provisão (soma), set = substitui o valor, pct = ajusta em %. */
+export type AdjustmentKind = "add" | "set" | "pct";
+
+export interface Adjustment {
+    id: string;
+    rowId: string;
+    columnId: string;
+    kind: AdjustmentKind;
+    value: number;
+    note?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Modelo processado (saída do matrixProcessor)
+// ---------------------------------------------------------------------------
+
+export type FormulaErrorCode =
+    | "#REF!"
+    | "#CIRC!"
+    | "#DIV/0!"
+    | "#VALUE!"
+    | "#NAME?"
+    | "#ERROR!";
+
+export interface CellValue {
+    /** Valor usado nos cálculos (já com inversão "calculation"). */
+    raw: number | null;
+    /** Valor exibido (com inversão "display"). */
+    display: number | null;
+    error?: FormulaErrorCode;
+    text: string;
+    color?: string;
+    /** Valor com provisão/modificação manual (mostra *). */
+    adjusted?: boolean;
+    /** Valor original antes dos ajustes. */
+    original?: number | null;
+    /** Observação escrita na célula. */
+    note?: string;
+    /** Valor de texto vindo de uma medida que não é número (ex.: Status). */
+    textValue?: string;
+    /** Cor só desta célula (pintada no Studio). */
+    background?: string;
+    bold?: boolean;
+    /** Linha secundária exibida abaixo do valor (%AV · %AH). */
+    sub?: string;
+    subColor?: string;
+}
+
+export interface ColumnModel {
+    id: string;
+    code: string;
+    label: string;
+    kind: "data" | "calculated";
+    /** Caminho dos cabeçalhos (super-cabeçalhos + rótulo). */
+    path: string[];
+    valueSourceIndex: number;
+    formula?: string;
+    baseColumnId?: string;
+    style: ColumnStyle;
+    microChart?: MicroChartConfig;
+    /** Formato vindo da medida no modelo do Power BI. */
+    measureFormat?: NumberFormatSpec;
+    /** Coluna de subtotal/total vinda do Power BI. */
+    isSubtotal?: boolean;
+    /** Chave do período (sem o nível de medida), usada pelo seletor de período. */
+    periodKey?: string;
+    /** Quantos meses a coluna representa (ano agrupado = meses com dados; mês = 1). */
+    monthCount?: number;
+    /** Nó da coluna no Power BI (drill-through por célula). */
+    matrixNode?: powerbi.DataViewMatrixNode;
+    /** Ano › Mês completos (drill-through por célula). */
+    matrixNodes?: powerbi.DataViewMatrixNode[];
+    /** Mês agrupado a partir de dias: um caminho por dia. */
+    matrixNodeSets?: powerbi.DataViewMatrixNode[][];
+    /** Coluna derivada gerada pelo visual (AV, AH ou total do período). */
+    derived?: { type: "av" | "ah" | "yoy" | "total"; sourceId?: string; mode?: TotalColumnMode | "average"; year?: number };
+}
+
+export interface HeaderCell {
+    label: string;
+    colSpan: number;
+    rowSpan: number;
+    columnId?: string;
+}
+
+export interface ProcessedRow {
+    id: string;
+    kind: RowKind;
+    code: string;
+    label: string;
+    nativeLabel?: string;
+    depth: number;
+    parentId?: string;
+    hasChildren: boolean;
+    hidden: boolean;
+    formula?: string;
+    style: Required<Pick<RowStyle, "preset" | "indent" | "bold" | "italic" | "signFlip">> & RowStyle;
+    cells: CellValue[];
+    selectionId?: ISelectionId;
+    /** Nó da linha no Power BI (drill-through por célula). */
+    matrixNode?: powerbi.DataViewMatrixNode;
+    matrixNodes?: powerbi.DataViewMatrixNode[];
+    /** Rótulo e valor original de cada nível de linha (layout tabular). */
+    pathLabels?: string[];
+    pathValues?: powerbi.PrimitiveValue[];
+    hasValues: boolean;
+    /** Preset vindo do campo rowStyleField do dataset. */
+    datasetPreset?: RowStylePreset;
+}
+
+export interface ProcessedModel {
+    /** Nome de cada medida (índice = valueSourceIndex). */
+    measureNames?: string[];
+    /** Colunas visíveis, na ordem exibida. */
+    columns: ColumnModel[];
+    /** Todas as colunas, inclusive ocultas (para o Studio e o motor). */
+    allColumns: ColumnModel[];
+    headerRows: HeaderCell[][];
+    rows: ProcessedRow[];
+    rowLevelNames: string[];
+    isEmpty: boolean;
+    warnings: string[];
+    /** Períodos disponíveis para o seletor (ordem das colunas). */
+    periods: PeriodInfo[];
+    /** Agrupar colunas por Ano: "available" = há meses para agrupar; "grouped" = agrupado agora. */
+    yearGroup?: "available" | "grouped";
+    /** Exibe a linha secundária (AV/AH abaixo do valor). */
+    stacked: boolean;
+    /** Existem provisões / valores modificados. */
+    hasAdjustments?: boolean;
+    /** Totalizadores "(=)" descobertos pelos números (recebem os ajustes). */
+    totalizers?: { id: string; kind: "sum" | "running"; sources: string[] }[];
+    /** Quantas análises aparecem abaixo do valor (para alargar a coluna). */
+    stackedCount?: number;
+    /** Quantidade de níveis do plano de contas (antes do filtro de níveis). */
+    levelCount: number;
+}
+
+// ---------------------------------------------------------------------------
+// Valores padrão
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_FORMAT: NumberFormatSpec = {
+    type: "number",
+    decimals: 0,
+    negative: "parens"
+};
+
+export const DEFAULT_THEME: SpecTheme = {
+    textColor: "#000000",
+    backgroundColor: "#FFFFFF",
+    headerBackground: "#FFFFFF",
+    headerTextColor: "#6B6B6B",
+    gridLineColor: "#EDEDED",
+    accentColor: "#000000",
+    kpiBackground: "#F6F6F6",
+    fontSize: 12,
+    density: "normal",
+    showRowCodes: false,
+    style: "minimal",
+    negativeColor: "#C0392B",
+    horizontalLines: "thin",
+    verticalLines: false,
+    columnWidth: 112,
+    labelWidth: 280,
+    headerUppercase: false,
+    negativeStyle: "parens",
+    negativeRed: true,
+    blankStyle: "blank",
+    fontFamily: "Segoe UI",
+    valuePrefix: "",
+    valueDecimals: -1
+};
+
+/** Paleta do tema "Minimalista" (é o padrão). */
+export const MINIMAL_THEME: Partial<SpecTheme> = {};
+
+/** Paleta do tema "Preto e branco" (cabeçalho escuro). */
+export const BW_THEME: Partial<SpecTheme> = {
+    headerBackground: "#000000",
+    headerTextColor: "#FFFFFF",
+    gridLineColor: "#D9D9D9",
+    kpiBackground: "#EDEDED"
+};
+
+/** Paleta do tema "Cartão" (estilo SaaS: cantos arredondados, cabeçalho cinza-claro). */
+export const CARD_THEME: Partial<SpecTheme> = {
+    headerBackground: "#FAFAFA",
+    headerTextColor: "#6B6D74",
+    gridLineColor: "#F0F0F2",
+    kpiBackground: "#F7F7F8",
+    textColor: "#1F2024",
+    accentColor: "#111111"
+};
+
+/** Paleta do tema "Demonstrativo" (estilo financial statement). */
+export const STATEMENT_THEME: Partial<SpecTheme> = {
+    textColor: "#273A76",
+    backgroundColor: "#FFFFFF",
+    headerBackground: "#FFFFFF",
+    headerTextColor: "#5B6B8C",
+    gridLineColor: "#E6EAF0",
+    accentColor: "#05244F",
+    kpiBackground: "#EAF0F7",
+    negativeColor: "#C0392B"
+};
+
+export function createEmptySpec(): FinancialSpec {
+    return {
+        $schema: "financial-studio/v1",
+        version: 1,
+        order: [],
+        rows: {},
+        calculatedColumns: [],
+        columnStyles: {},
+        microCharts: [],
+        masterDetail: { enabled: false, rowIds: [] },
+        theme: { ...DEFAULT_THEME },
+        defaultFormat: { ...DEFAULT_FORMAT },
+        maxLevel: 0,
+        adjustments: [],
+        notes: []
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Matriz simples: filtros, ordenação e gráficos
+// ---------------------------------------------------------------------------
+
+export type FilterOp = "gt" | "lt" | "between" | "eq" | "nonzero" | "top" | "bottom";
+
+export interface ColumnFilter {
+    op: FilterOp;
+    a?: number;
+    b?: number;
+}
+
+export interface SortState {
+    columnId: string;
+    dir: "asc" | "desc";
+}
+
+export type MatrixView = "table" | "chart" | "both";
+export type MatrixChartType = "bar" | "column" | "line";
+
+// ---------------------------------------------------------------------------
+// Matriz simples em formato de tabela (estilo SaaS)
+// ---------------------------------------------------------------------------
+
+export type MatrixColumnType =
+    | "auto"
+    | "text"
+    | "id"
+    | "number"
+    | "currency"
+    | "percent"
+    | "badge"
+    | "avatar"
+    | "delta"
+    | "progress"
+    | "databar"
+    | "sparkline"
+    | "bullet"
+    | "date";
+
+export type FilterOperator =
+    | "contains"
+    | "notContains"
+    | "is"
+    | "isNot"
+    | "isEmpty"
+    | "isNotEmpty"
+    | "in"
+    | "notIn"
+    | "eq"
+    | "neq"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "between"
+    | "before"
+    | "after";
+
+export interface FilterCondition {
+    kind: "cond";
+    id: string;
+    columnId: string;
+    op: FilterOperator;
+    value?: string;
+    value2?: string;
+    values?: string[];
+}
+
+export interface FilterGroup {
+    kind: "group";
+    id: string;
+    join: "and" | "or";
+    items: (FilterCondition | FilterGroup)[];
+}
+
+/** Formatação condicional: se a condição bater, aplica a cor. */
+export interface ConditionalRule {
+    id: string;
+    op: FilterOperator;
+    value?: string;
+    value2?: string;
+    color?: string;
+    background?: string;
+    bold?: boolean;
+}
+
+export interface MatrixColumnConfig {
+    type?: MatrixColumnType;
+    label?: string;
+    width?: number;
+    align?: "left" | "center" | "right";
+    pinned?: boolean;
+    hidden?: boolean;
+    decimals?: number;
+    prefix?: string;
+    suffix?: string;
+    /** Selo: cor de cada valor (tom da paleta ou #hex). */
+    badgeColors?: Record<string, string>;
+    /** Data: normal, relativa (há 2 h) ou vermelha quando vencida. */
+    dateMode?: "date" | "relative" | "overdue";
+    /** Barra de progresso: valor que vale 100% (vazio = maior da coluna). */
+    progressMax?: number;
+    /** Bullet: meta vinda de outra coluna (ex.: Budget) ou de um valor fixo. */
+    targetColumnId?: string;
+    targetValue?: number;
+    rules?: ConditionalRule[];
+}
+
+/** Visão salva: aparece como chip com a contagem de linhas. */
+export interface SavedView {
+    id: string;
+    name: string;
+    filter?: FilterGroup;
+    formula?: string;
+}
+
+export type MatrixDensity = "s" | "m" | "l";
+
+export interface MatrixConfig {
+    /** Tabela (níveis de linha viram colunas) ou árvore (layout anterior). */
+    layout: "table" | "tree";
+    title: string;
+    showSubtitle: boolean;
+    /** Linhas por página (0 = rolagem contínua). */
+    pageSize: number;
+    density: MatrixDensity;
+    showCheckboxes: boolean;
+    showExport: boolean;
+    expandable: boolean;
+    showTotalRow: boolean;
+    /** Matriz = linhas agrupadas pelos níveis (com subtotais); Tabela = linhas soltas. */
+    display?: "matrix" | "table";
+    /** Desliga todos os gráficos da Matriz (painel, minigráficos, cartões). */
+    showCharts?: boolean;
+    /** Caixa de busca embaixo de cada cabeçalho. */
+    columnSearch?: boolean;
+    /** Subtotais nas linhas de grupo (Matriz). */
+    groupSubtotals?: boolean;
+    /** Agrupar linhas por estas colunas (em ordem). Vazio/ausente = níveis do campo Linhas. */
+    groupBy?: string[] | null;
+    /** Gráfico de análise: ranking por dimensão ou evolução por período. */
+    insight?: { kind?: "rank" | "trend"; valueId?: string; byId?: string };
+    columns: Record<string, MatrixColumnConfig>;
+    views: SavedView[];
+    view: MatrixView;
+    chartType: MatrixChartType;
+    /** Coluna usada no gráfico (vazio = primeira coluna). */
+    chartColumnId: string;
+    /** Nível de linha mostrado no gráfico (0 = primeiro nível). */
+    chartLevel: number;
+    /** Quantos itens no gráfico. */
+    chartTop: number;
+    /** Gráficos dentro das colunas (barra, seta, tendência). */
+    microCharts: MicroChartConfig[];
+}
+
+export const DEFAULT_MATRIX_CONFIG: MatrixConfig = {
+    layout: "table",
+    title: "",
+    showSubtitle: true,
+    pageSize: 25,
+    density: "m",
+    showCheckboxes: true,
+    showExport: true,
+    expandable: true,
+    showTotalRow: true,
+    display: "matrix",
+    showCharts: true,
+    columnSearch: true,
+    columns: {},
+    views: [],
+    view: "table",
+    chartType: "bar",
+    chartColumnId: "",
+    chartLevel: 0,
+    chartTop: 10,
+    microCharts: []
+};

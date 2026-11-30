@@ -1,0 +1,26 @@
+{
+    "visual": {
+        "name": "tablethr",
+        "displayName": "Financial Studio & Matrix Grid",
+        "guid": "tablethr053A063DCB7546B28D95A5C53465E4AD",
+        "visualClassName": "Visual",
+        "version": "1.56.0.0",
+        "description": "Grade financeira (DRE / Balanço, padrão IBCS) com Studio estilo Deneb, motor de fórmulas estilo Excel, micro-gráficos e Spec JSON exportável. Tema preto e branco.",
+        "supportUrl": "mailto:thalisreboucasdeoliveira@gmail.com",
+        "gitHubUrl": ""
+    },
+    "apiVersion": "5.11.1",
+    "author": {
+        "name": "Thalis Rebouças",
+        "email": "thalisreboucasdeoliveira@gmail.com"
+    },
+    "assets": {
+        "icon": "assets/icon.png"
+    },
+    "externalJS": null,
+    "style": "style/visual.less",
+    "capabilities": "capabilities.json",
+    "dependencies": null,
+    "stringResources": [],
+    "version": "1.56.0.0"
+}

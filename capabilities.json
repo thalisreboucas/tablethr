@@ -1,0 +1,872 @@
+{
+    "dataRoles": [
+        {
+            "displayName": "Linhas",
+            "name": "rows",
+            "kind": "Grouping",
+            "description": "Um ou vários níveis: Grupo > Subgrupo > Conta"
+        },
+        {
+            "displayName": "Data (Ano › Mês) / Colunas",
+            "name": "columns",
+            "kind": "Grouping",
+            "description": "Arraste a Data com Ano e Mês (ou Ano/Mês). O visual filtra por ano e mês."
+        },
+        {
+            "displayName": "Valores",
+            "name": "values",
+            "kind": "Measure",
+            "description": "Medidas"
+        },
+        {
+            "displayName": "Estilo da linha (financeiro, opcional)",
+            "name": "rowStyleField",
+            "kind": "Measure",
+            "description": "Medida de texto que devolve normal, subtotal, kpi, total ou section por conta"
+        }
+    ],
+    "dataViewMappings": [
+        {
+            "conditions": [
+                {
+                    "rows": {
+                        "max": 10
+                    },
+                    "columns": {
+                        "max": 4
+                    },
+                    "values": {
+                        "max": 30
+                    },
+                    "rowStyleField": {
+                        "max": 1
+                    }
+                }
+            ],
+            "matrix": {
+                "rows": {
+                    "for": {
+                        "in": "rows"
+                    },
+                    "dataReductionAlgorithm": {
+                        "window": {
+                            "count": 1000
+                        }
+                    }
+                },
+                "columns": {
+                    "for": {
+                        "in": "columns"
+                    },
+                    "dataReductionAlgorithm": {
+                        "top": {
+                            "count": 2000
+                        }
+                    }
+                },
+                "values": {
+                    "select": [
+                        {
+                            "for": {
+                                "in": "values"
+                            }
+                        },
+                        {
+                            "for": {
+                                "in": "rowStyleField"
+                            }
+                        }
+                    ]
+                },
+                "dataVolume": 6
+            }
+        }
+    ],
+    "objects": {
+        "editor": {
+            "displayName": "Editar tabela",
+            "properties": {
+                "openEditor": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "editButton": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "dataInfo": {
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
+        },
+        "layout": {
+            "displayName": "Tipo de tabela",
+            "properties": {
+                "statementType": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "dre",
+                                "displayName": "Financeiro (DRE / DFC)"
+                            },
+                            {
+                                "value": "balance",
+                                "displayName": "Balanço Patrimonial"
+                            },
+                            {
+                                "value": "matrix",
+                                "displayName": "Matriz simples"
+                            }
+                        ]
+                    }
+                },
+                "mode": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "financial",
+                                "displayName": "Financeiro (DRE / Balanço / DFC)"
+                            },
+                            {
+                                "value": "matrix",
+                                "displayName": "Matriz"
+                            }
+                        ]
+                    }
+                },
+                "codeHierarchy": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "expandLevel": {
+                    "type": {
+                        "numeric": true
+                    }
+                },
+                "periodPicker": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "yearsDescending": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "columnOrder": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "yearsDesc",
+                                "displayName": "Ano mais recente primeiro"
+                            },
+                            {
+                                "value": "allDesc",
+                                "displayName": "Mais recente primeiro"
+                            },
+                            {
+                                "value": "chrono",
+                                "displayName": "Cronológica"
+                            }
+                        ]
+                    }
+                },
+                "openState": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "collapsed",
+                                "displayName": "Tudo fechado"
+                            },
+                            {
+                                "value": "expanded",
+                                "displayName": "Tudo aberto"
+                            },
+                            {
+                                "value": "level2",
+                                "displayName": "Aberto até o 2º nível"
+                            },
+                            {
+                                "value": "level3",
+                                "displayName": "Aberto até o 3º nível"
+                            }
+                        ]
+                    }
+                },
+                "periodControl": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "buttons",
+                                "displayName": "Botões"
+                            },
+                            {
+                                "value": "dropdown",
+                                "displayName": "Lista suspensa"
+                            },
+                            {
+                                "value": "calendar",
+                                "displayName": "Calendário"
+                            }
+                        ]
+                    }
+                },
+                "periodStyle": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "segmented",
+                                "displayName": "Agrupados"
+                            },
+                            {
+                                "value": "pills",
+                                "displayName": "Arredondados"
+                            },
+                            {
+                                "value": "underline",
+                                "displayName": "Sublinhado"
+                            },
+                            {
+                                "value": "pwr",
+                                "displayName": "Azul PWR"
+                            },
+                            {
+                                "value": "orange",
+                                "displayName": "Laranja PWR"
+                            },
+                            {
+                                "value": "soft",
+                                "displayName": "Suave (bandeja)"
+                            },
+                            {
+                                "value": "outline",
+                                "displayName": "Contorno"
+                            },
+                            {
+                                "value": "tabs",
+                                "displayName": "Abas"
+                            },
+                            {
+                                "value": "minimal",
+                                "displayName": "Só texto"
+                            },
+                            {
+                                "value": "dark",
+                                "displayName": "Barra escura"
+                            }
+                        ]
+                    }
+                },
+                "periodPresets": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "balanceView": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "sides",
+                                "displayName": "Lado a lado (Ativo | Passivo)"
+                            },
+                            {
+                                "value": "table",
+                                "displayName": "Tabela por mês"
+                            }
+                        ]
+                    }
+                },
+                "balanceKpis": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showCharts": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "groupYears": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "periodColor": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "bw",
+                                "displayName": "Preto e branco"
+                            },
+                            {
+                                "value": "navy",
+                                "displayName": "Azul PWR"
+                            },
+                            {
+                                "value": "orange",
+                                "displayName": "Laranja PWR"
+                            },
+                            {
+                                "value": "dark",
+                                "displayName": "Barra escura (azul)"
+                            }
+                        ]
+                    }
+                },
+                "periodShape": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "square",
+                                "displayName": "Quadrados agrupados"
+                            },
+                            {
+                                "value": "squares",
+                                "displayName": "Quadrados soltos"
+                            },
+                            {
+                                "value": "round",
+                                "displayName": "Redondos (pílulas)"
+                            },
+                            {
+                                "value": "roundgroup",
+                                "displayName": "Redondos agrupados"
+                            },
+                            {
+                                "value": "outline",
+                                "displayName": "Contorno"
+                            },
+                            {
+                                "value": "tray",
+                                "displayName": "Bandeja"
+                            },
+                            {
+                                "value": "tabs",
+                                "displayName": "Abas"
+                            },
+                            {
+                                "value": "underline",
+                                "displayName": "Sublinhado"
+                            },
+                            {
+                                "value": "text",
+                                "displayName": "Só texto"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "totals": {
+            "displayName": "Totais",
+            "properties": {
+                "showGrandTotal": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "showColumnSubtotals": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "totalColumn": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "auto",
+                                "displayName": "Automático pelo tipo"
+                            },
+                            {
+                                "value": "none",
+                                "displayName": "Não exibir"
+                            },
+                            {
+                                "value": "sum",
+                                "displayName": "Soma do período"
+                            },
+                            {
+                                "value": "last",
+                                "displayName": "Último período"
+                            }
+                        ]
+                    }
+                },
+                "averageColumn": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "totalsPosition": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "end",
+                                "displayName": "Só no final (geral)"
+                            },
+                            {
+                                "value": "year",
+                                "displayName": "No fim de cada ano"
+                            },
+                            {
+                                "value": "both",
+                                "displayName": "Cada ano + geral no final"
+                            }
+                        ]
+                    }
+                },
+                "averageBase": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "months",
+                                "displayName": "Meses com dados"
+                            },
+                            {
+                                "value": "columns",
+                                "displayName": "Colunas exibidas"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "analysis": {
+            "displayName": "Análises (AV / AH / YoY)",
+            "properties": {
+                "vertical": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "verticalBase": {
+                    "type": {
+                        "text": true
+                    }
+                },
+                "horizontal": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "horizontalMode": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "previous",
+                                "displayName": "Período anterior"
+                            },
+                            {
+                                "value": "yoy",
+                                "displayName": "Ano anterior (YoY)"
+                            }
+                        ]
+                    }
+                },
+                "display": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "below",
+                                "displayName": "Abaixo do valor"
+                            },
+                            {
+                                "value": "columns",
+                                "displayName": "Em colunas"
+                            }
+                        ]
+                    }
+                },
+                "decimals": {
+                    "type": {
+                        "numeric": true
+                    }
+                },
+                "yoy": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "toggles": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "boldAnalysis": {
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
+        },
+        "financialSpec": {
+            "displayName": "Financial Spec",
+            "properties": {
+                "spec": {
+                    "type": {
+                        "text": true
+                    }
+                },
+                "matrixSpec": {
+                    "type": {
+                        "text": true
+                    }
+                }
+            }
+        },
+        "grid": {
+            "displayName": "Grade financeira",
+            "properties": {
+                "themeStyle": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "minimal",
+                                "displayName": "Minimalista"
+                            },
+                            {
+                                "value": "bw",
+                                "displayName": "Preto e branco"
+                            },
+                            {
+                                "value": "statement",
+                                "displayName": "Demonstrativo"
+                            },
+                            {
+                                "value": "card",
+                                "displayName": "Cartão"
+                            }
+                        ]
+                    }
+                },
+                "fontSize": {
+                    "type": {
+                        "formatting": {
+                            "fontSize": true
+                        }
+                    }
+                },
+                "density": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "compact",
+                                "displayName": "Compacta"
+                            },
+                            {
+                                "value": "normal",
+                                "displayName": "Normal"
+                            },
+                            {
+                                "value": "comfortable",
+                                "displayName": "Confortável"
+                            }
+                        ]
+                    }
+                },
+                "showRowCodes": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "textColor": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "backgroundColor": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "headerBackground": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "headerTextColor": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "gridLineColor": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "kpiBackground": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "accentColor": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "negativeColor": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "horizontalLines": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "thin",
+                                "displayName": "Finas"
+                            },
+                            {
+                                "value": "zebra",
+                                "displayName": "Zebrado"
+                            },
+                            {
+                                "value": "none",
+                                "displayName": "Sem linhas"
+                            }
+                        ]
+                    }
+                },
+                "verticalLines": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "columnWidth": {
+                    "type": {
+                        "numeric": true
+                    }
+                },
+                "labelWidth": {
+                    "type": {
+                        "numeric": true
+                    }
+                },
+                "headerUppercase": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "negativeStyle": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "parens",
+                                "displayName": "Entre parênteses"
+                            },
+                            {
+                                "value": "minus",
+                                "displayName": "Com sinal"
+                            }
+                        ]
+                    }
+                },
+                "negativeRed": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "fontFamily": {
+                    "type": {
+                        "formatting": {
+                            "fontFamily": true
+                        }
+                    }
+                },
+                "valuePrefix": {
+                    "type": {
+                        "text": true
+                    }
+                },
+                "valueDecimals": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "-1",
+                                "displayName": "-1"
+                            },
+                            {
+                                "value": "0",
+                                "displayName": "0"
+                            },
+                            {
+                                "value": "1",
+                                "displayName": "1"
+                            },
+                            {
+                                "value": "2",
+                                "displayName": "2"
+                            },
+                            {
+                                "value": "3",
+                                "displayName": "3"
+                            },
+                            {
+                                "value": "4",
+                                "displayName": "4"
+                            }
+                        ]
+                    }
+                },
+                "blankStyle": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "blank",
+                                "displayName": "Em branco"
+                            },
+                            {
+                                "value": "dash",
+                                "displayName": "Traço (-)"
+                            },
+                            {
+                                "value": "zero",
+                                "displayName": "Zero (0)"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "subTotals": {
+            "displayName": "Subtotais",
+            "properties": {
+                "rowSubtotals": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "rowSubtotalsPerLevel": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "columnSubtotals": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "columnSubtotalsPerLevel": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "levelSubtotalEnabled": {
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
+        }
+    },
+    "subtotals": {
+        "matrix": {
+            "rowSubtotals": {
+                "propertyIdentifier": {
+                    "objectName": "subTotals",
+                    "propertyName": "rowSubtotals"
+                },
+                "defaultValue": true
+            },
+            "rowSubtotalsPerLevel": {
+                "propertyIdentifier": {
+                    "objectName": "subTotals",
+                    "propertyName": "rowSubtotalsPerLevel"
+                },
+                "defaultValue": false
+            },
+            "columnSubtotals": {
+                "propertyIdentifier": {
+                    "objectName": "subTotals",
+                    "propertyName": "columnSubtotals"
+                },
+                "defaultValue": false
+            },
+            "columnSubtotalsPerLevel": {
+                "propertyIdentifier": {
+                    "objectName": "subTotals",
+                    "propertyName": "columnSubtotalsPerLevel"
+                },
+                "defaultValue": false
+            },
+            "levelSubtotalEnabled": {
+                "propertyIdentifier": {
+                    "objectName": "subTotals",
+                    "propertyName": "levelSubtotalEnabled"
+                },
+                "defaultValue": true
+            }
+        }
+    },
+    "advancedEditModeSupport": 2,
+    "supportsHighlight": false,
+    "supportsKeyboardFocus": true,
+    "supportsMultiVisualSelection": true,
+    "tooltips": {
+        "supportedTypes": {
+            "default": true,
+            "canvas": true
+        },
+        "roles": [],
+        "supportEnhancedTooltips": true
+    },
+    "privileges": [
+        {
+            "name": "ExportContent",
+            "essential": false
+        }
+    ],
+    "sorting": {
+        "implicit": {
+            "clauses": [
+                {
+                    "role": "columns",
+                    "direction": 2
+                }
+            ]
+        }
+    },
+    "drilldown": {
+        "roles": [
+            "rows",
+            "columns"
+        ]
+    }
+}

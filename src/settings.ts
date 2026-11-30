@@ -1,0 +1,731 @@
+/**
+ * Painel de formatação nativo do Power BI.
+ * Tema preto e branco por padrão, com opção "Demonstrativo" (financial statement).
+ */
+
+"use strict";
+
+import powerbi from "powerbi-visuals-api";
+import { BarColor, BarShape, PeriodButtonStyle, PeriodControl, legacyBarStyle } from "./components/PeriodPicker";
+import { formattingSettings } from "powerbi-visuals-utils-formattingmodel";
+import {
+    AnalysisOptions,
+    ColumnOrder,
+    OpenState,
+    DEFAULT_THEME,
+    GridDensity,
+    HorizontalLines,
+    BW_THEME,
+    CARD_THEME,
+    MINIMAL_THEME,
+    STATEMENT_THEME,
+    SpecTheme,
+    StatementType,
+    ThemeStyle,
+    TotalColumnMode,
+    TotalsPosition,
+    AverageBase,
+    VisualMode
+} from "./types/financialTypes";
+
+import FormattingSettingsCard = formattingSettings.SimpleCard;
+import FormattingSettingsSlice = formattingSettings.Slice;
+import FormattingSettingsModel = formattingSettings.Model;
+
+const DENSITY_ITEMS: powerbi.IEnumMember[] = [
+    { value: "compact", displayName: "Compacta" },
+    { value: "normal", displayName: "Normal" },
+    { value: "comfortable", displayName: "Confortável" }
+];
+
+const TYPE_ITEMS: powerbi.IEnumMember[] = [
+    { value: "dre", displayName: "Financeiro (DRE / DFC)" },
+    { value: "balance", displayName: "Balanço Patrimonial" },
+    { value: "matrix", displayName: "Matriz simples" }
+];
+
+const THEME_ITEMS: powerbi.IEnumMember[] = [
+    { value: "minimal", displayName: "Minimalista" },
+    { value: "bw", displayName: "Preto e branco (cabeçalho escuro)" },
+    { value: "statement", displayName: "Demonstrativo (financial statement)" },
+    { value: "card", displayName: "Cartão (cantos arredondados)" }
+];
+
+const HLINES_ITEMS: powerbi.IEnumMember[] = [
+    { value: "thin", displayName: "Finas" },
+    { value: "zebra", displayName: "Zebrado" },
+    { value: "none", displayName: "Sem linhas" }
+];
+
+const OPEN_ITEMS: powerbi.IEnumMember[] = [
+    { value: "collapsed", displayName: "Tudo fechado" },
+    { value: "expanded", displayName: "Tudo aberto" },
+    { value: "level2", displayName: "Aberto até o 2º nível" },
+    { value: "level3", displayName: "Aberto até o 3º nível" }
+];
+
+const DEC_ITEMS: powerbi.IEnumMember[] = [
+    { value: "-1", displayName: "Padrão" },
+    { value: "0", displayName: "0 (1.234)" },
+    { value: "1", displayName: "1 (1.234,5)" },
+    { value: "2", displayName: "2 (1.234,56)" },
+    { value: "3", displayName: "3" },
+    { value: "4", displayName: "4" }
+];
+
+const BVIEW_ITEMS: powerbi.IEnumMember[] = [
+    { value: "sides", displayName: "Lado a lado (Ativo | Passivo)" },
+    { value: "table", displayName: "Tabela por mês" }
+];
+
+const PCONTROL_ITEMS: powerbi.IEnumMember[] = [
+    { value: "buttons", displayName: "Botões" },
+    { value: "dropdown", displayName: "Lista suspensa" },
+    { value: "calendar", displayName: "Calendário" }
+];
+
+const PSTYLE_ITEMS: powerbi.IEnumMember[] = [
+    { value: "segmented", displayName: "Agrupados" },
+    { value: "pills", displayName: "Arredondados" },
+    { value: "underline", displayName: "Sublinhado" },
+    { value: "pwr", displayName: "Azul PWR" },
+    { value: "orange", displayName: "Laranja PWR" },
+    { value: "soft", displayName: "Suave (bandeja)" },
+    { value: "outline", displayName: "Contorno" },
+    { value: "tabs", displayName: "Abas" },
+    { value: "minimal", displayName: "Só texto" },
+    { value: "dark", displayName: "Barra escura" }
+];
+
+const PCOLOR_ITEMS: powerbi.IEnumMember[] = [
+    { value: "bw", displayName: "Preto e branco" },
+    { value: "navy", displayName: "Azul PWR" },
+    { value: "orange", displayName: "Laranja PWR" },
+    { value: "dark", displayName: "Barra escura (azul)" }
+];
+
+const PSHAPE_ITEMS: powerbi.IEnumMember[] = [
+    { value: "square", displayName: "Quadrados agrupados" },
+    { value: "squares", displayName: "Quadrados soltos" },
+    { value: "round", displayName: "Redondos (pílulas)" },
+    { value: "roundgroup", displayName: "Redondos agrupados" },
+    { value: "outline", displayName: "Contorno" },
+    { value: "tray", displayName: "Bandeja" },
+    { value: "tabs", displayName: "Abas" },
+    { value: "underline", displayName: "Sublinhado" },
+    { value: "text", displayName: "Só texto" }
+];
+
+const TPOS_ITEMS: powerbi.IEnumMember[] = [
+    { value: "end", displayName: "Só no final (geral)" },
+    { value: "year", displayName: "No fim de cada ano" },
+    { value: "both", displayName: "Cada ano + geral no final" }
+];
+
+const ABASE_ITEMS: powerbi.IEnumMember[] = [
+    { value: "months", displayName: "Meses com dados" },
+    { value: "columns", displayName: "Colunas exibidas" }
+];
+
+const BLANK_ITEMS: powerbi.IEnumMember[] = [
+    { value: "blank", displayName: "Em branco" },
+    { value: "dash", displayName: "Traço (-)" },
+    { value: "zero", displayName: "Zero (0)" }
+];
+
+const NEG_ITEMS: powerbi.IEnumMember[] = [
+    { value: "parens", displayName: "Entre parênteses (1.234)" },
+    { value: "minus", displayName: "Com sinal -1.234" }
+];
+
+const ORDER_ITEMS: powerbi.IEnumMember[] = [
+    { value: "yearsDesc", displayName: "Ano mais recente primeiro (meses jan → dez)" },
+    { value: "allDesc", displayName: "Mais recente primeiro (anos e meses)" },
+    { value: "chrono", displayName: "Cronológica (mais antigo primeiro)" }
+];
+
+const TOTAL_ITEMS: powerbi.IEnumMember[] = [
+    { value: "auto", displayName: "Automático pelo tipo" },
+    { value: "none", displayName: "Não exibir" },
+    { value: "sum", displayName: "Soma do período (DRE / DFC)" },
+    { value: "last", displayName: "Último período (Balanço)" }
+];
+
+const AH_ITEMS: powerbi.IEnumMember[] = [
+    { value: "previous", displayName: "Período anterior" },
+    { value: "yoy", displayName: "Mesmo período do ano anterior (YoY)" }
+];
+
+const DISPLAY_ITEMS: powerbi.IEnumMember[] = [
+    { value: "columns", displayName: "Ao lado de cada coluna" },
+    { value: "below", displayName: "Abaixo do valor" }
+];
+
+/** "R$" vira "R$ " (com espaço); vazio = sem prefixo. */
+function prefixText(v: string): string {
+    const t = v.replace(/\s+$/, "");
+    return t ? `${t} ` : "";
+}
+
+function pick(items: powerbi.IEnumMember[], value: powerbi.IEnumMember | undefined, fallback: string): string {
+    const v = String(value?.value ?? fallback);
+    return items.some(i => i.value === v) ? v : fallback;
+}
+
+/** Cartão "Editar tabela": abre a tela de edição pelo painel de formatação. */
+class EditorCardSettings extends FormattingSettingsCard {
+    openEditor = new formattingSettings.ToggleSwitch({
+        name: "openEditor",
+        displayName: "Abrir tela de edição",
+        value: false
+    });
+
+    editButton = new formattingSettings.ToggleSwitch({
+        name: "editButton",
+        displayName: "Botão Editar flutuante no visual",
+        value: false
+    });
+
+    dataInfo = new formattingSettings.ToggleSwitch({
+        name: "dataInfo",
+        displayName: "Mostrar \"Dados recebidos\"",
+        value: true
+    });
+
+    name: string = "editor";
+    displayName: string = "Editar tabela";
+    slices: Array<FormattingSettingsSlice> = [this.openEditor, this.editButton, this.dataInfo];
+}
+
+class LayoutCardSettings extends FormattingSettingsCard {
+    statementType = new formattingSettings.ItemDropdown({
+        name: "statementType",
+        displayName: "Tipo de tabela",
+        items: TYPE_ITEMS,
+        value: TYPE_ITEMS[0]
+    });
+
+    codeHierarchy = new formattingSettings.ToggleSwitch({
+        name: "codeHierarchy",
+        displayName: "Níveis pelo código da conta (1 › 1.1 › 1.1.01)",
+        value: false
+    });
+
+    expandLevel = new formattingSettings.NumUpDown({
+        name: "expandLevel",
+        displayName: "Níveis abertos (legado)",
+        value: 0
+    });
+
+    openState = new formattingSettings.ItemDropdown({
+        name: "openState",
+        displayName: "Ao abrir o relatório",
+        items: OPEN_ITEMS,
+        value: OPEN_ITEMS[0]
+    });
+
+    groupYears = new formattingSettings.ToggleSwitch({
+        name: "groupYears",
+        displayName: "Abrir com colunas por Ano",
+        value: false
+    });
+
+    yearsDescending = new formattingSettings.ToggleSwitch({
+        name: "yearsDescending",
+        displayName: "Anos do mais recente para o mais antigo",
+        value: true
+    });
+
+    columnOrder = new formattingSettings.ItemDropdown({
+        name: "columnOrder",
+        displayName: "Ordem dos períodos",
+        items: ORDER_ITEMS,
+        value: ORDER_ITEMS[0]
+    });
+
+    periodPicker = new formattingSettings.ToggleSwitch({
+        name: "periodPicker",
+        displayName: "Filtro de Ano e Mês (pela Data)",
+        value: true
+    });
+
+    showCharts = new formattingSettings.ToggleSwitch({
+        name: "showCharts",
+        displayName: "Gráficos (minigráficos e painel de gráfico)",
+        value: true
+    });
+
+    balanceView = new formattingSettings.ItemDropdown({
+        name: "balanceView",
+        displayName: "Balanço: formato",
+        items: BVIEW_ITEMS,
+        value: BVIEW_ITEMS[0]
+    });
+
+    balanceKpis = new formattingSettings.ToggleSwitch({
+        name: "balanceKpis",
+        displayName: "Balanço: indicadores de liquidez",
+        value: true
+    });
+
+    periodControl = new formattingSettings.ItemDropdown({
+        name: "periodControl",
+        displayName: "Filtro: formato",
+        items: PCONTROL_ITEMS,
+        value: PCONTROL_ITEMS[0]
+    });
+
+    /** Estilo antigo (lista única): só lido para converter relatórios antigos. */
+    periodStyle = new formattingSettings.ItemDropdown({
+        name: "periodStyle",
+        displayName: "Estilo (antigo)",
+        items: PSTYLE_ITEMS,
+        value: PSTYLE_ITEMS[0],
+        visible: false
+    });
+
+    periodColor = new formattingSettings.ItemDropdown({
+        name: "periodColor",
+        displayName: "Barra de cima: cores",
+        items: PCOLOR_ITEMS,
+        value: PCOLOR_ITEMS[0]
+    });
+
+    periodShape = new formattingSettings.ItemDropdown({
+        name: "periodShape",
+        displayName: "Barra de cima: formato dos botões",
+        items: PSHAPE_ITEMS,
+        value: PSHAPE_ITEMS[0]
+    });
+
+    periodPresets = new formattingSettings.ToggleSwitch({
+        name: "periodPresets",
+        displayName: "Atalhos (ano atual, mês passado, trimestre...)",
+        value: true
+    });
+
+    name: string = "layout";
+    displayName: string = "Tipo de tabela";
+    slices: Array<FormattingSettingsSlice> = [
+        this.statementType,
+        this.codeHierarchy,
+        this.openState,
+        this.groupYears,
+        this.columnOrder,
+        this.periodPicker,
+        this.showCharts,
+        this.balanceView,
+        this.balanceKpis,
+        this.periodControl,
+        this.periodColor,
+        this.periodShape,
+        this.periodPresets
+    ];
+}
+
+class TotalsCardSettings extends FormattingSettingsCard {
+    showGrandTotal = new formattingSettings.ToggleSwitch({
+        name: "showGrandTotal",
+        displayName: "Linha Total (total geral)",
+        value: false
+    });
+
+    showColumnSubtotals = new formattingSettings.ToggleSwitch({
+        name: "showColumnSubtotals",
+        displayName: "Colunas de total do Power BI (ex.: Total do ano)",
+        value: false
+    });
+
+    totalColumn = new formattingSettings.ItemDropdown({
+        name: "totalColumn",
+        displayName: "Coluna Total (total da linha)",
+        items: TOTAL_ITEMS,
+        value: TOTAL_ITEMS[0]
+    });
+
+    averageColumn = new formattingSettings.ToggleSwitch({
+        name: "averageColumn",
+        displayName: "Coluna Média (média dos períodos)",
+        value: false
+    });
+
+    totalsPosition = new formattingSettings.ItemDropdown({
+        name: "totalsPosition",
+        displayName: "Total e Média: onde ficam",
+        items: TPOS_ITEMS,
+        value: TPOS_ITEMS[2]
+    });
+
+    averageBase = new formattingSettings.ItemDropdown({
+        name: "averageBase",
+        displayName: "Média: dividir por",
+        items: ABASE_ITEMS,
+        value: ABASE_ITEMS[0]
+    });
+
+    name: string = "totals";
+    displayName: string = "Totais";
+    slices: Array<FormattingSettingsSlice> = [
+        this.showGrandTotal,
+        this.showColumnSubtotals,
+        this.totalColumn,
+        this.averageColumn,
+        this.totalsPosition,
+        this.averageBase
+    ];
+}
+
+class AnalysisCardSettings extends FormattingSettingsCard {
+    vertical = new formattingSettings.ToggleSwitch({ name: "vertical", displayName: "Análise vertical (%AV)", value: false });
+
+    verticalBase = new formattingSettings.TextInput({
+        name: "verticalBase",
+        displayName: "Linha base da AV",
+        value: "",
+        placeholder: "ex.: Receita Bruta (vazio = 1ª conta)"
+    });
+
+    horizontal = new formattingSettings.ToggleSwitch({ name: "horizontal", displayName: "AH % (vs. período anterior)", value: false });
+
+    yoy = new formattingSettings.ToggleSwitch({ name: "yoy", displayName: "YoY % (vs. mesmo mês do ano anterior)", value: false });
+
+    horizontalMode = new formattingSettings.ItemDropdown({
+        name: "horizontalMode",
+        displayName: "Comparar com",
+        items: AH_ITEMS,
+        value: AH_ITEMS[0]
+    });
+
+    display = new formattingSettings.ItemDropdown({
+        name: "display",
+        displayName: "Exibir",
+        items: DISPLAY_ITEMS,
+        value: DISPLAY_ITEMS[0]
+    });
+
+    decimals = new formattingSettings.NumUpDown({ name: "decimals", displayName: "Casas decimais (%)", value: 1 });
+
+    boldAnalysis = new formattingSettings.ToggleSwitch({
+        name: "boldAnalysis",
+        displayName: "Linha em negrito: AV / AH / YoY também",
+        value: true
+    });
+
+    toggles = new formattingSettings.ToggleSwitch({
+        name: "toggles",
+        displayName: "Botões AV / AH / YoY na tabela (para quem vê o relatório)",
+        value: true
+    });
+
+    name: string = "analysis";
+    displayName: string = "Análises (AV / AH / YoY)";
+    slices: Array<FormattingSettingsSlice> = [
+        this.vertical,
+        this.verticalBase,
+        this.horizontal,
+        this.yoy,
+        this.horizontalMode,
+        this.display,
+        this.decimals,
+        this.boldAnalysis,
+        this.toggles
+    ];
+}
+
+class GridCardSettings extends FormattingSettingsCard {
+    themeStyle = new formattingSettings.ItemDropdown({
+        name: "themeStyle",
+        displayName: "Tema",
+        items: THEME_ITEMS,
+        value: THEME_ITEMS[0]
+    });
+
+    fontFamily = new formattingSettings.FontPicker({ name: "fontFamily", displayName: "Fonte", value: DEFAULT_THEME.fontFamily });
+
+    fontSize = new formattingSettings.NumUpDown({ name: "fontSize", displayName: "Tamanho da fonte", value: DEFAULT_THEME.fontSize });
+
+    density = new formattingSettings.ItemDropdown({ name: "density", displayName: "Densidade", items: DENSITY_ITEMS, value: DENSITY_ITEMS[1] });
+
+    showRowCodes = new formattingSettings.ToggleSwitch({
+        name: "showRowCodes",
+        displayName: "Exibir códigos (R1, R2...)",
+        value: DEFAULT_THEME.showRowCodes
+    });
+
+    textColor = new formattingSettings.ColorPicker({ name: "textColor", displayName: "Cor do texto", value: { value: DEFAULT_THEME.textColor } });
+    backgroundColor = new formattingSettings.ColorPicker({ name: "backgroundColor", displayName: "Cor de fundo", value: { value: DEFAULT_THEME.backgroundColor } });
+    headerBackground = new formattingSettings.ColorPicker({ name: "headerBackground", displayName: "Cabeçalho: fundo", value: { value: DEFAULT_THEME.headerBackground } });
+    headerTextColor = new formattingSettings.ColorPicker({ name: "headerTextColor", displayName: "Cabeçalho: texto", value: { value: DEFAULT_THEME.headerTextColor } });
+    gridLineColor = new formattingSettings.ColorPicker({ name: "gridLineColor", displayName: "Linhas de grade", value: { value: DEFAULT_THEME.gridLineColor } });
+    kpiBackground = new formattingSettings.ColorPicker({ name: "kpiBackground", displayName: "Fundo das linhas KPI", value: { value: DEFAULT_THEME.kpiBackground } });
+    accentColor = new formattingSettings.ColorPicker({ name: "accentColor", displayName: "Cor de destaque (faixas de total)", value: { value: DEFAULT_THEME.accentColor } });
+    valuePrefix = new formattingSettings.TextInput({ name: "valuePrefix", displayName: "Prefixo dos valores (ex.: R$)", value: "", placeholder: "R$" });
+    valueDecimals = new formattingSettings.ItemDropdown({ name: "valueDecimals", displayName: "Casas decimais dos valores", items: DEC_ITEMS, value: DEC_ITEMS[0] });
+    negativeStyle = new formattingSettings.ItemDropdown({ name: "negativeStyle", displayName: "Negativos", items: NEG_ITEMS, value: NEG_ITEMS[0] });
+    blankStyle = new formattingSettings.ItemDropdown({ name: "blankStyle", displayName: "Valores vazios", items: BLANK_ITEMS, value: BLANK_ITEMS[0] });
+    negativeRed = new formattingSettings.ToggleSwitch({ name: "negativeRed", displayName: "Negativos em vermelho", value: true });
+    negativeColor = new formattingSettings.ColorPicker({ name: "negativeColor", displayName: "Cor dos negativos", value: { value: DEFAULT_THEME.negativeColor } });
+    horizontalLines = new formattingSettings.ItemDropdown({ name: "horizontalLines", displayName: "Linhas horizontais", items: HLINES_ITEMS, value: HLINES_ITEMS[0] });
+    verticalLines = new formattingSettings.ToggleSwitch({ name: "verticalLines", displayName: "Linhas verticais", value: false });
+    columnWidth = new formattingSettings.NumUpDown({ name: "columnWidth", displayName: "Largura das colunas (px)", value: DEFAULT_THEME.columnWidth });
+    labelWidth = new formattingSettings.NumUpDown({ name: "labelWidth", displayName: "Largura da coluna de contas (px)", value: DEFAULT_THEME.labelWidth });
+    headerUppercase = new formattingSettings.ToggleSwitch({ name: "headerUppercase", displayName: "Cabeçalho em caixa alta", value: false });
+
+    name: string = "grid";
+    displayName: string = "Grade financeira";
+    slices: Array<FormattingSettingsSlice> = [
+        this.themeStyle,
+        this.fontFamily,
+        this.fontSize,
+        this.density,
+        this.horizontalLines,
+        this.verticalLines,
+        this.columnWidth,
+        this.labelWidth,
+        this.headerUppercase,
+        this.showRowCodes,
+        this.textColor,
+        this.backgroundColor,
+        this.headerBackground,
+        this.headerTextColor,
+        this.gridLineColor,
+        this.kpiBackground,
+        this.accentColor,
+        this.valuePrefix,
+        this.valueDecimals,
+        this.negativeStyle,
+        this.blankStyle,
+        this.negativeRed,
+        this.negativeColor
+    ];
+}
+
+class SubTotalsCardSettings extends FormattingSettingsCard {
+    rowSubtotals = new formattingSettings.ToggleSwitch({ name: "rowSubtotals", displayName: "Subtotais de linha (consulta)", value: true });
+    columnSubtotals = new formattingSettings.ToggleSwitch({ name: "columnSubtotals", displayName: "Subtotais de coluna (consulta)", value: false });
+
+    name: string = "subTotals";
+    displayName: string = "Subtotais (consulta)";
+    slices: Array<FormattingSettingsSlice> = [this.rowSubtotals, this.columnSubtotals];
+}
+
+export class VisualFormattingSettingsModel extends FormattingSettingsModel {
+    editor = new EditorCardSettings();
+    layout = new LayoutCardSettings();
+    totals = new TotalsCardSettings();
+    analysis = new AnalysisCardSettings();
+    grid = new GridCardSettings();
+    subTotals = new SubTotalsCardSettings();
+    cards = [this.editor, this.layout, this.totals, this.analysis, this.grid, this.subTotals];
+
+    public get statementType(): StatementType {
+        return pick(TYPE_ITEMS, this.layout.statementType.value, "dre") as StatementType;
+    }
+
+    public get mode(): VisualMode {
+        return this.statementType === "matrix" ? "matrix" : "financial";
+    }
+
+    public get codeHierarchy(): boolean {
+        return this.mode === "financial" && !!this.layout.codeHierarchy.value;
+    }
+
+    public get openState(): OpenState {
+        return pick(OPEN_ITEMS, this.layout.openState.value, "collapsed") as OpenState;
+    }
+
+    /** Nível aberto ao carregar: 1 = tudo fechado, 0 = tudo aberto. */
+    public get expandLevel(): number {
+        switch (this.openState) {
+            case "expanded":
+                return 0;
+            case "level2":
+                return 2;
+            case "level3":
+                return 3;
+            default:
+                return 1;
+        }
+    }
+
+    public get groupYears(): boolean {
+        return !!this.layout.groupYears.value;
+    }
+
+    public get yearsDescending(): boolean {
+        return this.layout.yearsDescending.value !== false;
+    }
+
+    public get columnOrder(): ColumnOrder {
+        // Relatórios antigos com "anos do mais recente" desligado ficam cronológicos.
+        if (this.layout.yearsDescending.value === false && this.layout.columnOrder.value?.value === "yearsDesc") return "chrono";
+        return pick(ORDER_ITEMS, this.layout.columnOrder.value, "yearsDesc") as ColumnOrder;
+    }
+
+    public get openEditor(): boolean {
+        return this.editor.openEditor.value === true;
+    }
+
+    public get editButton(): boolean {
+        return this.editor.editButton.value === true;
+    }
+
+    public get dataInfo(): boolean {
+        return this.editor.dataInfo.value !== false;
+    }
+
+    /** Relatório antigo: sem cor/formato salvos, mas com o estilo antigo → converte. */
+    public legacyBar: { color?: BarColor; shape?: BarShape } | null = null;
+
+    public get periodUi(): { control: PeriodControl; style: PeriodButtonStyle; color: BarColor; shape: BarShape; presets: boolean } {
+        const legacy = this.legacyBar;
+        return {
+            control: pick(PCONTROL_ITEMS, this.layout.periodControl.value, "buttons") as PeriodControl,
+            style: pick(PSTYLE_ITEMS, this.layout.periodStyle.value, "segmented") as PeriodButtonStyle,
+            color: legacy?.color ?? (pick(PCOLOR_ITEMS, this.layout.periodColor.value, "bw") as BarColor),
+            shape: legacy?.shape ?? (pick(PSHAPE_ITEMS, this.layout.periodShape.value, "square") as BarShape),
+            presets: this.layout.periodPresets.value !== false
+        };
+    }
+
+    public get balanceView(): "sides" | "table" {
+        return pick(BVIEW_ITEMS, this.layout.balanceView.value, "sides") as "sides" | "table";
+    }
+
+    public get showCharts(): boolean {
+        return this.layout.showCharts.value !== false;
+    }
+
+    public get balanceKpis(): boolean {
+        return this.layout.balanceKpis.value !== false;
+    }
+
+    public get periodPicker(): boolean {
+        return !!this.layout.periodPicker.value;
+    }
+
+    public get showGrandTotal(): boolean {
+        return !!this.totals.showGrandTotal.value;
+    }
+
+    public get showColumnSubtotals(): boolean {
+        return !!this.totals.showColumnSubtotals.value;
+    }
+
+    public get totalsPosition(): TotalsPosition {
+        return pick(TPOS_ITEMS, this.totals.totalsPosition.value, "both") as TotalsPosition;
+    }
+
+    public get averageBase(): AverageBase {
+        return pick(ABASE_ITEMS, this.totals.averageBase.value, "months") as AverageBase;
+    }
+
+    public get boldAnalysis(): boolean {
+        return this.analysis.boldAnalysis.value !== false;
+    }
+
+    public get averageColumn(): boolean {
+        return !!this.totals.averageColumn.value;
+    }
+
+    public get totalColumn(): TotalColumnMode {
+        const chosen = pick(TOTAL_ITEMS, this.totals.totalColumn.value, "auto") as TotalColumnMode;
+        if (chosen !== "auto") return chosen;
+        // Automático: DRE e DFC somam o período, Balanço mostra o último saldo.
+        switch (this.statementType) {
+            case "balance":
+                return "last";
+            case "matrix":
+                return "none";
+            default:
+                return "sum";
+        }
+    }
+
+    public get analysisToggles(): boolean {
+        return this.mode === "financial" && this.analysis.toggles.value !== false;
+    }
+
+    public get analysisOptions(): AnalysisOptions {
+        const a = this.analysis;
+        // Relatórios antigos: "AH no modo YoY" vira o YoY independente.
+        const legacyYoy = !!a.horizontal.value && pick(AH_ITEMS, a.horizontalMode.value, "previous") === "yoy";
+        return {
+            vertical: !!a.vertical.value,
+            verticalBase: String(a.verticalBase.value ?? ""),
+            horizontal: !!a.horizontal.value && !legacyYoy,
+            horizontalMode: "previous",
+            yoy: !!a.yoy.value || legacyYoy,
+            display: pick(DISPLAY_ITEMS, a.display.value, "columns") as AnalysisOptions["display"],
+            decimals: Math.max(0, Math.min(3, Math.trunc(Number(a.decimals.value) || 0)))
+        };
+    }
+
+    /** Mostra só as opções que fazem sentido no modo/escolhas atuais. */
+    public applyVisibility(): void {
+        const financial = this.mode === "financial";
+        this.layout.codeHierarchy.visible = financial;
+        this.layout.expandLevel.visible = false;
+        this.grid.negativeColor.visible = this.grid.negativeRed.value !== false;
+        const a = this.analysis;
+        // Matriz simples não tem AV / AH / YoY.
+        a.vertical.visible = financial;
+        a.horizontal.visible = financial;
+        a.yoy.visible = financial;
+        a.toggles.visible = financial;
+        a.horizontalMode.visible = false;
+        if (!financial) {
+            a.verticalBase.visible = false;
+            a.horizontalMode.visible = false;
+            a.display.visible = false;
+            a.decimals.visible = false;
+            return;
+        }
+        a.verticalBase.visible = !!a.vertical.value;
+        const any = !!a.vertical.value || !!a.horizontal.value || !!a.yoy.value;
+        a.display.visible = any;
+        a.decimals.visible = any;
+    }
+
+    public toTheme(): SpecTheme {
+        const g = this.grid;
+        const style = pick(THEME_ITEMS, g.themeStyle.value, "minimal") as ThemeStyle;
+        const palette: Partial<SpecTheme> =
+            style === "statement" ? STATEMENT_THEME : style === "minimal" ? MINIMAL_THEME : style === "card" ? CARD_THEME : BW_THEME;
+        const density = String(g.density.value?.value ?? "normal") as GridDensity;
+        // No tema Demonstrativo, cores ainda no padrão P&B assumem a paleta do tema.
+        const color = (v: { value: string } | undefined, key: keyof SpecTheme): string => {
+            const bwDefault = DEFAULT_THEME[key] as string;
+            const chosen = v && v.value ? v.value : bwDefault;
+            if (chosen.toUpperCase() === bwDefault.toUpperCase()) {
+                return (palette[key] as string | undefined) ?? chosen;
+            }
+            return chosen;
+        };
+        return {
+            textColor: color(g.textColor.value, "textColor"),
+            backgroundColor: color(g.backgroundColor.value, "backgroundColor"),
+            headerBackground: color(g.headerBackground.value, "headerBackground"),
+            headerTextColor: color(g.headerTextColor.value, "headerTextColor"),
+            gridLineColor: color(g.gridLineColor.value, "gridLineColor"),
+            kpiBackground: color(g.kpiBackground.value, "kpiBackground"),
+            accentColor: color(g.accentColor.value, "accentColor"),
+            negativeColor: color(g.negativeColor.value, "negativeColor"),
+            fontSize: Math.max(8, Math.min(24, Number(g.fontSize.value) || DEFAULT_THEME.fontSize)),
+            density: density === "compact" || density === "comfortable" ? density : "normal",
+            showRowCodes: !!g.showRowCodes.value,
+            style,
+            horizontalLines: pick(HLINES_ITEMS, g.horizontalLines.value, "thin") as HorizontalLines,
+            verticalLines: !!g.verticalLines.value,
+            columnWidth: Math.max(50, Math.min(400, Number(g.columnWidth.value) || DEFAULT_THEME.columnWidth)),
+            labelWidth: Math.max(120, Math.min(600, Number(g.labelWidth.value) || DEFAULT_THEME.labelWidth)),
+            headerUppercase: !!g.headerUppercase.value,
+            negativeStyle: pick(NEG_ITEMS, g.negativeStyle.value, "parens") as SpecTheme["negativeStyle"],
+            negativeRed: g.negativeRed.value !== false,
+            blankStyle: pick(BLANK_ITEMS, g.blankStyle.value, "blank") as SpecTheme["blankStyle"],
+            fontFamily: String(g.fontFamily.value || DEFAULT_THEME.fontFamily).replace(/^["']|["']$/g, "").split(",")[0].trim().replace(/^["']|["']$/g, ""),
+            valuePrefix: prefixText(String(g.valuePrefix.value ?? "")),
+            valueDecimals: Number(pick(DEC_ITEMS, g.valueDecimals.value, "-1"))
+        };
+    }
+}
