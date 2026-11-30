@@ -385,6 +385,15 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const [sort, setSort] = React.useState<SortState | null>(null);
     const [colMenu, setColMenu] = React.useState<{ col: ColumnModel; x: number; y: number } | null>(null);
     const [mConfig, setMConfig] = React.useState<MatrixConfig>(matrixConfig);
+    // Matriz: cartões comparam com o mês anterior / ano anterior mesmo fora do período filtrado.
+    const fullModel = React.useMemo(
+        () =>
+            statementType === "matrix" && visiblePeriods && !studioOpen && mConfig.view !== "table"
+                ? bridge.process(effectiveSpec, null, NO_ANALYSIS, { adjustments: showAdjustments, groupYears: false, showAs: "value", totalColumn: false, averageColumn: false })
+                : null,
+        // eslint-disable-next-line
+        [effectiveSpec, bridge, dataVersion, settingsKey, statementType, !!visiblePeriods, studioOpen, showAdjustments, mConfig.view]
+    );
     const emptySet = React.useMemo(() => new Set<string>(), []);
     // Prévia do balanço no editor: começa com as contas abertas.
     const [studioBsCollapsed, setStudioBsCollapsed] = React.useState<Set<string>>(new Set());
@@ -861,6 +870,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     onGroupYears={changeGroupYears}
                     showExportBtn={buttons.exportBtn}
                     ui={matrixUi}
+                    fullModel={fullModel}
                     stateRef={mxStateRef}
                     onYearToggle={toggleYear}
                     onDrill={bridge.drill}

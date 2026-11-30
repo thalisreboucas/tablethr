@@ -67,6 +67,8 @@ export interface MatrixTableBridge {
 }
 
 export interface MatrixTableProps {
+    /** Mesmos dados sem o filtro de período (cartões com comparação temporal). */
+    fullModel?: ProcessedModel | null;
     /** O que aparece na barra e no cabeçalho (painel). */
     ui?: MatrixUi;
     /** Menu ☰ Visões (o mesmo do Financeiro), mostrado na barra da Matriz. */
@@ -924,6 +926,23 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const numericCols = data.columns.filter(c => c.kind === "number" && c.type !== "sparkline");
     const dimCols = data.columns.filter(c => c.kind !== "number");
     const levelChoices = dimCols;
+    // Dados completos (sem o filtro de período) para os cartões compararem com o ano anterior.
+    const fullData = React.useMemo(() => (props.fullModel ? buildTable(props.fullModel, config, locale) : data), [props.fullModel, data, config.columns, locale]); // eslint-disable-line
+    const fullSeries = React.useMemo(() => {
+        if (fullData === data) return null;
+        const byId = new Map(fullData.columns.map(c => [c.id, c]));
+        const seen = new Set<string>();
+        const out: { name: string; cols: TCol[] }[] = [];
+        fullData.columns.forEach(c => {
+            if (c.kind !== "number" || !c.series || c.series.length < 2 || !c.model) return;
+            const key = c.series.join("|");
+            if (seen.has(key)) return;
+            seen.add(key);
+            out.push({ name: props.fullModel?.measureNames?.[c.model.valueSourceIndex] || c.label, cols: c.series.map(id => byId.get(id)!).filter(Boolean) });
+        });
+        return out;
+        // eslint-disable-next-line
+    }, [fullData, data]);
     const trendSeries = React.useMemo(() => {
         const seen = new Set<string>();
         const out: { name: string; cols: TCol[] }[] = [];
@@ -962,6 +981,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 ? { id: "padrao", type: "line", title: "Evolução", byId: PERIOD_BY, valueId: rankValue?.id }
                 : { id: "padrao", type: "bar", title: "Ranking", byId: rankBy?.id, valueId: rankValue?.id, top: config.chartTop || 10 }
         ];
+    /** Linhas completas (todos os períodos) das mesmas contas que estão na tela. */
+    const fullRowsFor = (rows: TRow[]): TRow[] => {
+        const ids = new Set(rows.map(r => r.id));
+        return fullData.rows.filter(r => ids.has(r.id));
+    };
     const setInsight = (patch: Partial<NonNullable<MatrixConfig["insight"]>>): void => {
         const next = { ...insightLocal, ...patch };
         setInsightLocal(next);
@@ -2110,6 +2134,8 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             onApply={(charts, l) => props.onConfig({ charts, chartLayout: l })}
                             templates={config.chartTemplates ?? []}
                             onTemplates={list => props.onConfig({ chartTemplates: list })}
+                            fullRows={fullSeries ? fullRowsFor(baseFiltered) : undefined}
+                            fullSeries={fullSeries ?? undefined}
                             minimized={chartsMin}
                             editing={chartsEditing}
                             onState={st => {

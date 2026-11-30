@@ -18,7 +18,8 @@ const KINDS: [MatrixChartKind, string, string][] = [
     ["area", "◢", "Área"],
     ["donut", "◎", "Rosca"],
     ["pie", "◕", "Pizza"],
-    ["kpi", "#", "KPI"]
+    ["kpi", "#", "KPI"],
+    ["cards", "▦", "Cartões"]
 ];
 const LAYOUTS: [MatrixChartLayout, string, string][] = [
     ["top", "⬒", "Gráficos em cima"],
@@ -55,6 +56,9 @@ export interface MatrixChartsProps {
     /** Editando: mostra ícones, layout, modelos e os controles de cada gráfico. */
     editing: boolean;
     onState: (patch: { chartsMinimized?: boolean; chartsEditing?: boolean }) => void;
+    /** Mesmas linhas com todos os períodos (fora do filtro de Ano/Mês), para comparar. */
+    fullRows?: TRow[];
+    fullSeries?: { name: string; cols: TCol[] }[];
 }
 
 const newId = (): string => "c" + Date.now().toString(36) + (performance.now() | 0).toString(36);
@@ -272,11 +276,202 @@ const ChartSvg: React.FC<{
     );
 };
 
+// ---------------------------------------------------------------------------
+// Cartões com comparação temporal (mês anterior / mesmo período do ano anterior)
+// ---------------------------------------------------------------------------
+
+interface CardStat {
+    cur: number | null;
+    curLabel: string;
+    prev?: number | null;
+    prevLabel?: string;
+    py?: number | null;
+    pyLabel?: string;
+    spark: number[];
+}
+
+/** Colunas de período da medida escolhida (sem Total / Média). */
+function seriesCols(def: MatrixChartDef, p: MatrixChartsProps): { cols: TCol[]; lastKey?: string } {
+    const vis = p.trendSeries.find(x => x.cols.some(c => c.id === def.valueId)) ?? p.trendSeries[0];
+    const visCols = vis ? vis.cols.filter(c => !c.model?.derived) : [];
+    if (!p.fullSeries || !p.fullSeries.length) return { cols: visCols };
+    const full =
+        (vis ? p.fullSeries[p.trendSeries.indexOf(vis)] ?? p.fullSeries.find(x => x.name === vis.name) : undefined) ??
+        p.fullSeries.find(x => x.cols.some(c => c.id === def.valueId)) ??
+        p.fullSeries[0];
+    const fullCols = full.cols.filter(c => !c.model?.derived);
+    if (!fullCols.length) return { cols: visCols };
+    // Mês de referência: o último período visível na tela com dados (mesmo que seja um mês só).
+    const keyOf = (c: TCol): string => `${c.group ?? ""}|${c.label}`;
+    const fullKeys = new Set(fullCols.map(keyOf));
+    const candidates = (visCols.length ? visCols : p.numericCols.filter(c => !c.model?.derived)).filter(c => fullKeys.has(keyOf(c)));
+    let lastKey: string | undefined;
+    candidates.forEach(c => {
+        if (p.rows.some(r => typeof r.values[c.id]?.num === "number")) lastKey = keyOf(c);
+    });
+    if (!lastKey) return { cols: visCols };
+    // Ordem cronológica (os anos podem vir do mais novo para o mais antigo).
+    const yr = (c: TCol): number => (c.group && /^\d{4}$/.test(c.group.trim()) ? Number(c.group.trim()) : 0);
+    const order = fullCols.map((c, i) => ({ c, i })).sort((a, b) => yr(a.c) - yr(b.c) || a.i - b.i).map(x => x.c);
+    return { cols: order, lastKey };
+}
+
+function statOf(rows: TRow[], cols: TCol[], basis: NonNullable<MatrixChartDef["basis"]>, valueCol?: TCol, lastKey?: string): CardStat {
+    if (!cols.length) {
+        const v = valueCol ? rows.reduce((a, r) => a + (r.values[valueCol.id]?.num ?? 0), 0) : null;
+        return { cur: v, curLabel: "", spark: [] };
+    }
+    const sums = cols.map(c => {
+        let has = false;
+        const v = rows.reduce((a, r) => {
+            const n = r.values[c.id]?.num;
+            if (typeof n === "number") has = true;
+            return a + (n ?? 0);
+        }, 0);
+        return has ? v : null;
+    });
+    let last = -1;
+    if (lastKey) last = cols.findIndex(c => `${c.group ?? ""}|${c.label}` === lastKey);
+    if (last < 0) sums.forEach((v, i) => v !== null && (last = i));
+    if (last < 0) return { cur: null, curLabel: "", spark: [] };
+    // Minigráfico: até 12 períodos terminando no mês de referência.
+    const spark = sums.slice(Math.max(0, last - 11), last + 1).map(v => v ?? 0);
+    const yr = (c: TCol): number | null => (c.group && /^\d{4}$/.test(c.group.trim()) ? Number(c.group.trim()) : null);
+    const lab = (c: TCol): string => (c.group ? `${c.label.slice(0, 3).toLowerCase()}/${c.group}` : c.label);
+    const findPy = (c: TCol): number => {
+        const y = yr(c);
+        return y === null ? -1 : cols.findIndex(x => x.label === c.label && yr(x) === y - 1);
+    };
+    const lc = cols[last];
+    if (basis === "total") {
+        return { cur: sums.reduce((a: number, v) => a + (v ?? 0), 0), curLabel: "período todo", spark };
+    }
+    if (basis === "ytd") {
+        const y = yr(lc);
+        const idx = cols.map((c, i) => i).filter(i => i <= last && (y === null || yr(cols[i]) === y));
+        const cur = idx.reduce((a, i) => a + (sums[i] ?? 0), 0);
+        const pyIdx = idx.map(i => findPy(cols[i]));
+        const py = pyIdx.every(i => i >= 0) && pyIdx.some(i => sums[i] !== null) ? pyIdx.reduce((a, i) => a + (sums[i] ?? 0), 0) : null;
+        return { cur, curLabel: `acum. até ${lab(lc)}`, py, pyLabel: y !== null ? `acum. ${y - 1}` : undefined, spark };
+    }
+    const pi = findPy(lc);
+    return {
+        cur: sums[last],
+        curLabel: lab(lc),
+        prev: last > 0 ? sums[last - 1] : null,
+        prevLabel: last > 0 ? lab(cols[last - 1]) : undefined,
+        py: pi >= 0 ? sums[pi] : null,
+        pyLabel: pi >= 0 ? lab(cols[pi]) : undefined,
+        spark
+    };
+}
+
+const Spark: React.FC<{ values: number[] }> = ({ values }) => {
+    if (values.length < 2) return null;
+    const W = 120;
+    const H = 26;
+    const max = Math.max(...values);
+    const min = Math.min(...values);
+    const span = max - min || 1;
+    const pts = values.map((v, i) => [(i / (values.length - 1)) * (W - 4) + 2, H - 3 - ((v - min) / span) * (H - 6)]);
+    return (
+        <svg className="mxc-spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+            <path d={pts.map(([x, y], i) => `${i ? "L" : "M"}${x},${y}`).join(" ")} fill="none" stroke="#111111" strokeWidth={1.4} />
+            <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={2.4} fill="#FF5B00" />
+        </svg>
+    );
+};
+
+const Delta: React.FC<{ cur: number | null; base: number | null | undefined; label?: string; what: string; invert?: boolean; fmt: (n: number) => string }> = ({
+    cur,
+    base,
+    label,
+    what,
+    invert,
+    fmt
+}) => {
+    if (cur === null || base === null || base === undefined) return <div className="mxc-delta mxc-delta-na">{what}: sem dado</div>;
+    const diff = cur - base;
+    const pct = base !== 0 ? diff / Math.abs(base) : null;
+    const up = diff > 0;
+    const good = diff === 0 ? null : invert ? !up : up;
+    return (
+        <div className={`mxc-delta${good === null ? "" : good ? " good" : " bad"}`} title={`${what}${label ? ` (${label})` : ""}: ${fmt(base)}`}>
+            <b>
+                {diff === 0 ? "=" : up ? "▲" : "▼"} {pct === null ? "—" : `${(Math.abs(pct) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`}
+            </b>
+            <span>
+                {what} {label ? <small>({label})</small> : null}
+            </span>
+        </div>
+    );
+};
+
+const CardsView: React.FC<{ def: MatrixChartDef; p: MatrixChartsProps; fmt: (n: number) => string; by?: TCol; active?: string; onPick?: (label: string) => void }> = ({
+    def,
+    p,
+    fmt,
+    by,
+    active,
+    onPick
+}) => {
+    const { cols, lastKey } = seriesCols(def, p);
+    const valueCol = p.numericCols.find(c => c.id === def.valueId) ?? p.defaultValue;
+    // Com os dados completos, as linhas vêm de lá (mesmas contas da tela, todos os períodos).
+    const srcRows = p.fullRows && lastKey ? p.fullRows : p.rows;
+    const basis = def.basis ?? "last";
+    const compare = def.compare ?? "both";
+    const showPrev = basis === "last" && (compare === "prev" || compare === "both");
+    const showPy = compare === "py" || compare === "both";
+    const card = (title: string, rows: TRow[], key: string, clickable: boolean): React.ReactNode => {
+        const st = statOf(rows, cols, basis, valueCol, lastKey);
+        return (
+            <div
+                key={key}
+                className={`mxc-kcard${clickable ? " mxc-click" : ""}${active && active === title ? " active" : ""}${active && active !== title ? " dim" : ""}`}
+                onClick={() => clickable && onPick?.(title)}
+            >
+                <div className="mxc-k-label" title={title}>
+                    {title}
+                    {st.curLabel ? <small>{st.curLabel}</small> : null}
+                </div>
+                <div className="mxc-k-value">{st.cur === null ? "—" : fmt(st.cur)}</div>
+                {cols.length ? (
+                    <div className="mxc-k-deltas">
+                        {showPrev ? <Delta cur={st.cur} base={st.prev} label={st.prevLabel} what="vs mês anterior" invert={def.invert} fmt={fmt} /> : null}
+                        {showPy ? <Delta cur={st.cur} base={st.py} label={st.pyLabel} what="vs ano anterior" invert={def.invert} fmt={fmt} /> : null}
+                    </div>
+                ) : (
+                    <div className="mxc-delta mxc-delta-na">sem períodos nas colunas para comparar</div>
+                )}
+                {def.spark !== false && st.spark.length > 1 ? <Spark values={st.spark} /> : null}
+            </div>
+        );
+    };
+    if (def.type === "kpi" || !by) return <div className="mxc-kgrid mxc-kgrid-1">{card(def.title || "Total", srcRows, "total", false)}</div>;
+    // Um cartão por item (Top N pelo valor atual).
+    const groups = new Map<string, TRow[]>();
+    srcRows.forEach(r => {
+        const k = r.values[by.id]?.display || "(vazio)";
+        groups.set(k, [...(groups.get(k) ?? []), r]);
+    });
+    const ranked = Array.from(groups.entries())
+        .map(([k, rows]) => ({ k, rows, v: Math.abs(statOf(rows, cols, basis, valueCol, lastKey).cur ?? 0) }))
+        .sort((a, b) => b.v - a.v);
+    const top = def.top ?? 6;
+    const list = top > 0 ? ranked.slice(0, top) : ranked;
+    return <div className="mxc-kgrid">{list.map(x => card(x.k, x.rows, x.k, true))}</div>;
+};
+
 const PRESETS: [string, string, (p: MatrixChartsProps) => MatrixChartDef[]][] = [
     ["Resumo", "KPI + rosca + barras", p => [
         { id: newId() + "a", type: "kpi", title: "Total" },
         { id: newId() + "b", type: "donut", title: "Composição", top: 6 },
         { id: newId() + "c", type: "bar", title: "Ranking", top: 10 }
+    ]],
+    ["Cartões", "Um cartão por item com mês anterior e ano anterior", () => [
+        { id: newId() + "a", type: "kpi", title: "Total", basis: "last", compare: "both" },
+        { id: newId() + "b", type: "cards", title: "Por item", basis: "last", compare: "both", top: 6 }
     ]],
     ["Ranking", "Barras Top 10", () => [{ id: newId(), type: "bar", title: "Top 10", top: 10 }]],
     ["Evolução", "Linha + colunas por período", p =>
@@ -304,7 +499,18 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
     const add = (type: MatrixChartKind): void => {
         const byPeriod = (type === "line" || type === "area") && p.trendSeries.length > 0;
         const label = KINDS.find(k => k[0] === type)?.[2] ?? "Gráfico";
-        p.onChange([...charts, { id: newId(), type, title: label, top: type === "donut" || type === "pie" ? 6 : 10, ...(byPeriod ? { byId: PERIOD_BY } : {}) }]);
+        const cardish = type === "kpi" || type === "cards";
+        p.onChange([
+            ...charts,
+            {
+                id: newId(),
+                type,
+                title: type === "kpi" ? "Total" : label,
+                top: type === "donut" || type === "pie" || type === "cards" ? 6 : 10,
+                ...(byPeriod ? { byId: PERIOD_BY } : {}),
+                ...(cardish ? { basis: "last" as const, compare: "both" as const } : {})
+            }
+        ]);
     };
     const patch = (id: string, x: Partial<MatrixChartDef>): void => p.onChange(charts.map(c => (c.id === id ? { ...c, ...x } : c)));
     const move = (id: string, d: -1 | 1): void => {
@@ -473,7 +679,47 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                                         </option>
                                     ))}
                                 </select>
-                                {def.type !== "kpi" ? (
+                                {def.type === "kpi" || def.type === "cards" ? (
+                                    <>
+                                        <select value={def.basis ?? "last"} onChange={e => patch(def.id, { basis: e.target.value as MatrixChartDef["basis"] })} title="Base do valor">
+                                            <option value="last">Último mês</option>
+                                            <option value="ytd">Acumulado no ano</option>
+                                            <option value="total">Período todo</option>
+                                        </select>
+                                        <select value={def.compare ?? "both"} onChange={e => patch(def.id, { compare: e.target.value as MatrixChartDef["compare"] })} title="Comparar com">
+                                            <option value="both">vs mês ant. e ano ant.</option>
+                                            <option value="prev">vs mês anterior</option>
+                                            <option value="py">vs ano anterior</option>
+                                            <option value="none">sem comparação</option>
+                                        </select>
+                                        <label className="mxc-chk" title="Conta de custo/despesa: cair é bom">
+                                            <input type="checkbox" checked={!!def.invert} onChange={e => patch(def.id, { invert: e.target.checked })} /> custo
+                                        </label>
+                                        <label className="mxc-chk">
+                                            <input type="checkbox" checked={def.spark !== false} onChange={e => patch(def.id, { spark: e.target.checked })} /> minigráfico
+                                        </label>
+                                    </>
+                                ) : null}
+                                {def.type === "cards" ? (
+                                    <>
+                                        <span>por</span>
+                                        <select value={def.byId && def.byId !== PERIOD_BY ? def.byId : p.defaultBy?.id ?? ""} onChange={e => patch(def.id, { byId: e.target.value })} title="Um cartão para cada">
+                                            {p.dimCols.map(c => (
+                                                <option key={c.id} value={c.id}>
+                                                    {c.label}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <select value={def.top ?? 6} onChange={e => patch(def.id, { top: Number(e.target.value) })} title="Quantos cartões">
+                                            {[3, 4, 6, 8, 12, 0].map(n => (
+                                                <option key={n} value={n}>
+                                                    {n ? `${n} cartões` : "Todos"}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </>
+                                ) : null}
+                                {def.type !== "kpi" && def.type !== "cards" ? (
                                     <>
                                         <span>por</span>
                                         <select value={def.byId ?? p.defaultBy?.id ?? ""} onChange={e => patch(def.id, { byId: e.target.value })} title="Por">
@@ -498,6 +744,19 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                             </div>
                             </>
                             ) : null}
+                            {def.type === "kpi" || def.type === "cards" ? (
+                                <CardsView
+                                    def={def}
+                                    p={p}
+                                    fmt={fmt}
+                                    by={def.type === "cards" ? (def.byId && def.byId !== PERIOD_BY ? p.dimCols.find(c => c.id === def.byId) : undefined) ?? p.defaultBy : undefined}
+                                    active={p.pick && def.type === "cards" ? p.pick.value : undefined}
+                                    onPick={label => {
+                                        const b = (def.byId && def.byId !== PERIOD_BY ? p.dimCols.find(c => c.id === def.byId) : undefined) ?? p.defaultBy;
+                                        if (b) p.onPick(b.id, label);
+                                    }}
+                                />
+                            ) : (
                             <ChartSvg
                                 def={def}
                                 points={points}
@@ -505,6 +764,7 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                                 active={by && p.pick && p.pick.colId === by.id ? p.pick.value : undefined}
                                 onPick={by ? label => p.onPick(by.id, label) : undefined}
                             />
+                            )}
                         </div>
                     );
                 })}

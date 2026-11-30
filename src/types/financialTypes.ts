@@ -634,7 +634,7 @@ export type MatrixView = "table" | "chart" | "both";
 export type MatrixChartType = "bar" | "column" | "line";
 
 /** Gráfico do painel da Matriz. */
-export type MatrixChartKind = "bar" | "column" | "line" | "area" | "donut" | "pie" | "kpi";
+export type MatrixChartKind = "bar" | "column" | "line" | "area" | "donut" | "pie" | "kpi" | "cards";
 export interface MatrixChartDef {
     id: string;
     type: MatrixChartKind;
@@ -645,6 +645,14 @@ export interface MatrixChartDef {
     byId?: string;
     /** Quantos itens (0 = todos). */
     top?: number;
+    /** Cartões: base do valor (último mês com dados, acumulado no ano ou total). */
+    basis?: "last" | "ytd" | "total";
+    /** Cartões: comparar com o mês anterior, o mesmo período do ano anterior, ambos ou nada. */
+    compare?: "prev" | "py" | "both" | "none";
+    /** Cartões: conta de custo (cair é bom: ▼ fica escuro e ▲ vermelho). */
+    invert?: boolean;
+    /** Cartões: minigráfico da evolução. */
+    spark?: boolean;
 }
 export type MatrixChartLayout = "top" | "right" | "left" | "bottom" | "charts";
 export interface MatrixChartTemplate {
