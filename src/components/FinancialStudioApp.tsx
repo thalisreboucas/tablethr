@@ -675,8 +675,11 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     }, [model.yearGroup]);
     // Na Matriz os controles ficam na barra da própria tabela.
     const topDrill = !mxTable && !bsSides && !!(rowDrill || colDrill || showYearGroup || showRowExpand);
+    // × fecha o "Salvar como padrão" sem mudar a tela; volta a aparecer se algo mudar de novo.
+    const saveKey = JSON.stringify([totalsOverride, analysisOverride, groupYears, showAsOverride]);
+    const [saveDismissed, setSaveDismissed] = React.useState("");
     const saveVisible =
-        buttons.save && canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
+        saveKey !== saveDismissed && buttons.save && canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
     const showAdjBtn = buttons.adjustments && model.hasAdjustments;
     const showViews = buttons.views && !studioOpen && !bsSides && (!isMatrix || mxTable);
     /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
@@ -802,16 +805,9 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             <button
                                 type="button"
                                 className="fs-chip fs-chip-discard"
-                                title="Não salvar: volta ao padrão do relatório"
-                                aria-label="Descartar alterações"
-                                onClick={() => {
-                                    setTotalsOverride(null);
-                                    setAnalysisOverride(null);
-                                    setShowAsOverride(null);
-                                    setGroupYears(groupYearsDefault);
-                                    setCollapsedYears([]);
-                                    setActiveViewId(null);
-                                }}
+                                title="Fechar sem salvar (a tela continua como está)"
+                                aria-label="Fechar"
+                                onClick={() => setSaveDismissed(saveKey)}
                             >
                                 ×
                             </button>
