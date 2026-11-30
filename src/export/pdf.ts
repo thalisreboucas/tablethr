@@ -12,8 +12,8 @@ const PAGE_H = 595;
 const MARGIN = 32;
 const FONT = 7.5;
 const LINE = 13;
-const NAVY = "0.020 0.141 0.310";
-const ORANGE = "1 0.357 0";
+const NAVY = "0 0 0";
+const ORANGE = "0 0 0";
 
 // Larguras de Helvetica (1/1000 em) dos caracteres mais comuns; o resto ≈ 556.
 const W: Record<string, number> = {
@@ -84,7 +84,7 @@ export function buildPdf(t: ExportTable): Uint8Array {
         for (let start = 0; start < Math.max(1, t.rows.length); start += rowsPerPage) {
             const ops: string[] = [];
             let y = PAGE_H - MARGIN;
-            const text = (s: string, x0: number, y0: number, bold: boolean, size = FONT, color = "0.122 0.125 0.141"): void => {
+            const text = (s: string, x0: number, y0: number, bold: boolean, size = FONT, color = "0 0 0"): void => {
                 ops.push(`BT ${color} rg /${bold ? "F2" : "F1"} ${size} Tf ${x0.toFixed(1)} ${y0.toFixed(1)} Td ${pdfString(s)} Tj ET`);
             };
             if (t.title) {
@@ -94,7 +94,7 @@ export function buildPdf(t: ExportTable): Uint8Array {
             }
             if (t.subtitle) {
                 y -= 10;
-                text(plainText(t.subtitle), MARGIN, y, false, 8, "0.357 0.420 0.549");
+                text(plainText(t.subtitle), MARGIN, y, false, 8, "0.35 0.35 0.35");
             }
             y -= 8;
             // Cabeçalho: faixa azul PWR com linha laranja embaixo
@@ -123,9 +123,9 @@ export function buildPdf(t: ExportTable): Uint8Array {
                 const ry = y - (i + 1) * LINE + 3;
                 const bold = !!row.bold || row.kind === "total" || row.kind === "group";
                 if (row.kind === "total") {
-                    ops.push(`0.953 0.961 0.976 rg ${MARGIN} ${(ry - 3).toFixed(1)} ${(x - MARGIN).toFixed(1)} ${LINE} re f`);
+                    ops.push(`0.94 0.94 0.94 rg ${MARGIN} ${(ry - 3).toFixed(1)} ${(x - MARGIN).toFixed(1)} ${LINE} re f`);
                 }
-                ops.push(`0.886 0.890 0.906 RG 0.4 w ${MARGIN} ${(ry - 3).toFixed(1)} m ${x.toFixed(1)} ${(ry - 3).toFixed(1)} l S`);
+                ops.push(`0.85 0.85 0.85 RG 0.4 w ${MARGIN} ${(ry - 3).toFixed(1)} m ${x.toFixed(1)} ${(ry - 3).toFixed(1)} l S`);
                 block.forEach((ci, k) => {
                     const v = row.cells[ci];
                     if (v === null || v === undefined || v === "") return;
@@ -133,7 +133,7 @@ export function buildPdf(t: ExportTable): Uint8Array {
                     const w = (k === 0 ? firstW : otherW) - 6;
                     if (typeof v === "number" && col.kind !== "text") {
                         const s = fit(fmtNumber(v, col.kind, col.decimals ?? 0), w, FONT, bold);
-                        const color = v < 0 ? "0.753 0.224 0.169" : "0.122 0.125 0.141";
+                        const color = v < 0 ? "0 0 0" : "0 0 0";
                         text(s, xs[k] + (k === 0 ? firstW : otherW) - 3 - textWidth(s, FONT, bold), ry, bold, FONT, color);
                     } else {
                         const indent = k === 0 ? Math.min(5, row.level ?? 0) * 8 : 0;
@@ -157,7 +157,7 @@ export function buildPdf(t: ExportTable): Uint8Array {
     const f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
     const kids: number[] = [];
     pages.forEach((content, pi) => {
-        const footer = `BT 0.357 0.420 0.549 rg /F1 7 Tf ${PAGE_W - MARGIN - 60} ${MARGIN - 14} Td ${pdfString(`Página ${pi + 1} de ${pages.length}`)} Tj ET`;
+        const footer = `BT 0.35 0.35 0.35 rg /F1 7 Tf ${PAGE_W - MARGIN - 60} ${MARGIN - 14} Td ${pdfString(`Página ${pi + 1} de ${pages.length}`)} Tj ET`;
         const stream = `${content}\n${footer}`;
         const bytes = utf8(stream).length;
         const c = add(`<< /Length ${bytes} >>\nstream\n${stream}\nendstream`);

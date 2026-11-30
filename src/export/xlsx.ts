@@ -56,25 +56,25 @@ function stylesXml(): string {
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="3">
-<numFmt numFmtId="164" formatCode="#,##0;[Red](#,##0);&quot;-&quot;"/>
-<numFmt numFmtId="165" formatCode="#,##0.00;[Red](#,##0.00);&quot;-&quot;"/>
-<numFmt numFmtId="166" formatCode="0.0%;[Red]-0.0%;&quot;-&quot;"/>
+<numFmt numFmtId="164" formatCode="#,##0;(#,##0);&quot;-&quot;"/>
+<numFmt numFmtId="165" formatCode="#,##0.00;(#,##0.00);&quot;-&quot;"/>
+<numFmt numFmtId="166" formatCode="0.0%;-0.0%;&quot;-&quot;"/>
 </numFmts>
 <fonts count="5">
-<font><sz val="10"/><color rgb="FF1F2024"/><name val="Segoe UI"/><family val="2"/></font>
-<font><b/><sz val="10"/><color rgb="FF05244F"/><name val="Segoe UI"/><family val="2"/></font>
+<font><sz val="10"/><color rgb="FF000000"/><name val="Segoe UI"/><family val="2"/></font>
+<font><b/><sz val="10"/><color rgb="FF000000"/><name val="Segoe UI"/><family val="2"/></font>
 <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Segoe UI"/><family val="2"/></font>
-<font><b/><sz val="14"/><color rgb="FF05244F"/><name val="Segoe UI"/><family val="2"/></font>
-<font><i/><sz val="9"/><color rgb="FF5B6B8C"/><name val="Segoe UI"/><family val="2"/></font>
+<font><b/><sz val="14"/><color rgb="FF000000"/><name val="Segoe UI"/><family val="2"/></font>
+<font><i/><sz val="9"/><color rgb="FF595959"/><name val="Segoe UI"/><family val="2"/></font>
 </fonts>
 <fills count="3">
 <fill><patternFill patternType="none"/></fill>
 <fill><patternFill patternType="gray125"/></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FF05244F"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF000000"/><bgColor indexed="64"/></patternFill></fill>
 </fills>
 <borders count="2">
 <border><left/><right/><top/><bottom/><diagonal/></border>
-<border><left/><right/><top/><bottom style="thin"><color rgb="FFFF5B00"/></bottom><diagonal/></border>
+<border><left/><right/><top/><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
 <cellXfs count="${11 + indents.length}">
