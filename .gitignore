@@ -3,3 +3,4 @@ node_modules/
 dist/
 webpack.statistics.*.html
 *.log
+backups/
