@@ -2528,3 +2528,41 @@ mark.mx-hit { background: rgba(255, 91, 0, .22); color: inherit; border-radius: 
 /* Aviso de download bloqueado (copiado para colar no Excel) */
 .mx-toast { max-width: min(560px, 92%); white-space: normal; text-align: center; line-height: 1.35; }
 .fs-export-toast { position: absolute; top: 46px; bottom: auto; }
+
+/* Filtro: Intervalo De … até */
+.fs-period-range { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px; flex-wrap: wrap; }
+.fs-range-select {
+    height: 26px; padding: 0 6px; border: 1px solid #D5D7DD; border-radius: 4px; background: #FFFFFF;
+    font: inherit; font-size: 12px; color: #111; cursor: pointer;
+    &:focus { outline: 1px solid #111; }
+}
+
+/* Visões salvas */
+.fs-views { position: relative; }
+.fs-views-btn { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-views-mod { color: #FF5B00; font-weight: 700; }
+.fs-views-menu { right: auto; left: 0; min-width: 300px; max-width: 360px; padding: 8px; z-index: 70; }
+.fs-views-title { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6B6D74; margin: 4px 2px 6px; }
+.fs-views-empty, .fs-views-hint { font-size: 11px; color: #6B6D74; margin: 4px 2px; line-height: 1.35; }
+.fs-views-item {
+    display: flex; align-items: center; gap: 4px; border-radius: 4px; padding: 1px 2px;
+    &:hover { background: #F2F3F5; }
+    &.active .fs-views-name { font-weight: 700; }
+}
+.fs-views-name {
+    flex: 1 1 auto; min-width: 0; text-align: left; border: 0; background: transparent; padding: 6px 6px; font: inherit; font-size: 12px; color: #111; cursor: pointer;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    small { color: #6B6D74; font-weight: 400; }
+    .fs-views-default { color: #111; font-weight: 600; }
+}
+.fs-views-actions { display: inline-flex; gap: 1px; flex: 0 0 auto; }
+.fs-views-icon {
+    width: 24px; height: 24px; border: 0; background: transparent; border-radius: 4px; cursor: pointer; font-size: 13px; color: #6B6D74;
+    &:hover { background: #E2E3E7; color: #111; }
+    &.on { color: #111; }
+}
+.fs-views-new { border-top: 1px solid #E2E3E7; margin-top: 6px; padding-top: 4px; }
+.fs-views-row { display: flex; gap: 6px; align-items: center; }
+.fs-views-input { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid #D5D7DD; border-radius: 4px; font: inherit; font-size: 12px; }
+.fs-views-check { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #333; margin: 6px 2px 2px; cursor: pointer; }
+.fs-views-row .fs-chip { white-space: nowrap; flex: 0 0 auto; }

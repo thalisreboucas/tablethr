@@ -595,6 +595,11 @@
                     "type": {
                         "text": true
                     }
+                },
+                "viewsSpec": {
+                    "type": {
+                        "text": true
+                    }
                 }
             }
         },
@@ -978,6 +983,11 @@
                     }
                 },
                 "save": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "views": {
                     "type": {
                         "bool": true
                     }

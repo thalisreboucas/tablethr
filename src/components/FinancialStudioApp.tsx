@@ -41,6 +41,8 @@ import { exportFromModel } from "../export/fromModel";
 import { buildXlsx } from "../export/xlsx";
 import { buildPdf } from "../export/pdf";
 import { safeFileName, toBase64, toTsv } from "../export/exportTable";
+import { ViewsMenu } from "./ViewsMenu";
+import { BUILTIN_VIEWS, SavedView, newViewId } from "../types/savedViews";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, RowExpandControl, hasDrill } from "./DrillControl";
 
 export type { DrillInfo };
@@ -71,6 +73,8 @@ export interface HostBridge {
     setAnalysis: (patch: Partial<AnalysisOptions>) => void;
     saveMatrix: (config: MatrixConfig) => void;
     setTotals: (patch: TotalsPatch) => void;
+    /** Grava a lista de visões salvas no relatório. */
+    saveViews: (views: SavedView[]) => void;
     select: (row: ProcessedRow, multi: boolean) => void;
     /** Seleciona várias linhas de uma vez (caixas de seleção da Matriz). Lista vazia limpa. */
     selectRows: (rows: ProcessedRow[]) => void;
@@ -138,6 +142,8 @@ export interface FinancialStudioAppProps {
     analysisToggles?: boolean;
     /** Botões que aparecem na barra (painel "Botões da barra"). */
     buttons?: BarButtons;
+    /** Visões salvas no relatório (null = ainda nenhuma: usa as 3 prontas). */
+    savedViews?: SavedView[] | null;
     /** Botão flutuante "fx Editar" (o Editar do menu do visual continua funcionando). */
     showEditButton?: boolean;
     /** Selo "Dados recebidos" no modo de edição. */
@@ -209,6 +215,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     showCharts = true,
     analysisToggles,
     buttons = ALL_BUTTONS,
+    savedViews = null,
     showEditButton = false,
     showDataInfo = true,
     openEditorRequested = false,
@@ -470,6 +477,13 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     );
     // A opção "Ao abrir o relatório" (padrão: tudo fechado) decide o estado inicial.
     React.useEffect(() => {
+        // Visão padrão com contas abertas guardadas: vale na primeira carga.
+        const dv = !defaultApplied.current ? views.find(v => v.isDefault) : undefined;
+        if (dv && structureKey) {
+            defaultApplied.current = true;
+            setCollapsed(collapsedFromOpen(dv.open));
+            return;
+        }
         if (expandLevel <= 0) {
             setCollapsed(new Set());
             return;
@@ -482,6 +496,62 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const allCollapsed = hasTree && model.rows.filter(r => r.hasChildren && r.depth === 0).every(r => collapsed.has(r.id));
     const expandAll = (): void => setCollapsed(new Set());
     const collapseAll = (): void => setCollapsed(new Set(model.rows.filter(r => r.hasChildren).map(r => r.id)));
+
+    // ---- Visões salvas ----
+    const views: SavedView[] = savedViews ?? BUILTIN_VIEWS;
+    const [activeViewId, setActiveViewId] = React.useState<string | null>(null);
+    const appliedKey = React.useRef("");
+    function collapsedFromOpen(open: SavedView["open"]): Set<string> {
+        const parents = model.rows.filter(r => r.hasChildren).map(r => r.id);
+        if (open === "all") return new Set();
+        if (open === "none") return new Set(parents);
+        const keep = new Set(open);
+        return new Set(parents.filter(id => !keep.has(id)));
+    }
+    const snapshot = (withPeriod: boolean): Omit<SavedView, "id" | "name" | "isDefault"> => {
+        const parents = model.rows.filter(r => r.hasChildren).map(r => r.id);
+        const openIds = parents.filter(id => !collapsed.has(id));
+        return {
+            total: effTotal,
+            average: effAverage,
+            position: effPosition,
+            analysis: { vertical: !!effAnalysis.vertical, horizontal: !!effAnalysis.horizontal, yoy: !!effAnalysis.yoy },
+            showAs: effShowAs,
+            groupYears,
+            collapsedYears: collapsedYears.length ? collapsedYears : undefined,
+            open: openIds.length === parents.length ? "all" : openIds.length === 0 ? "none" : openIds,
+            period: withPeriod && selection ? { years: selection.years, months: selection.months, ...(selection.keys ? { keys: selection.keys } : {}) } : null
+        };
+    };
+    const keyOf = (v: Omit<SavedView, "id" | "name" | "isDefault">): string =>
+        JSON.stringify([v.total, v.average, v.position, v.analysis, v.showAs, v.groupYears, v.collapsedYears ?? [], v.open]);
+    const applyView = (v: SavedView): void => {
+        setTotalsOverride({ column: v.total, average: v.average, position: v.position });
+        setAnalysisOverride({ vertical: v.analysis.vertical, horizontal: v.analysis.horizontal, yoy: v.analysis.yoy });
+        setShowAsOverride(v.showAs);
+        setGroupYears(v.groupYears);
+        setCollapsedYears(v.groupYears ? [] : v.collapsedYears ?? []);
+        setCollapsed(collapsedFromOpen(v.open));
+        if (v.period) {
+            userPicked.current = true;
+            setSelection({ years: v.period.years, months: v.period.months, ...(v.period.keys ? { keys: v.period.keys } : {}) });
+        }
+        setActiveViewId(v.id);
+        appliedKey.current = keyOf({ ...v, period: null });
+    };
+    const viewModified = !!activeViewId && keyOf(snapshot(false)) !== appliedKey.current;
+    const persistViews = (next: SavedView[]): void => bridge.saveViews(next);
+    // Visão padrão: aplica Total, análises, Mês/Ano e período uma vez, ao abrir.
+    const defaultApplied = React.useRef(false);
+    const defaultSettingsApplied = React.useRef(false);
+    React.useEffect(() => {
+        if (defaultSettingsApplied.current || studioOpen) return;
+        const dv = views.find(v => v.isDefault);
+        if (!dv || !model.rows.length) return;
+        defaultSettingsApplied.current = true;
+        applyView(dv);
+        // eslint-disable-next-line
+    }, [views, model.rows.length]);
 
     const toggleSet = (setter: React.Dispatch<React.SetStateAction<Set<string>>>) => (id: string): void =>
         setter(prev => {
@@ -577,9 +647,10 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const saveVisible =
         buttons.save && canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
     const showAdjBtn = buttons.adjustments && model.hasAdjustments;
+    const showViews = buttons.views && !studioOpen && !isMatrix && !bsSides;
     /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
     const topTools =
-        topDrill || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides);
+        topDrill || showViews || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides);
 
 
     return (
@@ -693,6 +764,35 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             >
                                 {allCollapsed ? "▾ Expandir" : "▸ Recolher"}
                             </button>
+                        </div>
+                    ) : null}
+                    {showViews ? (
+                        <div className="fs-atoggles">
+                            <ViewsMenu
+                                views={views}
+                                activeId={activeViewId}
+                                modified={viewModified}
+                                canSave={canEdit}
+                                onApply={applyView}
+                                onCreate={(name, withPeriod) => {
+                                    const v: SavedView = { id: newViewId(), name, ...snapshot(withPeriod) };
+                                    persistViews([...views, v]);
+                                    setActiveViewId(v.id);
+                                    appliedKey.current = keyOf(snapshot(false));
+                                }}
+                                onUpdate={id => {
+                                    const old = views.find(v => v.id === id);
+                                    persistViews(views.map(v => (v.id === id ? { ...v, ...snapshot(!!old?.period) } : v)));
+                                    setActiveViewId(id);
+                                    appliedKey.current = keyOf(snapshot(false));
+                                }}
+                                onRename={(id, name) => persistViews(views.map(v => (v.id === id ? { ...v, name } : v)))}
+                                onDelete={id => {
+                                    persistViews(views.filter(v => v.id !== id));
+                                    if (activeViewId === id) setActiveViewId(null);
+                                }}
+                                onDefault={id => persistViews(views.map(v => ({ ...v, isDefault: v.id === id })))}
+                            />
                         </div>
                     ) : null}
                     {analysisToggles && !isMatrix && !bsSides ? <QuickBar {...quickProps} /> : null}

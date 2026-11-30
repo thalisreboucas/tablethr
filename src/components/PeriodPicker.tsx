@@ -19,7 +19,7 @@ export interface PeriodSelection {
     preset?: PresetId;
 }
 
-export type PeriodControl = "buttons" | "dropdown" | "calendar";
+export type PeriodControl = "buttons" | "dropdown" | "calendar" | "range";
 export type PeriodButtonStyle =
     | "segmented"
     | "pills"
@@ -464,6 +464,53 @@ export interface PeriodFilterProps {
     ui?: PeriodUi;
 }
 
+/** Intervalo "De … até" (mês/ano), atravessando anos. */
+const RangePicker: React.FC<{ periods: PeriodInfo[]; selection: PeriodSelection; onChange: (s: PeriodSelection) => void }> = ({ periods, selection, onChange }) => {
+    const hasMonths = periods.some(p => p.month !== undefined);
+    const pos = (p: PeriodInfo): number | null => (p.year === undefined ? null : hasMonths ? (p.month === undefined ? null : p.year * 12 + p.month) : p.year);
+    const steps = Array.from(new Set(periods.map(pos).filter((x): x is number => x !== null))).sort((a, b) => a - b);
+    if (!steps.length) return null;
+    const label = (i: number): string => (hasMonths ? `${MONTH_LABELS[i % 12]}/${Math.floor(i / 12)}` : String(i));
+    const visible = visibleKeys(periods, selection);
+    const shown = (visible ? periods.filter(p => visible.includes(p.key)) : periods).map(pos).filter((x): x is number => x !== null);
+    const from = shown.length ? Math.min(...shown) : steps[0];
+    const to = shown.length ? Math.max(...shown) : steps[steps.length - 1];
+    const apply = (a: number, b: number): void => {
+        const [lo, hi] = a <= b ? [a, b] : [b, a];
+        if (lo === steps[0] && hi === steps[steps.length - 1]) {
+            onChange({ years: [], months: [] });
+            return;
+        }
+        const keys = periods.filter(p => {
+            const x = pos(p);
+            return x !== null && x >= lo && x <= hi;
+        }).map(p => p.key);
+        onChange({ years: [], months: [], keys });
+    };
+    const sel = (value: number, onPick: (v: number) => void, aria: string): React.ReactElement => (
+        <select className="fs-range-select" value={value} aria-label={aria} onChange={e => onPick(Number(e.target.value))}>
+            {steps.map(i => (
+                <option key={i} value={i}>
+                    {label(i)}
+                </option>
+            ))}
+        </select>
+    );
+    return (
+        <div className="fs-period-range" role="group" aria-label="Intervalo de períodos">
+            <span className="fs-period-label">De</span>
+            {sel(from, v => apply(v, Math.max(v, to)), "Início")}
+            <span className="fs-period-label">até</span>
+            {sel(to, v => apply(Math.min(from, v), v), "Fim")}
+            <div className="fs-months">
+                <button type="button" className={`fs-month${!visible ? " active" : ""}`} title="Todo o período" onClick={() => onChange({ years: [], months: [] })}>
+                    Tudo
+                </button>
+            </div>
+        </div>
+    );
+};
+
 export const PeriodFilter: React.FC<PeriodFilterProps> = ({ periods, selection, onChange, ui = DEFAULT_PERIOD_UI }) => {
     const years = Array.from(new Set(periods.map(p => p.year).filter((y): y is number => y !== undefined))).sort((a, b) => b - a);
     const hasMonths = periods.some(p => p.month !== undefined);
@@ -590,6 +637,8 @@ export const PeriodFilter: React.FC<PeriodFilterProps> = ({ periods, selection, 
         <div className={`fs-period ${styleClass} fs-pcontrol-${ui.control}`}>
             {ui.control === "calendar" ? (
                 years.length ? <CalendarPicker periods={periods} selection={selection} onChange={onChange} /> : null
+            ) : ui.control === "range" ? (
+                <RangePicker periods={periods} selection={selection} onChange={onChange} />
             ) : (
                 <>
                     {years.length && ui.years !== false ? yearsBlock : null}

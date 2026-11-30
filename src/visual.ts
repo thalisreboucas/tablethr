@@ -9,6 +9,7 @@
 "use strict";
 
 import powerbi from "powerbi-visuals-api";
+import { SavedView, parseViews } from "./types/savedViews";
 import * as React from "react";
 import { Root, createRoot } from "react-dom/client";
 import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
@@ -77,6 +78,8 @@ export class Visual implements IVisual {
     private readonly matrixSpec: FinancialSpec = createEmptySpec();
     private matrixConfig: MatrixConfig = { ...DEFAULT_MATRIX_CONFIG };
     private matrixText = "";
+    private viewsText = "";
+    private savedViews: SavedView[] | null = null;
     /** Caches para não recalcular a tabela inteira a cada clique/redimensionamento. */
     private themeKey = "";
     private themeCache: ReturnType<VisualFormattingSettingsModel["toTheme"]> | undefined;
@@ -199,6 +202,15 @@ export class Visual implements IVisual {
                     merge.push({ objectName: "analysis", selector: null as unknown as powerbi.data.Selector, properties: { showAs: patch.showAs } });
                 }
                 if (merge.length) this.host.persistProperties({ merge });
+            },
+            saveViews: views => {
+                const text = JSON.stringify(views);
+                this.viewsText = text;
+                this.savedViews = views;
+                this.host.persistProperties({
+                    merge: [{ objectName: "financialSpec", selector: null as unknown as powerbi.data.Selector, properties: { viewsSpec: text } }]
+                });
+                this.render();
             },
             saveMatrix: config => {
                 const text = JSON.stringify(config);
@@ -414,6 +426,11 @@ export class Visual implements IVisual {
 
             const objects = this.dataView?.metadata?.objects;
             const text = String((objects?.financialSpec?.spec as string | undefined) ?? "");
+            const vText = String((objects?.financialSpec?.viewsSpec as string | undefined) ?? "");
+            if (vText !== this.viewsText) {
+                this.viewsText = vText;
+                this.savedViews = parseViews(vText);
+            }
             const mText = String((objects?.financialSpec?.matrixSpec as string | undefined) ?? "");
             if (mText !== this.matrixText) {
                 this.matrixText = mText;
@@ -593,6 +610,7 @@ export class Visual implements IVisual {
                 showCharts: this.formattingSettings.showCharts,
                 analysisToggles: this.formattingSettings.analysisToggles,
                 buttons: this.formattingSettings.barButtons,
+                savedViews: this.savedViews,
                 showEditButton: this.formattingSettings.editButton,
                 openEditorRequested: this.formattingSettings.openEditor,
                 showDataInfo: this.formattingSettings.dataInfo,

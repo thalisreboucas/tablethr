@@ -1,5 +1,6 @@
 /** Botões da barra que aparecem (painel "Botões da barra"). */
 export interface BarButtons {
+    views: boolean;
     years: boolean;
     months: boolean;
     periodMenu: boolean;
@@ -18,6 +19,7 @@ export interface BarButtons {
 }
 
 export const ALL_BUTTONS: BarButtons = {
+    views: true,
     years: true,
     months: true,
     periodMenu: true,

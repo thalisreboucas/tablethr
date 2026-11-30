@@ -84,7 +84,8 @@ const BVIEW_ITEMS: powerbi.IEnumMember[] = [
 const PCONTROL_ITEMS: powerbi.IEnumMember[] = [
     { value: "buttons", displayName: "Botões" },
     { value: "dropdown", displayName: "Lista suspensa" },
-    { value: "calendar", displayName: "Calendário" }
+    { value: "calendar", displayName: "Calendário" },
+    { value: "range", displayName: "Intervalo (De … até)" }
 ];
 
 const PSTYLE_ITEMS: powerbi.IEnumMember[] = [
@@ -570,6 +571,7 @@ class ScenarioCardSettings extends FormattingSettingsCard {
 }
 
 class ButtonsCardSettings extends FormattingSettingsCard {
+    views = new formattingSettings.ToggleSwitch({ name: "views", displayName: "☰ Visões salvas", value: true });
     years = new formattingSettings.ToggleSwitch({ name: "years", displayName: "Ano", value: true });
     months = new formattingSettings.ToggleSwitch({ name: "months", displayName: "Meses (Jan … Dez)", value: true });
     periodMenu = new formattingSettings.ToggleSwitch({ name: "periodMenu", displayName: "Período ▾ (atalhos)", value: true });
@@ -587,7 +589,7 @@ class ButtonsCardSettings extends FormattingSettingsCard {
     save = new formattingSettings.ToggleSwitch({ name: "save", displayName: "✓ Salvar como padrão", value: true });
     name: string = "buttons";
     displayName: string = "Botões da barra";
-    slices: Array<FormattingSettingsSlice> = [this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.save];
+    slices: Array<FormattingSettingsSlice> = [this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.save];
 }
 
 export class VisualFormattingSettingsModel extends FormattingSettingsModel {
@@ -606,6 +608,7 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
         const b = this.buttons;
         const on = (t: formattingSettings.ToggleSwitch): boolean => t.value !== false;
         return {
+            views: on(b.views),
             years: on(b.years),
             months: on(b.months),
             periodMenu: on(b.periodMenu),
