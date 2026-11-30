@@ -50,6 +50,11 @@ export interface MatrixChartsProps {
     onApply: (charts: MatrixChartDef[], layout: MatrixChartLayout) => void;
     templates: MatrixChartTemplate[];
     onTemplates: (list: MatrixChartTemplate[]) => void;
+    /** Minimizado: só a barra do painel. */
+    minimized: boolean;
+    /** Editando: mostra ícones, layout, modelos e os controles de cada gráfico. */
+    editing: boolean;
+    onState: (patch: { chartsMinimized?: boolean; chartsEditing?: boolean }) => void;
 }
 
 const newId = (): string => "c" + Date.now().toString(36) + (performance.now() | 0).toString(36);
@@ -310,8 +315,41 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
         [next[i], next[j]] = [next[j], next[i]];
         p.onChange(next);
     };
+    const { minimized, editing } = p;
+    const bar = (
+        <div className="mxc-bar">
+            <button
+                type="button"
+                className="mxc-bar-title"
+                title={minimized ? "Exibir os gráficos" : "Minimizar os gráficos"}
+                onClick={() => p.onState({ chartsMinimized: !minimized })}
+            >
+                <span className="mxc-caret">{minimized ? "▸" : "▾"}</span> Gráficos
+                <small>{charts.length ? ` · ${charts.length}` : ""}</small>
+            </button>
+            <span className="mxc-bar-right">
+                {!minimized ? (
+                    editing ? (
+                        <button type="button" className="mxc-bar-btn mxc-done" title="Esconder os ícones e controles e deixar só os gráficos" onClick={() => p.onState({ chartsEditing: false })}>
+                            ✓ Concluir
+                        </button>
+                    ) : (
+                        <button type="button" className="mxc-bar-btn" title="Adicionar, trocar ou tirar gráficos" onClick={() => p.onState({ chartsEditing: true })}>
+                            ✎ Editar gráficos
+                        </button>
+                    )
+                ) : null}
+                <button type="button" className="mxc-bar-btn" title={minimized ? "Exibir" : "Minimizar"} onClick={() => p.onState({ chartsMinimized: !minimized })}>
+                    {minimized ? "Exibir" : "Minimizar"}
+                </button>
+            </span>
+        </div>
+    );
+    if (minimized) return <div className={`mxc mxc-${layout} mxc-min`}>{bar}</div>;
     return (
-        <div className={`mxc mxc-${layout}`}>
+        <div className={`mxc mxc-${layout}${editing ? " mxc-editing" : " mxc-view"}`}>
+            {bar}
+            {editing ? (
             <div className="mxc-builder">
                 <span className="mxc-blabel">Adicionar</span>
                 <div className="mxc-icons">
@@ -390,7 +428,12 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                     ) : null}
                 </div>
             </div>
-            {!charts.length ? <div className="mxc-hint">Clique num ícone acima para criar um gráfico, ou escolha um modelo pronto.</div> : null}
+            ) : null}
+            {!charts.length ? (
+                <div className="mxc-hint">
+                    {editing ? "Clique num ícone acima para criar um gráfico, ou escolha um modelo pronto." : "Nenhum gráfico. Clique em ✎ Editar gráficos para criar."}
+                </div>
+            ) : null}
             <div className="mxc-grid">
                 {charts.map((def, idx) => {
                     const { points, valueCol } = pointsOf(def, p);
@@ -398,6 +441,9 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                     const by = def.byId === PERIOD_BY ? undefined : p.dimCols.find(c => c.id === def.byId) ?? p.defaultBy;
                     return (
                         <div key={def.id} className={`mxc-card mxc-card-${def.type}`}>
+                            {!editing ? <div className="mxc-head"><span className="mxc-title-ro">{def.title}</span></div> : null}
+                            {editing ? (
+                            <>
                             <div className="mxc-head">
                                 <input className="mxc-title" value={def.title ?? ""} placeholder="Título" onChange={e => patch(def.id, { title: e.target.value })} />
                                 <span className="mxc-types">
@@ -450,6 +496,8 @@ export const MatrixCharts: React.FC<MatrixChartsProps> = p => {
                                     </>
                                 ) : null}
                             </div>
+                            </>
+                            ) : null}
                             <ChartSvg
                                 def={def}
                                 points={points}

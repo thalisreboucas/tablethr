@@ -810,6 +810,10 @@ export interface MatrixConfig {
     chartLayout?: MatrixChartLayout;
     /** Modelos de gráfico salvos pelo usuário (como o "Salvar como modelo" do Excel). */
     chartTemplates?: MatrixChartTemplate[];
+    /** Painel de gráficos minimizado (só a barra com o título). */
+    chartsMinimized?: boolean;
+    /** Painel em edição (ícones, layout, modelos). Falso = só os gráficos prontos. */
+    chartsEditing?: boolean;
     /** Modelos da Matriz: configuração inteira salva com um nome. */
     layoutTemplates?: MatrixLayoutTemplate[];
     columns: Record<string, MatrixColumnConfig>;

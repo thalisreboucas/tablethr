@@ -946,6 +946,13 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const chartsVisible = chartsOn && config.view !== "table";
 
     const defaultChartTpl = (config.chartTemplates ?? []).find(t => t.isDefault);
+    // Minimizar / concluir: vale na hora para quem vê; fica gravado para quem edita.
+    const [chartsMinLocal, setChartsMinLocal] = React.useState<boolean | null>(null);
+    const [chartsEditLocal, setChartsEditLocal] = React.useState<boolean | null>(null);
+    const chartsMin = chartsMinLocal ?? !!config.chartsMinimized;
+    // Sem gráficos ao abrir: começa editando; com gráficos prontos: começa só mostrando.
+    const [chartsEditStart] = React.useState(() => !config.charts?.length);
+    const chartsEditing = chartsEditLocal ?? config.chartsEditing ?? chartsEditStart;
     const chartLayout: MatrixChartLayout = config.chartLayout ?? (config.charts ? undefined : defaultChartTpl?.layout) ?? "top";
     const chartDefs: MatrixChartDef[] =
         config.charts ??
@@ -2080,7 +2087,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
 
             {formulaFn.error ? <div className="mx-error">Fórmula do filtro: {formulaFn.error}</div> : null}
 
-            <div className={`mx-layout mx-layout-${chartsVisible ? chartLayout : "none"}`}>
+            <div className={`mx-layout mx-layout-${chartsVisible ? chartLayout : "none"}${chartsVisible && chartsMin ? " mx-charts-min" : ""}`}>
                 {chartsVisible ? (
                     <div className="mx-layout-charts">
                         <MatrixCharts
@@ -2103,6 +2110,13 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             onApply={(charts, l) => props.onConfig({ charts, chartLayout: l })}
                             templates={config.chartTemplates ?? []}
                             onTemplates={list => props.onConfig({ chartTemplates: list })}
+                            minimized={chartsMin}
+                            editing={chartsEditing}
+                            onState={st => {
+                                if (st.chartsMinimized !== undefined) setChartsMinLocal(st.chartsMinimized);
+                                if (st.chartsEditing !== undefined) setChartsEditLocal(st.chartsEditing);
+                                props.onConfig(st);
+                            }}
                         />
                         {pick ? (
                             <span className="mx-gchip mx-pickchip">
@@ -2114,7 +2128,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         ) : null}
                     </div>
                 ) : null}
-                {showTable && !(chartsVisible && chartLayout === "charts") ? (
+                {showTable && !(chartsVisible && chartLayout === "charts" && !chartsMin) ? (
                     <div className="mx-layout-table">
                 <div className="mx-card">
                     <div
