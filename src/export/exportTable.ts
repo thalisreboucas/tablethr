@@ -58,3 +58,27 @@ export function toBase64(bytes: Uint8Array): string {
     }
     return btoa(bin);
 }
+
+/** Tabela em texto separado por tabulação (cola direto no Excel). */
+export function toTsv(t: ExportTable): string {
+    const depth = Math.max(1, ...t.columns.map(c => c.header.length));
+    const lines: string[] = [];
+    for (let l = 0; l < depth; l++) lines.push(t.columns.map(c => plainText(c.header[l] ?? "")).join("\t"));
+    for (const r of t.rows) {
+        lines.push(
+            r.cells
+                .map((v, i) => {
+                    if (v === null || v === undefined) return "";
+                    if (typeof v === "number") {
+                        const k = t.columns[i]?.kind;
+                        const n = k === "percent" ? v * 100 : v;
+                        return String(Math.round(n * 1e6) / 1e6).replace(".", ",") + (k === "percent" ? "%" : "");
+                    }
+                    const txt = plainText(String(v)).replace(/[\t\r\n]+/g, " ");
+                    return i === 0 && r.level ? "  ".repeat(r.level) + txt : txt;
+                })
+                .join("\t")
+        );
+    }
+    return lines.join("\r\n");
+}

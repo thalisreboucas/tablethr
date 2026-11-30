@@ -58,3 +58,33 @@ export const ExportButton: React.FC<{
         </div>
     );
 };
+
+/** Copia texto para a área de transferência (com plano B para o iframe do Power BI). */
+export function copyText(text: string): Promise<boolean> {
+    const legacy = (): boolean => {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try {
+            ok = document.execCommand("copy");
+        } catch {
+            ok = false;
+        }
+        document.body.removeChild(ta);
+        return ok;
+    };
+    try {
+        if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => true, () => legacy());
+    } catch {
+        // segue para o plano B
+    }
+    return Promise.resolve(legacy());
+}
+
+/** Aviso quando o Power BI não deixa baixar arquivos. */
+export const EXPORT_BLOCKED_MSG =
+    "Download bloqueado pelo Power BI. Copiei a tabela: cole no Excel com Ctrl+V. Para baixar o arquivo, o administrador libera \"Permitir downloads de visuais personalizados\".";

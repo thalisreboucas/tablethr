@@ -45,8 +45,8 @@ import { InsightKind, MatrixInsightChart } from "./MatrixInsightChart";
 import type { MatrixEditorApi } from "./StudioEditor";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, hasDrill } from "./DrillControl";
 import { QuickBar, QuickBarProps } from "./QuickBar";
-import { ExportButton } from "./ExportButton";
-import { ExportRow, ExportTable, safeFileName, toBase64 } from "../export/exportTable";
+import { EXPORT_BLOCKED_MSG, ExportButton, copyText } from "./ExportButton";
+import { ExportRow, ExportTable, safeFileName, toBase64, toTsv } from "../export/exportTable";
 import { buildXlsx } from "../export/xlsx";
 import { buildPdf } from "../export/pdf";
 
@@ -765,6 +765,13 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             })),
             rows
         };
+        if (!exportOk) {
+            copyText(toTsv(table)).then(ok => {
+                setToast(ok ? EXPORT_BLOCKED_MSG : "Download bloqueado pelo Power BI e a cópia também não foi permitida aqui.");
+                window.setTimeout(() => setToast(""), 7000);
+            });
+            return;
+        }
         const bytes = kind === "xlsx" ? buildXlsx(table, title) : buildPdf(table);
         props.bridge.exportFile(toBase64(bytes), safeFileName(title, kind), kind);
     };
@@ -1529,7 +1536,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             ) : null}
                         </span>
                     ) : null}
-                    {config.showExport && exportOk ? <ExportButton variant="mx" onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} /> : null}
+                    {config.showExport ? <ExportButton variant="mx" onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} /> : null}
                 </div>
             </div>
 

@@ -35,11 +35,11 @@ import { BalanceSheetView } from "./BalanceSheetView";
 import { MatrixTable } from "./MatrixTable";
 import { applyViewOps } from "../engine/viewOps";
 import { QuickBar, QuickBarProps } from "./QuickBar";
-import { ExportButton } from "./ExportButton";
+import { EXPORT_BLOCKED_MSG, ExportButton, copyText } from "./ExportButton";
 import { exportFromModel } from "../export/fromModel";
 import { buildXlsx } from "../export/xlsx";
 import { buildPdf } from "../export/pdf";
-import { safeFileName, toBase64 } from "../export/exportTable";
+import { safeFileName, toBase64, toTsv } from "../export/exportTable";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, RowExpandControl, hasDrill } from "./DrillControl";
 
 export type { DrillInfo };
@@ -541,9 +541,18 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     };
 
     /** Exporta o que está na tela: Excel formatado (padrão) ou PDF paginado. */
+    const [exportMsg, setExportMsg] = React.useState("");
     const exportAs = (kind: "xlsx" | "pdf"): void => {
         const title = model.rowLevelNames[0] || "Tabela";
         const table = exportFromModel(viewModel, title);
+        if (!exportOk) {
+            // Download bloqueado: copia a tabela para colar no Excel e explica o motivo.
+            copyText(toTsv(table)).then(ok => {
+                setExportMsg(ok ? EXPORT_BLOCKED_MSG : "Download bloqueado pelo Power BI e a cópia também não foi permitida aqui.");
+                window.setTimeout(() => setExportMsg(""), 7000);
+            });
+            return;
+        }
         const bytes = kind === "xlsx" ? buildXlsx(table, title) : buildPdf(table);
         bridge.exportFile(toBase64(bytes), safeFileName(title, kind), kind);
     };
@@ -563,7 +572,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
     /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
     const topTools =
-        topDrill || (analysisToggles && !isMatrix && !bsSides) || (exportOk && !isMatrix && !studioOpen) || model.hasAdjustments || saveVisible || (hasTree && !mxTable && bsSides);
+        topDrill || (analysisToggles && !isMatrix && !bsSides) || (!isMatrix && !studioOpen) || model.hasAdjustments || saveVisible || (hasTree && !mxTable && bsSides);
 
 
     return (
@@ -578,6 +587,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             }}
         >
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
+            {exportMsg ? <div className="mx-toast fs-export-toast">{exportMsg}</div> : null}
             {showFilter || topTools || (hasTree && !mxTable) ? (
                 <div className={`fs-topline fs-bar fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}${narrow ? " fs-topline-narrow" : ""}`}>
                     {showFilter ? (
@@ -679,7 +689,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                         </div>
                     ) : null}
                     {analysisToggles && !isMatrix && !bsSides ? <QuickBar {...quickProps} /> : null}
-                    {exportOk && !isMatrix && !studioOpen ? (
+                    {!isMatrix && !studioOpen ? (
                         <div className="fs-atoggles fs-export">
                             <ExportButton onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} />
                         </div>
