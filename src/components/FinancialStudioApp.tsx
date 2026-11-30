@@ -799,6 +799,22 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             >
                                 ✓ Salvar como padrão
                             </button>
+                            <button
+                                type="button"
+                                className="fs-chip fs-chip-discard"
+                                title="Não salvar: volta ao padrão do relatório"
+                                aria-label="Descartar alterações"
+                                onClick={() => {
+                                    setTotalsOverride(null);
+                                    setAnalysisOverride(null);
+                                    setShowAsOverride(null);
+                                    setGroupYears(groupYearsDefault);
+                                    setCollapsedYears([]);
+                                    setActiveViewId(null);
+                                }}
+                            >
+                                ×
+                            </button>
                         </div>
                     ) : null}
                     {showAdjBtn ? (
