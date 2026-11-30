@@ -66,6 +66,10 @@ interface DataColumnInfo {
     lineages?: DataViewMatrixNode[][];
     /** Ano agrupado: quantos meses chegaram (para a Média mensal). */
     monthCount?: number;
+    /** Coluna auxiliar escondida (comparação com os mesmos meses). */
+    hidden?: boolean;
+    /** Nota curta no cabeçalho. */
+    note?: string;
 }
 
 function asNumber(v: powerbi.PrimitiveValue | undefined): number | null {
@@ -647,6 +651,20 @@ function groupColumnsByMonth(
 interface YearPlan {
     cols: DataColumnInfo[];
     groups: number[][];
+    meta: { year: number; vsi: number }[];
+    /** Mês (0–11) de cada coluna mensal original. */
+    monthOf: (number | undefined)[];
+}
+
+const MON_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+/** "jan–nov" quando o ano não tem os 12 meses (ou tem buracos). */
+function monthsNote(months: (number | undefined)[]): string | undefined {
+    const ms = Array.from(new Set(months.filter((m): m is number => m !== undefined))).sort((a, b) => a - b);
+    if (!ms.length || ms.length === 12) return undefined;
+    const contiguous = ms.every((m, i) => i === 0 || m === ms[i - 1] + 1);
+    if (ms.length === 1) return MON_SHORT[ms[0]];
+    return contiguous ? `${MON_SHORT[ms[0]]}–${MON_SHORT[ms[ms.length - 1]]}` : `${ms.length} meses`;
 }
 
 function planYearGroups(dataCols: DataColumnInfo[], measureCount: number, valueSourceName: (vsi: number) => string): YearPlan | null {
@@ -676,11 +694,12 @@ function planYearGroups(dataCols: DataColumnInfo[], measureCount: number, valueS
             path: measureCount > 1 ? [String(g.year), valueSourceName(g.vsi)] : [String(g.year)],
             node: yearNode,
             lineage: yearNode ? [yearNode] : undefined,
-            monthCount: g.idx.length
+            monthCount: g.idx.length,
+            note: monthsNote(g.idx.map(i => info[i].ym.month))
         };
         return col;
     });
-    return { cols, groups: ordered.map(g => g.idx) };
+    return { cols, groups: ordered.map(g => g.idx), meta: ordered.map(g => ({ year: g.year, vsi: g.vsi })), monthOf: info.map(x => x.ym.month) };
 }
 
 /**
@@ -999,6 +1018,8 @@ export function processMatrix(
     let monthlyRunning = new Set<string>();
     /** Saldos/acumulados agrupados em Ano: soma dos saldos de cada mês (para a Média mensal). */
     const balanceSums = new Map<string, (number | null)[]>();
+    /** Ano agrupado → colunas escondidas com os mesmos meses (ano atual e anterior). */
+    const likeForLike = new Map<number, { cur: number; prev: number; prevCol: number }>();
     {
         const vsY = matrix.valueSources || [];
         const mcY = vsY.filter(x => !(x.roles && x.roles["rowStyleField"])).length;
@@ -1046,11 +1067,44 @@ export function processMatrix(
                         })
                     );
                 });
+                // AH / YoY justos: ano incompleto compara só os meses que existem nos dois anos.
+                const an = options.analysis;
+                const extra: { gi: number; pgi: number; cur: number[]; prev: number[] }[] = [];
+                if (an && an.sameMonths !== false && (an.horizontal || an.yoy)) {
+                    plan.meta.forEach((m, gi) => {
+                        const pgi = plan.meta.findIndex(x => x.vsi === m.vsi && x.year === m.year - 1);
+                        if (pgi < 0) return;
+                        const curM = new Set(plan.groups[gi].map(i => plan.monthOf[i]));
+                        const prevM = new Set(plan.groups[pgi].map(i => plan.monthOf[i]));
+                        const common = Array.from(curM).filter(x => prevM.has(x));
+                        if (!common.length || (common.length === curM.size && common.length === prevM.size)) return;
+                        extra.push({
+                            gi,
+                            pgi,
+                            cur: plan.groups[gi].filter(i => prevM.has(plan.monthOf[i])),
+                            prev: plan.groups[pgi].filter(i => curM.has(plan.monthOf[i]))
+                        });
+                    });
+                }
+                const over = (id: string, values: (number | null)[], idx: number[]): number | null => {
+                    const mode = modeOf(id);
+                    return aggregate(idx.map(i => values[i] ?? null), percent[idx[0]] && mode === "sum" ? "average" : mode);
+                };
+                const n0 = plan.cols.length;
+                extra.forEach((e, k) => likeForLike.set(e.gi, { cur: n0 + 2 * k, prev: n0 + 2 * k + 1, prevCol: e.pgi }));
                 natives = natives.map(n => {
                     const values = group(n.id, n.values);
+                    extra.forEach(e => values.push(over(n.id, n.values, e.cur), over(n.id, n.values, e.prev)));
                     return { ...n, values, hasValues: n.hasValues || values.some(v => v !== null) };
                 });
-                dataCols = plan.cols;
+                const hiddenCol = (gi: number, role: string): DataColumnInfo => ({
+                    leafIndex: -1,
+                    valueSourceIndex: plan.meta[gi].vsi,
+                    isSubtotal: true,
+                    hidden: true,
+                    path: [`~comparação ${plan.meta[gi].year} ${role}`]
+                });
+                dataCols = [...plan.cols, ...extra.flatMap(e => [hiddenCol(e.gi, "atual"), hiddenCol(e.gi, "anterior")])];
             }
         }
     }
@@ -1095,7 +1149,7 @@ export function processMatrix(
         let k = 2;
         while (usedIds.has(id)) id = `d:${dc.path.join(PATH_SEP)}#${k++}`;
         usedIds.add(id);
-        const style = spec.columnStyles[id] ?? {};
+        const style = dc.hidden ? { ...(spec.columnStyles[id] ?? {}), hidden: true } : spec.columnStyles[id] ?? {};
         const label = style.alias || dc.path[dc.path.length - 1] || `Coluna ${i + 1}`;
         const periodPath = measureCount > 1 ? dc.path.slice(0, -1) : dc.path;
         columns.push({
@@ -1111,8 +1165,9 @@ export function processMatrix(
             matrixNodes: dc.lineage,
             matrixNodeSets: dc.lineages,
             isSubtotal: dc.isSubtotal,
-            periodKey: periodPath.join(PATH_SEP),
-            monthCount: dc.monthCount ?? 1
+            periodKey: dc.hidden ? undefined : periodPath.join(PATH_SEP),
+            monthCount: dc.monthCount ?? 1,
+            headerNote: dc.note
         });
     });
     const dataColumnCount = columns.length;
@@ -1191,6 +1246,12 @@ export function processMatrix(
         const avgName = anyGrouped && options.averageBase !== "columns" ? "Média mensal" : "Média";
         const totalName = totalMode === "last" ? "Saldo" : "Total";
         const perYearDone = new Set<number>();
+        /** Nó do ano no Power BI: clicar em "Total 2026" filtra 2026. */
+        const yearNodeOf = (src: number[], year?: number): powerbi.DataViewMatrixNode[] | undefined => {
+            if (year === undefined) return undefined;
+            const nodes = Array.from(new Set(src.map(ci => columns[ci].matrixNodes?.[0]).filter((n): n is powerbi.DataViewMatrixNode => !!n)));
+            return nodes.length === 1 ? nodes : undefined;
+        };
 
         const addTotal = (vsi: number, mi: number, src: number[], year?: number): void => {
             if (!src.length) return;
@@ -1208,7 +1269,8 @@ export function processMatrix(
                 valueSourceIndex: vsi,
                 style,
                 measureFormat: parseFormatString(valueSources[vsi]?.format),
-                derived: { type: "total", mode: totalMode, year, sourceId: year === undefined ? undefined : columns[src[src.length - 1]].id }
+                derived: { type: "total", mode: totalMode, year, sourceId: year === undefined ? undefined : columns[src[src.length - 1]].id },
+                matrixNodes: yearNodeOf(src, year)
             });
         };
         const addAverage = (vsi: number, mi: number, src: number[], year?: number): void => {
@@ -1240,7 +1302,8 @@ export function processMatrix(
                 valueSourceIndex: vsi,
                 style,
                 measureFormat: parseFormatString(valueSources[vsi]?.format),
-                derived: { type: "total", mode: "average", year, sourceId: year === undefined ? undefined : columns[src[src.length - 1]].id }
+                derived: { type: "total", mode: "average", year, sourceId: year === undefined ? undefined : columns[src[src.length - 1]].id },
+                matrixNodes: yearNodeOf(src, year)
             });
         };
 
@@ -1507,16 +1570,62 @@ export function processMatrix(
     const rowSignFlip = engineRows.map((er, ri) => rowMeta[ri].def?.style?.signFlip ?? er.signFlip);
     const rowTotalMode = rowMeta.map(m => m.def?.style?.totalMode);
 
+    // Colunas por ano: linhas calculadas com regra "primeiro/último mês" (ex.: Saldo Inicial/Final)
+    // pegam o valor do próprio mês, calculado na visão mensal.
+    const monthlyOverride = new Map<string, number | null>();
+    if (yearGroup === "grouped" && !options.innerMonthly) {
+        const need = engineRows
+            .map((er, ri) => (er.kind === "calculated" && (rowTotalMode[ri] === "first" || rowTotalMode[ri] === "last") ? ri : -1))
+            .filter(ri => ri >= 0);
+        if (need.length) {
+            const monthly = processMatrix(dataView, spec, host, locale, {
+                ...options,
+                innerMonthly: true,
+                groupYears: false,
+                analysis: undefined,
+                totalColumn: "none",
+                averageColumn: false,
+                visiblePeriods: null,
+                columnOrder: "chrono"
+            });
+            const monthCols = monthly.columns.map(c => (c.kind === "data" && !c.derived && !c.isSubtotal ? parsePeriod((c.periodKey ?? "").split(PATH_SEP)) : {}));
+            need.forEach(ri => {
+                const mrow = monthly.rows.find(r => r.id === engineRows[ri].id);
+                if (!mrow) return;
+                const flip = mrow.style.signFlip === "display" ? -1 : 1;
+                columns.forEach((c, ci) => {
+                    if (c.kind !== "data" || c.derived || c.isSubtotal) return;
+                    const y = parsePeriod((c.periodKey ?? "").split(PATH_SEP)).year;
+                    const vals: number[] = [];
+                    monthly.columns.forEach((mc, mi) => {
+                        if (monthCols[mi].year === y && mc.valueSourceIndex === c.valueSourceIndex) {
+                            const v = mrow.cells[mi]?.display;
+                            if (v !== null && v !== undefined) vals.push(v * flip);
+                        }
+                    });
+                    if (vals.length) monthlyOverride.set(`${ri}|${ci}`, rowTotalMode[ri] === "first" ? vals[0] : vals[vals.length - 1]);
+                });
+            });
+        }
+    }
+
     /** Valor exibido (com inversão de exibição e regra de total). */
     const displayValue = (ri: number, ci: number): { value: number | null; error?: FormulaErrorCode } => {
         const er = engineRows[ri];
         const col = columns[ci];
         let r = evaluator.get(ri, ci);
+        const mo = monthlyOverride.get(`${ri}|${ci}`);
+        if (mo !== undefined) r = { value: mo };
         // Linha calculada com regra de total explícita (ex.: Saldo Inicial = primeiro mês).
         if (col.derived?.type === "total" && er.kind === "calculated" && rowTotalMode[ri]) {
             const src = totalSources.get(ci) ?? [];
             const vals: (number | null)[] = [];
             for (const s of src) {
+                const mo2 = monthlyOverride.get(`${ri}|${s}`);
+                if (mo2 !== undefined) {
+                    vals.push(mo2);
+                    continue;
+                }
                 const v = evaluator.get(ri, s);
                 if (v.error) return { value: null, error: v.error };
                 vals.push(v.value);
@@ -1542,8 +1651,11 @@ export function processMatrix(
     const horizontalOf = (ri: number, ci: number, mode: "previous" | "yoy" = "previous"): number | null => {
         const pc = comparisonColumn(ci, mode);
         if (pc === null) return null;
-        const prev = displayValue(ri, pc);
-        const cur = displayValue(ri, ci);
+        // Ano incompleto: compara os mesmos meses nos dois anos.
+        const lf = likeForLike.get(ci);
+        const same = lf && lf.prevCol === pc;
+        const prev = displayValue(ri, same ? lf!.prev : pc);
+        const cur = displayValue(ri, same ? lf!.cur : ci);
         if (prev.error || cur.error || cur.value === null || prev.value === null || prev.value === 0) return null;
         return (cur.value - prev.value) / Math.abs(prev.value);
     };

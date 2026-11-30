@@ -179,9 +179,14 @@ export class Visual implements IVisual {
                     props.totalColumn = patch.column ? (this.formattingSettings.statementType === "balance" ? "last" : "sum") : "none";
                 }
                 if (patch.average !== undefined) props.averageColumn = patch.average;
-                this.host.persistProperties({
-                    merge: [{ objectName: "totals", selector: null as unknown as powerbi.data.Selector, properties: props }]
-                });
+                if (patch.position !== undefined) props.totalsPosition = patch.position;
+                if (patch.averageBase !== undefined) props.averageBase = patch.averageBase;
+                const merge: powerbi.VisualObjectInstance[] = [];
+                if (Object.keys(props).length) merge.push({ objectName: "totals", selector: null as unknown as powerbi.data.Selector, properties: props });
+                if (patch.groupYears !== undefined) {
+                    merge.push({ objectName: "layout", selector: null as unknown as powerbi.data.Selector, properties: { groupYears: patch.groupYears } });
+                }
+                if (merge.length) this.host.persistProperties({ merge });
             },
             saveMatrix: config => {
                 const text = JSON.stringify(config);
@@ -519,6 +524,7 @@ export class Visual implements IVisual {
                 showAverageColumn: this.formattingSettings.averageColumn,
                 groupYearsDefault: this.formattingSettings.groupYears,
                 totalsPosition: this.formattingSettings.totalsPosition,
+                averageBase: this.formattingSettings.averageBase,
                 boldAnalysis: this.formattingSettings.boldAnalysis,
                 locale: this.host.locale || "pt-BR",
                 statementType: this.formattingSettings.statementType,

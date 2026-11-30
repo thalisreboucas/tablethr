@@ -501,6 +501,11 @@
                     "type": {
                         "bool": true
                     }
+                },
+                "sameMonths": {
+                    "type": {
+                        "bool": true
+                    }
                 }
             }
         },

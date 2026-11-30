@@ -195,6 +195,10 @@ export interface TotalsPatch {
     row?: boolean;
     column?: boolean;
     average?: boolean;
+    position?: TotalsPosition;
+    averageBase?: AverageBase;
+    /** Colunas por ano ao abrir (salva em Tipo de tabela). */
+    groupYears?: boolean;
 }
 
 export type TotalsPosition = "end" | "year" | "both";
@@ -217,10 +221,14 @@ export interface AnalysisOptions {
     yoy: boolean;
     display: AnalysisDisplay;
     decimals: number;
+    /** Colunas por ano: AH / YoY comparam só os meses que existem nos dois anos. */
+    sameMonths?: boolean;
 }
 
 export interface ProcessOptions {
     mode: VisualMode;
+    /** Uso interno: cálculo auxiliar por mês (não repete o cálculo auxiliar). */
+    innerMonthly?: boolean;
     /** Agrupa as colunas de mês em colunas de ano, dentro do visual (sem drill do Power BI). */
     groupYears?: boolean;
     /** Monta a árvore de contas a partir do código (1 › 1.1 › 1.1.01). */
@@ -410,6 +418,8 @@ export interface ColumnModel {
     periodKey?: string;
     /** Quantos meses a coluna representa (ano agrupado = meses com dados; mês = 1). */
     monthCount?: number;
+    /** Nota curta no cabeçalho (ex.: "jan–nov" num ano incompleto). */
+    headerNote?: string;
     /** Nó da coluna no Power BI (drill-through por célula). */
     matrixNode?: powerbi.DataViewMatrixNode;
     /** Ano › Mês completos (drill-through por célula). */

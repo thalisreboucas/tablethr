@@ -405,6 +405,12 @@ class AnalysisCardSettings extends FormattingSettingsCard {
 
     decimals = new formattingSettings.NumUpDown({ name: "decimals", displayName: "Casas decimais (%)", value: 1 });
 
+    sameMonths = new formattingSettings.ToggleSwitch({
+        name: "sameMonths",
+        displayName: "Colunas por ano: AH / YoY com os mesmos meses",
+        value: true
+    });
+
     boldAnalysis = new formattingSettings.ToggleSwitch({
         name: "boldAnalysis",
         displayName: "Linha em negrito: AV / AH / YoY também",
@@ -427,6 +433,7 @@ class AnalysisCardSettings extends FormattingSettingsCard {
         this.horizontalMode,
         this.display,
         this.decimals,
+        this.sameMonths,
         this.boldAnalysis,
         this.toggles
     ];
@@ -657,7 +664,8 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
             horizontalMode: "previous",
             yoy: !!a.yoy.value || legacyYoy,
             display: pick(DISPLAY_ITEMS, a.display.value, "columns") as AnalysisOptions["display"],
-            decimals: Math.max(0, Math.min(3, Math.trunc(Number(a.decimals.value) || 0)))
+            decimals: Math.max(0, Math.min(3, Math.trunc(Number(a.decimals.value) || 0))),
+            sameMonths: a.sameMonths.value !== false
         };
     }
 

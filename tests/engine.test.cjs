@@ -73,3 +73,37 @@ test("Balanço agrupado: Saldo = último; média dos saldos", () => {
     assert.equal(t.rows["Caixa"][t.col("2026")], 1021);
     assert.equal(t.rows["Caixa"][t.col("Saldo")], 1021);
 });
+
+test("[3] Colunas por ano: ano incompleto compara os mesmos meses (AH e YoY)", () => {
+    const m = build({ years: [2026, 2025], monthsOf: y => (y === 2026 ? MES.slice(0, 11) : MES), rows: [["Receita", () => 100]] });
+    const an = { vertical: false, verticalBase: "", horizontal: true, horizontalMode: "previous", yoy: true, display: "columns", decimals: 1 };
+    const model = run(m, { groupYears: true, analysis: an });
+    const t = table(model);
+    assert.equal(t.rows["Receita"][t.col("2026/AH %")], 0);
+    assert.equal(t.rows["Receita"][t.col("2026/YoY %")], 0);
+    assert.equal(model.columns.find(c => c.path[0] === "2026" && !c.derived).headerNote, "jan–nov");
+    // Desligado: compara ano inteiro contra ano incompleto
+    const t2 = table(run(m, { groupYears: true, analysis: { ...an, sameMonths: false } }));
+    assert.equal(t2.rows["Receita"][t2.col("2026/AH %")], -0.083);
+});
+
+test("[4] Colunas por ano: linha com regra Primeiro/Último mês usa o mês", () => {
+    const m = build({ rows: [["Receita", (y, mi) => (y === 2026 ? 1000 : 100) + mi * 10]] });
+    const spec = { rows: {
+        ini: { kind: "calculated", label: "Primeiro", formula: "[Receita]", style: { totalMode: "first" } },
+        fim: { kind: "calculated", label: "Ultimo", formula: "[Receita]", style: { totalMode: "last" } } }, order: [] };
+    const t = table(run(m, { groupYears: true, totalColumn: "sum" }, spec));
+    assert.equal(t.rows["Primeiro"][t.col("2026")], 1000);
+    assert.equal(t.rows["Ultimo"][t.col("2026")], 1020);
+    assert.equal(t.rows["Ultimo"][t.col("Total")], 1020);
+    assert.equal(t.rows["Primeiro"][t.col("Total")], 100);
+});
+
+test("[11] Total/Média do ano levam o nó do ano (clique filtra o ano)", () => {
+    const model = run(build({ rows: [["Receita", () => 1]] }), { totalColumn: "sum", averageColumn: true, totalsPosition: "both" });
+    const tot = model.columns.find(c => c.id === "ty:2026:0");
+    assert.ok(tot && tot.matrixNodes && tot.matrixNodes.length === 1);
+    assert.equal(tot.matrixNodes[0].value, 2026);
+    const geral = model.columns.find(c => c.id === "t:0");
+    assert.equal(geral.matrixNodes, undefined);
+});

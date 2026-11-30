@@ -613,6 +613,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                         }}
                                     >
                                         <span className="fs-head-text">{h.label}</span>
+                                        {col?.headerNote ? <small className="fs-head-note" title="Ano incompleto: meses que chegaram">{col.headerNote}</small> : null}
                                         {drillable ? <span className="fs-head-drill-mark" aria-hidden="true">↓</span> : null}
                                         {props.headerMenus && col ? (
                                             <span className={`fs-head-menu${props.headerMarks?.[col.id] ? " on" : ""}`}>

@@ -21,7 +21,8 @@ import {
     SpecTheme,
     StatementType,
     TotalsPatch,
-    TotalsPosition
+    TotalsPosition,
+    AverageBase
 } from "../types/financialTypes";
 import { cloneSpec, serializeSpec } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
@@ -91,6 +92,8 @@ export interface FinancialStudioAppProps {
     groupYearsDefault?: boolean;
     /** Onde ficam Total e Média (painel de formatação). */
     totalsPosition?: TotalsPosition;
+    /** Média: dividir por meses ou colunas (painel de formatação). */
+    averageBase?: AverageBase;
     /** Linha em negrito: AV / AH / YoY também. */
     boldAnalysis?: boolean;
     canEdit: boolean;
@@ -165,6 +168,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     showAverageColumn = false,
     groupYearsDefault = false,
     totalsPosition = "both",
+    averageBase = "months",
     boldAnalysis = true,
     canEdit,
     advancedEdit,
@@ -490,6 +494,28 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             ) : null}
                         </div>
                     ) : null}
+                    {canEdit && !studioOpen && (totalsOverride || analysisOverride || groupYears !== groupYearsDefault) ? (
+                        <div className="fs-atoggles">
+                            <button
+                                type="button"
+                                className="fs-chip fs-chip-save"
+                                title="Guardar Total, Média, AV/AH/YoY e Mês/Ano como estão agora como padrão do relatório"
+                                onClick={() => {
+                                    bridge.setTotals({
+                                        column: effTotal,
+                                        average: effAverage,
+                                        position: effPosition,
+                                        groupYears
+                                    });
+                                    if (analysisOverride) bridge.setAnalysis(analysisOverride);
+                                    setTotalsOverride(null);
+                                    setAnalysisOverride(null);
+                                }}
+                            >
+                                ✓ Salvar como padrão
+                            </button>
+                        </div>
+                    ) : null}
                     {model.hasAdjustments ? (
                         <div className="fs-atoggles">
                             <button
@@ -597,6 +623,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     onTotals={bridge.setTotals}
                     drill={studioOpen ? null : { rows: rowDrill, columns: colDrill }}
                     yearGroup={showYearGroup ? model.yearGroup : undefined}
+                    totalsPosition={totalsPosition}
+                    averageBase={averageBase}
                     onGroupYears={setGroupYears}
                     onDrill={bridge.drill}
                     onDrillInto={bridge.drillInto}

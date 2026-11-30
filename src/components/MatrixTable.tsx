@@ -17,7 +17,9 @@ import {
     ProcessedRow,
     SavedView,
     SpecTheme,
-    TotalsPatch
+    TotalsPatch,
+    TotalsPosition,
+    AverageBase
 } from "../types/financialTypes";
 import { formatNumber } from "../engine/formatter";
 import { newId } from "../engine/specStore";
@@ -71,6 +73,9 @@ export interface MatrixTableProps {
     showColumnTotal?: boolean;
     /** Coluna Média (média dos períodos) — opção do painel de formatação. */
     showAverageColumn?: boolean;
+    /** Onde ficam Total e Média; Média divide por meses ou colunas. */
+    totalsPosition?: TotalsPosition;
+    averageBase?: AverageBase;
     onTotals?: (patch: TotalsPatch) => void;
     /** Dentro da tela de edição: clicar em linha/célula abre as propriedades; no cabeçalho, a coluna. */
     editor?: MatrixEditorApi;
@@ -724,6 +729,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     >
                         <span>
                             {isTree ? [...activeGroups.map(id => colsById.get(id)?.label ?? ""), c.label].join(" › ") : c.label}
+                            {c.model?.headerNote ? <small className="fs-head-note">{c.model.headerNote}</small> : null}
                             {sorting ? <em>{sorting === "asc" ? " ↑" : " ↓"}</em> : null}
                         </span>
                     </button>
@@ -871,6 +877,31 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         <input type="checkbox" checked={!!props.showAverageColumn} onChange={e => props.onTotals?.({ average: e.target.checked })} />
                                         Coluna Média (média dos períodos)
                                     </label>
+                                ) : null}
+                                {props.onTotals ? (
+                                    <>
+                                        <label className="mx-field">
+                                            <span>Total e Média: onde ficam</span>
+                                            <select
+                                                value={props.totalsPosition ?? "both"}
+                                                onChange={e => props.onTotals?.({ position: e.target.value as TotalsPosition })}
+                                            >
+                                                <option value="end">Só no final (geral)</option>
+                                                <option value="year">No fim de cada ano</option>
+                                                <option value="both">Cada ano + geral no final</option>
+                                            </select>
+                                        </label>
+                                        <label className="mx-field">
+                                            <span>Média: dividir por</span>
+                                            <select
+                                                value={props.averageBase ?? "months"}
+                                                onChange={e => props.onTotals?.({ averageBase: e.target.value as AverageBase })}
+                                            >
+                                                <option value="months">Meses com dados</option>
+                                                <option value="columns">Colunas exibidas</option>
+                                            </select>
+                                        </label>
+                                    </>
                                 ) : null}
                                 <label className="mx-check">
                                     <input type="checkbox" checked={config.groupSubtotals !== false} onChange={e => props.onConfig({ groupSubtotals: e.target.checked })} />

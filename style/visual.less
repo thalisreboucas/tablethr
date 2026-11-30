@@ -2398,3 +2398,11 @@ textarea.mx-input { height: auto; padding: 6px 8px; resize: vertical; font-famil
 // Dentro de grupos com borda/cantos (overflow escondido): contorno para dentro do botão
 .fs-root .fs-months > button:focus-visible,
 .fs-root .fs-months > .fs-month:focus-visible { outline-offset: -3px; }
+
+// Nota no cabeçalho (ex.: ano incompleto "jan–nov")
+.fs-head-note { display: block; margin-top: 1px; font-size: .78em; font-weight: 500; letter-spacing: 0; text-transform: none; color: #FF5B00; opacity: .9; }
+th .mx-th-label .fs-head-note { display: inline; margin-left: 6px; }
+
+// Salvar como padrão (só para quem edita)
+.fs-root .fs-topline .fs-chip.fs-chip-save { border-color: #FF5B00; color: #FF5B00; background: #FFFFFF; }
+.fs-root .fs-topline .fs-chip.fs-chip-save:hover { background: #FF5B00; color: #FFFFFF; }
