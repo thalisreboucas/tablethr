@@ -1510,7 +1510,7 @@ html, body { margin: 0; padding: 0; }
 .fs-preset { position: relative; overflow: visible; }
 .fs-preset-btn { display: inline-flex; align-items: center; gap: 6px; outline: none; border-radius: 3px; }
 .fs-preset-btn.active .fs-dd-caret { color: @white; }
-.fs-period .fs-month:focus, .fs-period .fs-month:focus-visible { outline: none; }
+.fs-period .fs-month:focus:not(:focus-visible) { outline: none; }
 .fs-preset-menu { padding: 4px 0; min-width: 230px; .fs-preset-item { white-space: nowrap; } }
 .fs-preset-item {
     display: flex;
@@ -2382,3 +2382,19 @@ textarea.mx-input { height: auto; padding: 6px 8px; resize: vertical; font-famil
 .fs-bold-analysis .fs-row-bold:not(.fs-preset-total) > .fs-col-analysis { color: @g80; }
 .fs-bold-analysis .fs-row-bold .fs-stack-sub { font-weight: 600; opacity: .85; }
 .fs-tpos { margin-left: 4px; }
+
+// Foco pelo teclado (Tab): contorno visível em todos os botões do visual
+.fs-root button:focus { outline: none; }
+.fs-root button:focus-visible,
+.fs-root .fs-period .fs-month:focus-visible,
+.fs-root .fs-topline .fs-month:focus-visible,
+.fs-root [role="tab"]:focus-visible {
+    outline: 2px solid var(--b-emph, #05244F);
+    outline-offset: 1px;
+    position: relative;
+    z-index: 2;
+}
+.fs-root .fs-topline.fs-color-dark button:focus-visible { outline-color: #FFFFFF; }
+// Dentro de grupos com borda/cantos (overflow escondido): contorno para dentro do botão
+.fs-root .fs-months > button:focus-visible,
+.fs-root .fs-months > .fs-month:focus-visible { outline-offset: -3px; }

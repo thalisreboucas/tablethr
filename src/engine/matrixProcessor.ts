@@ -830,6 +830,19 @@ function averageOfPeriods(values: (number | null)[], divisor?: number): number |
     return nums.reduce((a, b) => a + b, 0) / d;
 }
 
+/** Média ponderada (ex.: % de anos com quantidades diferentes de meses). */
+function weightedAverage(values: (number | null)[], weights: number[]): number | null {
+    let sum = 0;
+    let w = 0;
+    values.forEach((v, i) => {
+        if (v === null || v === undefined) return;
+        const k = weights[i] ?? 1;
+        sum += v * k;
+        w += k;
+    });
+    return w > 0 ? sum / w : null;
+}
+
 function aggregate(values: (number | null)[], mode: "sum" | "first" | "last" | "average"): number | null {
     const nums = values.filter((v): v is number => v !== null && v !== undefined);
     if (!nums.length) return null;
@@ -1177,6 +1190,7 @@ export function processMatrix(
         const atEnd = !perYear || position === "both";
         const avgName = anyGrouped && options.averageBase !== "columns" ? "Média mensal" : "Média";
         const totalName = totalMode === "last" ? "Saldo" : "Total";
+        const perYearDone = new Set<number>();
 
         const addTotal = (vsi: number, mi: number, src: number[], year?: number): void => {
             if (!src.length) return;
@@ -1242,14 +1256,24 @@ export function processMatrix(
             for (const y of years) {
                 dataMeasures.forEach((vsi, mi) => {
                     const src = srcOf(vsi, y);
+                    // Ano com um mês só: Total e Média do ano repetiriam o próprio mês.
+                    if (!anyGrouped && src.length <= 1) return;
                     if (totalMode !== "none" && !anyGrouped) addTotal(vsi, mi, src, y);
                     if (options.averageColumn) addAverage(vsi, mi, src, y);
+                    perYearDone.add(y);
                 });
             }
         }
-        if (atEnd) {
-            if (totalMode !== "none") dataMeasures.forEach((vsi, mi) => addTotal(vsi, mi, srcOf(vsi)));
-            if (options.averageColumn) dataMeasures.forEach((vsi, mi) => addAverage(vsi, mi, srcOf(vsi)));
+        // Geral no final, sem repetir o que já está na tela.
+        const showEnd = atEnd && perYearDone.size !== 1;
+        if (showEnd) {
+            dataMeasures.forEach((vsi, mi) => {
+                const src = srcOf(vsi);
+                const single = src.length <= 1;
+                const singleMonth = single && (src.length === 0 || (columns[src[0]].monthCount ?? 1) <= 1);
+                if (totalMode !== "none" && !single) addTotal(vsi, mi, src);
+                if (options.averageColumn && !singleMonth && !(single && perYearDone.size)) addAverage(vsi, mi, src);
+            });
         }
     }
 
@@ -1286,7 +1310,11 @@ export function processMatrix(
             totalSources.forEach((src, ti) => {
                 const vals = src.map(ci => native.values[ci] ?? null);
                 const bal = balanceSums.get(id);
-                if (averageCols.has(ti) && bal && options.averageBase !== "columns") {
+                const pct = columns[ti].measureFormat?.type === "percent";
+                if (pct && (rowMode === "sum" || averageCols.has(ti))) {
+                    // Medida em %: nunca soma percentuais; média ponderada pelos meses.
+                    base[ti] = weightedAverage(vals, src.map(ci => columns[ci].monthCount ?? 1));
+                } else if (averageCols.has(ti) && bal && options.averageBase !== "columns") {
                     // Saldo/acumulado com colunas em Ano: média dos saldos de cada mês.
                     base[ti] = averageOfPeriods(src.map(ci => (ci < bal.length ? bal[ci] : null)), averageDivisor.get(ti));
                 } else {

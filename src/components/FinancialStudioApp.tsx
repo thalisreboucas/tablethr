@@ -296,6 +296,12 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
 
     const periodsKey = model.periods.map(p => p.key).join("|");
     const hadMonths = React.useRef<boolean | null>(null);
+    /** O usuário escolheu o período (não é a seleção automática). */
+    const userPicked = React.useRef(false);
+    const pickSelection = React.useCallback((sel: PeriodSelection): void => {
+        userPicked.current = true;
+        setSelection(sel);
+    }, []);
     React.useEffect(() => {
         setPeriods(model.periods);
         // Novas datas: volta para o último ano encontrado.
@@ -305,7 +311,14 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         hadMonths.current = monthsNow;
         setSelection(prev => {
             const years = new Set(model.periods.map(p => p.year));
-            if (levelChanged) return defaultSelection(model.periods);
+            if (levelChanged) {
+                // Mês ⇄ Ano: mantém os anos que o usuário escolheu (meses não existem no outro nível).
+                if (userPicked.current && prev && !prev.keys && prev.years.length && prev.years.every(y => years.has(y))) {
+                    return { years: prev.years, months: [] };
+                }
+                if (userPicked.current && prev && !prev.keys && !prev.years.length && !prev.months.length) return prev;
+                return defaultSelection(model.periods);
+            }
             if (prev && !prev.keys && prev.years.every(y => years.has(y))) return prev;
             return defaultSelection(model.periods);
         });
@@ -427,6 +440,12 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const colDrill = !studioOpen && hasDrill(drill?.columns) ? drill!.columns : null;
     // Agrupar colunas dentro do visual (funciona mesmo sem drill do Power BI).
     const showYearGroup = !studioOpen && !!model.yearGroup;
+    // Sem meses para agrupar (ex.: drill do Power BI subiu para Ano): desliga o agrupamento,
+    // para as colunas não voltarem agrupadas sem o usuário pedir quando descer de novo.
+    React.useEffect(() => {
+        if (!model.yearGroup && groupYears && !studioOpen) setGroupYears(false);
+        // eslint-disable-next-line
+    }, [model.yearGroup]);
     // Na Matriz os controles ficam na barra da própria tabela.
     const topDrill = !mxTable && !bsSides && !!(rowDrill || colDrill || showYearGroup || hasTree);
 
@@ -444,7 +463,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
             {showFilter || topDrill || (analysisToggles && !isMatrix && !bsSides) || (hasTree && !mxTable) || model.hasAdjustments ? (
                 <div className={`fs-topline fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}`}>
-                    {showFilter ? <PeriodFilter periods={periods} selection={selection!} onChange={setSelection} ui={periodUi} /> : <div className="fs-period" />}
+                    {showFilter ? <PeriodFilter periods={periods} selection={selection!} onChange={pickSelection} ui={periodUi} /> : <div className="fs-period" />}
                     <div className="fs-topline-tools">
                     {topDrill ? (
                         <div className="fs-atoggles fs-drills">
