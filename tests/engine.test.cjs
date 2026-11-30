@@ -128,3 +128,53 @@ test("Matriz: Total e Média por ano também no modo Matriz", () => {
     const heads = model.columns.map(c => c.path.join("/"));
     assert.ok(heads.includes("2026/Total 2026") && heads.includes("2026/Média 2026") && heads.includes("Total"), heads.join(" | "));
 });
+
+test("Exportar: .xlsx válido (zip + XML), cabeçalho mesclado e agrupamento", () => {
+    const path = require("node:path");
+    const fs = require("node:fs");
+    const { execFileSync } = require("node:child_process");
+    const { buildXlsx } = require(path.join(process.env.TEST_BUILD, "export", "xlsx.js"));
+    const table = {
+        title: "Fluxo de Caixa",
+        subtitle: "Valores em R$",
+        columns: [
+            { header: ["Conta"], kind: "text" },
+            { header: ["2026", "janeiro"], kind: "number" },
+            { header: ["2026", "fevereiro"], kind: "number" },
+            { header: ["2026", "AV %"], kind: "percent" }
+        ],
+        rows: [
+            { cells: ["Receitas & Vendas <ç>", 1000, 2000.5, 1], level: 0, kind: "group" },
+            { cells: ["Conta 1", -10, 20, -0.123], level: 1 },
+            { cells: ["Total", 990, 2020.5, null], kind: "total" }
+        ]
+    };
+    const bytes = buildXlsx(table, "Fluxo");
+    const file = path.join(process.env.TEST_BUILD, "teste.xlsx");
+    fs.writeFileSync(file, Buffer.from(bytes));
+    const py = `
+import zipfile, xml.etree.ElementTree as ET, sys
+z = zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
+for n in z.namelist(): ET.fromstring(z.read(n))
+s = z.read('xl/worksheets/sheet1.xml').decode()
+assert 'mergeCell ref="B4:D4"' in s and 'mergeCell ref="A4:A5"' in s, 'merge'
+assert 'outlineLevel="1"' in s and 'state="frozen"' in s
+assert 'Receitas &amp; Vendas &lt;ç&gt;' in s
+print('ok', len(z.namelist()))
+`;
+    const out = execFileSync("python3", ["-c", py, file]).toString();
+    assert.match(out, /^ok 6/);
+});
+
+test("Exportar: PDF com páginas e rodapé", () => {
+    const path = require("node:path");
+    const { buildPdf } = require(path.join(process.env.TEST_BUILD, "export", "pdf.js"));
+    const rows = Array.from({ length: 80 }, (_, i) => ({ cells: [`Conta ${i}`, i * 1000, -i], level: i % 2 }));
+    const bytes = buildPdf({ title: "Teste", columns: [{ header: ["Conta"], kind: "text" }, { header: ["2026", "jan"], kind: "number" }, { header: ["2026", "fev"], kind: "number" }], rows });
+    const s = Buffer.from(bytes).toString("latin1");
+    assert.ok(s.startsWith("%PDF-1.4"));
+    const n = Number(s.match(/\/Count (\d+)/)[1]);
+    assert.ok(n >= 2, "várias páginas");
+    assert.ok(s.includes(`P\\341gina ${n} de ${n}`), "rodapé com o total de páginas");
+    assert.match(s, /%%EOF$/);
+});

@@ -36,7 +36,6 @@ import {
     relativeTime,
     testGroup,
     testRule,
-    toCsv,
     toneOf
 } from "../engine/tableModel";
 import { Sparkline } from "./InCellCharts";
@@ -46,6 +45,10 @@ import { InsightKind, MatrixInsightChart } from "./MatrixInsightChart";
 import type { MatrixEditorApi } from "./StudioEditor";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, hasDrill } from "./DrillControl";
 import { QuickBar, QuickBarProps } from "./QuickBar";
+import { ExportButton } from "./ExportButton";
+import { ExportRow, ExportTable, safeFileName, toBase64 } from "../export/exportTable";
+import { buildXlsx } from "../export/xlsx";
+import { buildPdf } from "../export/pdf";
 
 export interface MatrixTableBridge {
     select: (row: ProcessedRow, multi: boolean) => void;
@@ -55,7 +58,7 @@ export interface MatrixTableBridge {
     showTooltip: (row: ProcessedRow, col: ColumnModel | null, cell: CellValue | null, x: number, y: number) => void;
     hideTooltip: () => void;
     canExport: () => Promise<boolean>;
-    exportFile: (content: string, fileName: string) => void;
+    exportFile: (content: string, fileName: string, kind?: "csv" | "xlsx" | "pdf") => void;
 }
 
 export interface MatrixTableProps {
@@ -572,11 +575,64 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const viewCount = (v: SavedView): number => viewCounts[v.id] ?? 0;
 
     // ---- Exportar ----
-    const doExport = (): void => {
-        const name = (config.title || "tabela").replace(/[^\w\- ]+/g, "").trim() || "tabela";
-        // Níveis agrupados (ex.: Fluxo de Caixa) entram no arquivo como colunas, antes das demais.
-        const groupCols = activeGroups.map(id => colsById.get(id)).filter((c): c is TCol => !!c && !visibleCols.includes(c));
-        props.bridge.exportFile(toCsv([...groupCols, ...visibleCols], sorted), `${name}.csv`);
+    /** Excel (padrão) ou PDF com a mesma árvore da tela: grupos com subtotal, linhas e Total. */
+    const exportAs = (kind: "xlsx" | "pdf"): void => {
+        const cols = visibleCols;
+        const kindOf = (c: TCol): "text" | "number" | "percent" =>
+            c.kind !== "number" ? "text" : c.type === "percent" || c.model?.measureFormat?.type === "percent" ? "percent" : "number";
+        const decimalsOf = (c: TCol): number => Math.max(0, Math.min(2, fmtFor(c)?.decimals ?? c.model?.measureFormat?.decimals ?? 0));
+        const rows: ExportRow[] = [];
+        const leaf = (r: TRow, level: number): void => {
+            rows.push({
+                level,
+                cells: cols.map(c => {
+                    const v = r.values[c.id];
+                    if (!v) return null;
+                    if (c.kind === "number") return v.num;
+                    return v.display || null;
+                })
+            });
+        };
+        const groupCells = (label: string, rs: TRow[], depth: number | null): (string | number | null)[] =>
+            cols.map((c, i) => {
+                if (i === 0) return label;
+                if (c.kind !== "number") return null;
+                const t = c.model?.derived?.type;
+                if (t === "av" || t === "ah" || t === "yoy") return analysisNumOf(c, rs, depth);
+                return config.groupSubtotals === false ? null : sumOf(c, rs);
+            });
+        const walk = (rs: TRow[], level: number): void => {
+            if (level >= activeGroups.length) {
+                rs.forEach(r => leaf(r, level));
+                return;
+            }
+            const col = colsById.get(activeGroups[level]);
+            if (!col) return;
+            const buckets = new Map<string, TRow[]>();
+            rs.forEach(r => {
+                const k = r.values[col.id]?.display || "(vazio)";
+                buckets.set(k, [...(buckets.get(k) ?? []), r]);
+            });
+            buckets.forEach((b, k) => {
+                rows.push({ level, kind: "group", bold: true, cells: groupCells(k, b, level) });
+                walk(b, level + 1);
+            });
+        };
+        walk(sorted, 0);
+        if (config.showTotalRow && sorted.length) rows.push({ kind: "total", bold: true, cells: groupCells("Total", sorted, null) });
+        const title = config.title || model.rowLevelNames[0] || "Tabela";
+        const table: ExportTable = {
+            title,
+            subtitle: `${sorted.length.toLocaleString(locale)} linhas · exportado em ${new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`,
+            columns: cols.map((c, i) => ({
+                header: i === 0 && activeGroups.length ? [[...activeGroups.map(id => colsById.get(id)?.label ?? ""), c.label].join(" / ")] : c.group ? [...c.group.split(" · "), c.label] : [c.label],
+                kind: kindOf(c),
+                decimals: decimalsOf(c)
+            })),
+            rows
+        };
+        const bytes = kind === "xlsx" ? buildXlsx(table, title) : buildPdf(table);
+        props.bridge.exportFile(toBase64(bytes), safeFileName(title, kind), kind);
     };
 
     // ---- Subtítulo ----
@@ -790,6 +846,20 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             r => r.hasChildren && r.pathLabels && r.pathLabels.length === depth + 1 && r.pathLabels.every((x, i) => x === path[i])
         );
         return parent?.cells[ci]?.text || null;
+    };
+
+    /** Mesmo que analysisOf, mas o número (para exportar). */
+    const analysisNumOf = (c: TCol, rows: TRow[], depth: number | null): number | null => {
+        const ci = c.model ? model.columns.indexOf(c.model) : -1;
+        if (ci < 0) return null;
+        if (depth === null) return model.rows.find(r => r.id === TOTAL_ROW_ID)?.cells[ci]?.display ?? null;
+        const path = rows[0]?.row.pathLabels;
+        const expected = Array.from({ length: depth + 1 }, (_, i) => `lvl:${i}`);
+        if (!path || expected.some((id, i) => activeGroups[i] !== id)) return null;
+        const parent = model.rows.find(
+            r => r.hasChildren && r.pathLabels && r.pathLabels.length === depth + 1 && r.pathLabels.every((x, i) => x === path[i])
+        );
+        return parent?.cells[ci]?.display ?? null;
     };
 
     const renderGroupValue = (item: { col: TCol; value: TValue | undefined; rows: TRow[] }): React.ReactNode => {
@@ -1049,11 +1119,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             </div>
                         ) : null}
                     </span>
-                    {config.showExport && exportOk ? (
-                        <button type="button" className="mx-btn mx-icon" onClick={doExport} title="Exportar as linhas filtradas (CSV)">
-                            ⤓
-                        </button>
-                    ) : null}
+                    {config.showExport && exportOk ? <ExportButton variant="mx" onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} /> : null}
                 </div>
             </div>
 

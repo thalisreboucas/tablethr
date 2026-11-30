@@ -34,6 +34,11 @@ import { BalanceSheetView } from "./BalanceSheetView";
 import { MatrixTable } from "./MatrixTable";
 import { applyViewOps } from "../engine/viewOps";
 import { QuickBar, QuickBarProps } from "./QuickBar";
+import { ExportButton } from "./ExportButton";
+import { exportFromModel } from "../export/fromModel";
+import { buildXlsx } from "../export/xlsx";
+import { buildPdf } from "../export/pdf";
+import { safeFileName, toBase64 } from "../export/exportTable";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, RowExpandControl, hasDrill } from "./DrillControl";
 
 export type { DrillInfo };
@@ -61,7 +66,8 @@ export interface HostBridge {
     selectRows: (rows: ProcessedRow[]) => void;
     /** Exportar CSV: disponível só se o administrador permitir downloads. */
     canExport: () => Promise<boolean>;
-    exportFile: (content: string, fileName: string) => void;
+    /** Baixa um arquivo: CSV em texto; Excel e PDF em base64. */
+    exportFile: (content: string, fileName: string, kind?: "csv" | "xlsx" | "pdf") => void;
     /** Seleciona a célula (conta + mês): filtra o relatório e serve de alvo do drill-through. */
     selectCell: (row: ProcessedRow, col: ColumnModel, multi: boolean) => void;
     clearSelection: () => void;
@@ -491,24 +497,12 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         yoyMissing
     };
 
-    /** CSV no padrão do Excel em português: ";" entre colunas e vírgula decimal. */
-    const exportCsv = (): void => {
-        const esc = (t: string): string => (/[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
-        const cols = viewModel.columns;
-        const lines = [["Conta", ...cols.map(c => c.path.join(" / "))].map(esc).join(";")];
-        viewModel.rows
-            .filter(r => r.kind !== "separator")
-            .forEach(r => {
-                const cells = r.cells.map((c, i) => {
-                    const col = cols[i];
-                    if (c.display === null || c.display === undefined) return "";
-                    if (col?.derived && col.derived.type !== "total") return (c.text || "").replace(/[▲▼]\s?/g, "");
-                    return String(Math.round(c.display * 100) / 100).replace(".", ",");
-                });
-                lines.push([esc(`${"  ".repeat(r.depth || 0)}${r.label}`), ...cells.map(esc)].join(";"));
-            });
-        const name = (model.rowLevelNames[0] || "tabela").replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "tabela";
-        bridge.exportFile("\ufeff" + lines.join("\r\n"), `${name}.csv`);
+    /** Exporta o que está na tela: Excel formatado (padrão) ou PDF paginado. */
+    const exportAs = (kind: "xlsx" | "pdf"): void => {
+        const title = model.rowLevelNames[0] || "Tabela";
+        const table = exportFromModel(viewModel, title);
+        const bytes = kind === "xlsx" ? buildXlsx(table, title) : buildPdf(table);
+        bridge.exportFile(toBase64(bytes), safeFileName(title, kind), kind);
     };
     const rowDrill = !studioOpen && hasDrill(drill?.rows) ? drill!.rows : null;
     const colDrill = !studioOpen && hasDrill(drill?.columns) ? drill!.columns : null;
@@ -641,9 +635,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     {analysisToggles && !isMatrix && !bsSides ? <QuickBar {...quickProps} /> : null}
                     {exportOk && !isMatrix && !studioOpen ? (
                         <div className="fs-atoggles fs-export">
-                            <button type="button" className="fs-chip" title="Baixar a tabela como está na tela (CSV para Excel)" onClick={exportCsv}>
-                                ⤓ Exportar
-                            </button>
+                            <ExportButton onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} />
                         </div>
                     ) : null}
                     </div>

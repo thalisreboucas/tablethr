@@ -264,9 +264,12 @@ export class Visual implements IVisual {
                     return Promise.resolve(false);
                 }
             },
-            exportFile: (content, fileName) => {
+            exportFile: (content, fileName, kind = "csv") => {
                 try {
-                    this.host.downloadService?.exportVisualsContent(content, fileName, "csv", "Tabela exportada");
+                    // Excel e PDF vão em base64 (exigência do Power BI para .xlsx/.pdf).
+                    const type = kind === "csv" ? "csv" : "base64";
+                    const desc = kind === "xlsx" ? "Planilha do Excel" : kind === "pdf" ? "Documento PDF" : "Tabela exportada";
+                    this.host.downloadService?.exportVisualsContent(content, fileName, type, desc);
                 } catch {
                     // Download bloqueado pelo administrador.
                 }
