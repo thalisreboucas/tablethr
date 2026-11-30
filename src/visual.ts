@@ -621,6 +621,7 @@ export class Visual implements IVisual {
                 analysisToggles: this.formattingSettings.analysisToggles,
                 buttons: this.formattingSettings.barButtons,
                 savedViews: this.savedViews,
+                matrixTheme: this.formattingSettings.matrixTheme,
                 showEditButton: this.formattingSettings.editButton,
                 openEditorRequested: this.formattingSettings.openEditor,
                 showDataInfo: this.formattingSettings.dataInfo,

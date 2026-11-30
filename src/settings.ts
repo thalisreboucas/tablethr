@@ -592,6 +592,15 @@ class ButtonsCardSettings extends FormattingSettingsCard {
     slices: Array<FormattingSettingsSlice> = [this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.save];
 }
 
+class MatrixLookCardSettings extends FormattingSettingsCard {
+    negativeStyle = new formattingSettings.ItemDropdown({ name: "negativeStyle", displayName: "Negativos", items: NEG_ITEMS, value: NEG_ITEMS[1] });
+    negativeRed = new formattingSettings.ToggleSwitch({ name: "negativeRed", displayName: "Negativos em vermelho", value: true });
+    negativeColor = new formattingSettings.ColorPicker({ name: "negativeColor", displayName: "Cor dos negativos", value: { value: "#C0392B" } });
+    name: string = "matrixLook";
+    displayName: string = "Matriz: números (só no modo Matriz)";
+    slices: Array<FormattingSettingsSlice> = [this.negativeStyle, this.negativeRed, this.negativeColor];
+}
+
 export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     editor = new EditorCardSettings();
     layout = new LayoutCardSettings();
@@ -601,7 +610,18 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     subTotals = new SubTotalsCardSettings();
     scenarios = new ScenarioCardSettings();
     buttons = new ButtonsCardSettings();
-    cards = [this.editor, this.layout, this.buttons, this.totals, this.analysis, this.scenarios, this.grid, this.subTotals];
+    matrixLook = new MatrixLookCardSettings();
+    cards = [this.editor, this.layout, this.buttons, this.totals, this.analysis, this.scenarios, this.grid, this.matrixLook, this.subTotals];
+
+    /** Negativos e cores da Matriz (independentes da Grade financeira). */
+    public get matrixTheme(): { negativeStyle: "minus" | "parens"; negativeRed: boolean; negativeColor: string } {
+        const m = this.matrixLook;
+        return {
+            negativeStyle: pick(NEG_ITEMS, m.negativeStyle.value, "minus") as "minus" | "parens",
+            negativeRed: m.negativeRed.value !== false,
+            negativeColor: m.negativeColor.value?.value || "#C0392B"
+        };
+    }
 
     /** Quais botões aparecem na barra (painel "Botões da barra"). */
     public get barButtons(): BarButtons {

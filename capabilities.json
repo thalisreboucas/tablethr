@@ -1060,6 +1060,39 @@
                     }
                 }
             }
+        },
+        "matrixLook": {
+            "displayName": "Matriz: números",
+            "properties": {
+                "negativeStyle": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "parens",
+                                "displayName": "Entre parênteses"
+                            },
+                            {
+                                "value": "minus",
+                                "displayName": "Com sinal"
+                            }
+                        ]
+                    }
+                },
+                "negativeRed": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "negativeColor": {
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "subtotals": {

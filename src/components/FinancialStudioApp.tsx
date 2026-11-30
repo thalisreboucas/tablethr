@@ -144,6 +144,8 @@ export interface FinancialStudioAppProps {
     buttons?: BarButtons;
     /** Visões salvas no relatório (null = ainda nenhuma: usa as 3 prontas). */
     savedViews?: SavedView[] | null;
+    /** Negativos e cores próprios da Matriz (painel "Matriz: números"). */
+    matrixTheme?: Partial<SpecTheme>;
     /** Botão flutuante "fx Editar" (o Editar do menu do visual continua funcionando). */
     showEditButton?: boolean;
     /** Selo "Dados recebidos" no modo de edição. */
@@ -159,6 +161,9 @@ export interface FinancialStudioAppProps {
 }
 
 /** Diagnóstico (só em edição): qual intervalo de dados o Power BI entregou ao visual. */
+/** Matriz: análises do demonstrativo desligadas. */
+const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
+
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null }> = ({ periods, model, drill }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const label = (p: PeriodInfo | undefined): string =>
@@ -207,6 +212,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     analysisToggles,
     buttons = ALL_BUTTONS,
     savedViews = null,
+    matrixTheme,
     showEditButton = false,
     showDataInfo = true,
     openEditorRequested = false,
@@ -322,10 +328,11 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const [showAdjustments, setShowAdjustments] = React.useState(true);
     const model = React.useMemo(
         () =>
-            bridge.process(effectiveSpec, visiblePeriods, studioOpen ? null : analysisOverride, {
+            bridge.process(effectiveSpec, visiblePeriods, statementType === "matrix" ? NO_ANALYSIS : studioOpen ? null : analysisOverride, {
                 adjustments: studioOpen || showAdjustments,
                 groupYears: !studioOpen && groupYears,
-                showAs: studioOpen ? "value" : effShowAs,
+                // A Matriz é independente do demonstrativo: sem AV/AH/YoY nem "Mostrar como".
+                showAs: studioOpen || statementType === "matrix" ? "value" : effShowAs,
                 collapsedYears: studioOpen || groupYears || !collapsedYears.length ? undefined : collapsedYears,
                 ...(studioOpen || !totalsOverride ? {} : { totalColumn: effTotal, averageColumn: effAverage, totalsPosition: effPosition })
             }),
@@ -490,24 +497,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
 
     // ---- Visões salvas ----
     const baseViews: SavedView[] = savedViews ?? BUILTIN_VIEWS;
-    const legacyMx: SavedView[] =
-        statementType === "matrix"
-            ? (matrixConfig.views ?? [])
-                  .filter(v => !baseViews.some(b => b.id === v.id))
-                  .map(v => ({
-                      id: v.id,
-                      name: v.name,
-                      filterOnly: true,
-                      total: false,
-                      average: false,
-                      position: "end" as const,
-                      analysis: { vertical: false, horizontal: false, yoy: false },
-                      showAs: "value" as const,
-                      groupYears: false,
-                      open: "all" as const,
-                      matrix: { filter: v.filter, formula: v.formula }
-                  }))
-            : [];
+    // A Matriz tem visões próprias (na barra dela); aqui só as do Financeiro.
+    const legacyMx: SavedView[] = [];
     const views: SavedView[] = [...baseViews, ...legacyMx];
     const mxStateRef = React.useRef<MatrixViewApi | null>(null);
     const [activeViewId, setActiveViewId] = React.useState<string | null>(null);
@@ -672,7 +663,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const saveVisible =
         saveKey !== saveDismissed && buttons.save && canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
     const showAdjBtn = buttons.adjustments && model.hasAdjustments;
-    const showViews = buttons.views && !studioOpen && !bsSides && (!isMatrix || mxTable);
+    const showViews = buttons.views && !studioOpen && !bsSides && !isMatrix;
     /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
     const topTools =
         topDrill || (showViews && !isMatrix) || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides);
@@ -848,7 +839,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                 <MatrixTable
                     model={model}
                     config={mConfig}
-                    theme={theme}
+                    theme={matrixTheme ? { ...theme, ...matrixTheme } : theme}
                     locale={locale}
                     canEdit={canEdit}
                     selectedIds={selectedIds}
@@ -859,14 +850,13 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     showAverageColumn={showAverageColumn}
                     onTotals={bridge.setTotals}
                     drill={studioOpen ? null : { rows: rowDrill, columns: colDrill }}
-                    quick={studioOpen ? undefined : { ...quickProps, compact: narrow }}
+                    quick={undefined}
                     barClass={`fs-bar fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}`}
                     yearGroup={showYearGroup ? model.yearGroup : undefined}
                     totalsPosition={totalsPosition}
                     averageBase={averageBase}
                     onGroupYears={changeGroupYears}
                     showExportBtn={buttons.exportBtn}
-                    viewsSlot={viewsMenu}
                     stateRef={mxStateRef}
                     onYearToggle={toggleYear}
                     onDrill={bridge.drill}
