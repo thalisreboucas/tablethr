@@ -202,6 +202,17 @@ export interface TotalsPatch {
 }
 
 export type TotalsPosition = "end" | "year" | "both";
+/** Mostrar valor como: absoluto, % (do total, linha, coluna, grupo-pai), acumulado no ano, média móvel 3. */
+export type ShowAs = "value" | "pctTotal" | "pctRow" | "pctCol" | "pctParent" | "ytd" | "mm3";
+/** Cenários (IBCS): medida do Realizado (AC) e do Plano (PL), por nome. */
+export interface ScenarioOptions {
+    ac: string;
+    pl?: string;
+    /** Comparar o Realizado com o ano anterior (ΔPY). */
+    py?: boolean;
+    showAbs?: boolean;
+    showPct?: boolean;
+}
 export type AverageBase = "months" | "columns";
 
 export type TotalColumnMode = "none" | "sum" | "last" | "auto";
@@ -244,6 +255,14 @@ export interface ProcessOptions {
     averageBase?: AverageBase;
     /** Negrito da linha vale também para AV / AH / YoY. */
     boldAnalysis?: boolean;
+    /** Mostrar valor como (% do total, acumulado…). */
+    showAs?: ShowAs;
+    /** Variações AH/YoY/Δ menores que isto (em %, ex.: 2) ficam neutras. 0 = desligado. */
+    neutralBand?: number;
+    /** Real × Plano × Ano anterior. */
+    scenarios?: ScenarioOptions | null;
+    /** Anos fechados nas colunas (um ano vira uma coluna; os outros continuam por mês). */
+    collapsedYears?: number[];
     analysis?: AnalysisOptions;
     /** Períodos visíveis (seletor de período). null = todos. */
     visiblePeriods?: string[] | null;
@@ -393,6 +412,8 @@ export interface CellValue {
     /** Cor só desta célula (pintada no Studio). */
     background?: string;
     bold?: boolean;
+    /** Variação dentro da faixa neutra (cinza, sem destaque). */
+    neutral?: boolean;
     /** Linha secundária exibida abaixo do valor (%AV · %AH). */
     sub?: string;
     subColor?: string;
@@ -427,7 +448,16 @@ export interface ColumnModel {
     /** Mês agrupado a partir de dias: um caminho por dia. */
     matrixNodeSets?: powerbi.DataViewMatrixNode[][];
     /** Coluna derivada gerada pelo visual (AV, AH ou total do período). */
-    derived?: { type: "av" | "ah" | "yoy" | "total"; sourceId?: string; mode?: TotalColumnMode | "average"; year?: number };
+    derived?: {
+        type: "av" | "ah" | "yoy" | "total" | "dpl" | "dplp" | "dpy" | "dpyp";
+        sourceId?: string;
+        mode?: TotalColumnMode | "average";
+        year?: number;
+    };
+    /** Cenário IBCS da medida: Realizado, Plano ou Ano anterior. */
+    scenario?: "ac" | "pl" | "py";
+    /** "Mostrar como" em %: a coluna passa a mostrar percentuais. */
+    showAsPercent?: boolean;
 }
 
 export interface HeaderCell {
@@ -478,6 +508,10 @@ export interface ProcessedModel {
     periods: PeriodInfo[];
     /** Agrupar colunas por Ano: "available" = há meses para agrupar; "grouped" = agrupado agora. */
     yearGroup?: "available" | "grouped";
+    /** Anos fechados nas colunas (os demais por mês). */
+    collapsedYears?: number[];
+    /** Modo "Mostrar como" aplicado. */
+    showAs?: ShowAs;
     /** Exibe a linha secundária (AV/AH abaixo do valor). */
     stacked: boolean;
     /** Existem provisões / valores modificados. */

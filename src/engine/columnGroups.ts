@@ -163,3 +163,49 @@ export function sortColumnsChronologically(
         natives: natives.map(n => ({ ...n, values: order.map(i => n.values[i] ?? null), ...(n.texts ? { texts: order.map(i => n.texts?.[i] ?? null) } : {}) }))
     };
 }
+
+/**
+ * Fecha só alguns anos: cada ano escolhido vira uma coluna; os outros continuam por mês.
+ * Devolve as colunas novas e, para cada uma, as colunas originais que ela junta.
+ */
+export function planPartialYearGroups(
+    dataCols: DataColumnInfo[],
+    measureCount: number,
+    valueSourceName: (vsi: number) => string,
+    years: Set<number>
+): { cols: DataColumnInfo[]; groups: number[][] } | null {
+    const info = dataCols.map((dc, i) => {
+        const parts = measureCount > 1 ? dc.path.slice(0, -1) : dc.path;
+        return { dc, i, ym: parsePeriod(parts) };
+    });
+    if (!info.some(x => !x.dc.isSubtotal && x.ym.year !== undefined && years.has(x.ym.year) && x.ym.month !== undefined)) return null;
+    const cols: DataColumnInfo[] = [];
+    const groups: number[][] = [];
+    const done = new Set<string>();
+    info.forEach(x => {
+        const y = x.ym.year;
+        if (x.dc.isSubtotal || y === undefined || !years.has(y) || x.ym.month === undefined) {
+            cols.push(x.dc);
+            groups.push([x.i]);
+            return;
+        }
+        const key = `${y}|${x.dc.valueSourceIndex}`;
+        if (done.has(key)) return;
+        done.add(key);
+        const idx = info.filter(o => !o.dc.isSubtotal && o.ym.year === y && o.dc.valueSourceIndex === x.dc.valueSourceIndex && o.ym.month !== undefined).map(o => o.i);
+        const yearNodes = Array.from(new Set(idx.map(i => dataCols[i].lineage?.[0]).filter((n): n is DataViewMatrixNode => !!n)));
+        const yearNode = yearNodes.length === 1 ? yearNodes[0] : undefined;
+        cols.push({
+            leafIndex: -1,
+            valueSourceIndex: x.dc.valueSourceIndex,
+            isSubtotal: false,
+            path: measureCount > 1 ? [String(y), valueSourceName(x.dc.valueSourceIndex)] : [String(y)],
+            node: yearNode,
+            lineage: yearNode ? [yearNode] : undefined,
+            monthCount: idx.length,
+            note: monthsNote(idx.map(i => info[i].ym.month))
+        });
+        groups.push(idx);
+    });
+    return { cols, groups };
+}

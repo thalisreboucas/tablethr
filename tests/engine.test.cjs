@@ -178,3 +178,55 @@ test("Exportar: PDF com páginas e rodapé", () => {
     assert.ok(s.includes(`P\\341gina ${n} de ${n}`), "rodapé com o total de páginas");
     assert.match(s, /%%EOF$/);
 });
+
+test("[8] Mostrar como: % da coluna, % da linha e % do pai", () => {
+    const m = build({ years: [2026], months: 2, rows: [["A", (y, mi) => (mi === 0 ? 30 : 60)], ["B", (y, mi) => (mi === 0 ? 70 : 40)]] });
+    let t = table(run(m, { mode: "matrix", showAs: "pctCol" }));
+    assert.equal(t.rows["A"][t.col("2026/janeiro")], 0.3);
+    assert.equal(t.rows["B"][t.col("2026/fevereiro")], 0.4);
+    t = table(run(m, { mode: "matrix", showAs: "pctRow" }));
+    assert.equal(t.rows["A"][t.col("2026/janeiro")], 0.333);
+    const model = run(m, { mode: "matrix", showAs: "pctCol" });
+    assert.ok(model.columns.find(c => c.path.join("/") === "2026/janeiro").showAsPercent);
+});
+
+test("[16] Acumulado no ano (zera na virada) e média móvel de 3", () => {
+    const m = build({ years: [2026, 2025], months: 3, rows: [["R", (y, mi) => (y === 2026 ? 10 : 1) * (mi + 1)]] });
+    let t = table(run(m, { columnOrder: "chrono", showAs: "ytd" }));
+    assert.deepEqual(t.rows["R"], [1, 3, 6, 10, 30, 60]);
+    t = table(run(m, { columnOrder: "chrono", showAs: "mm3" }));
+    assert.deepEqual(t.rows["R"], [1, 1.5, 2, 5, 11, 20]);
+});
+
+test("[13] Fechar um ano só: 2025 vira uma coluna, 2026 segue por mês", () => {
+    const m = build({ years: [2026, 2025], months: 3, rows: [["R", () => 10]] });
+    const model = run(m, { columnOrder: "chrono", collapsedYears: [2025], totalColumn: "sum", totalsPosition: "end" });
+    const t = table(model);
+    assert.deepEqual(t.heads, ["2025", "2026/janeiro", "2026/fevereiro", "2026/março", "Total"]);
+    assert.deepEqual(t.rows["R"], [30, 10, 10, 10, 60]);
+    assert.deepEqual(model.collapsedYears, [2025]);
+});
+
+test("[14] Cenários: ΔPL e ΔPL % ao lado do Realizado; ΔPY contra o ano anterior", () => {
+    const m = build({ years: [2026, 2025], months: 1, measures: [{ n: "Real" }, { n: "Orçado" }],
+        rows: [["Receita", (y, mi, k) => (k === 0 ? (y === 2026 ? 120 : 100) : 110)]] });
+    const model = run(m, { columnOrder: "chrono", scenarios: { ac: "Real", pl: "Orçado", py: true } });
+    const t = table(model);
+    assert.ok(t.heads.includes("2026/janeiro/ΔPL"), t.heads.join(" | "));
+    assert.equal(t.rows["Receita"][t.col("2026/janeiro/ΔPL")], 10);
+    assert.equal(t.rows["Receita"][t.col("2026/janeiro/ΔPL %")], 0.091);
+    assert.equal(t.rows["Receita"][t.col("2026/janeiro/ΔPY")], 20);
+    assert.equal(t.rows["Receita"][t.col("2026/janeiro/ΔPY %")], 0.2);
+    assert.equal(model.columns.find(c => c.path.join("/") === "2026/janeiro/Real").scenario, "ac");
+    const per = t.heads.filter(h => h.startsWith("2026/janeiro/"));
+    assert.deepEqual(per, ["2026/janeiro/Real", "2026/janeiro/Orçado", "2026/janeiro/ΔPL", "2026/janeiro/ΔPL %", "2026/janeiro/ΔPY", "2026/janeiro/ΔPY %"]);
+});
+
+test("[11] Faixa neutra: variação pequena fica neutra", () => {
+    const m = build({ years: [2026], months: 2, rows: [["R", (y, mi) => (mi === 0 ? 100 : 101)], ["S", (y, mi) => (mi === 0 ? 100 : 150)]] });
+    const an = { vertical: false, verticalBase: "", horizontal: true, horizontalMode: "previous", yoy: false, display: "columns", decimals: 1 };
+    const model = run(m, { analysis: an, neutralBand: 2 });
+    const ci = model.columns.findIndex(c => c.path.join("/") === "2026/fevereiro/AH %");
+    assert.equal(model.rows.find(r => r.label === "R").cells[ci].neutral, true);
+    assert.ok(!model.rows.find(r => r.label === "S").cells[ci].neutral);
+});

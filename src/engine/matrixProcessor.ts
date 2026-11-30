@@ -24,7 +24,7 @@ import { EngineRow, GridEvaluator } from "./formulaEngine";
 import { DataColumnInfo, NativeRow } from "./engineTypes";
 import { PATH_SEP, parsePeriod, previousYearKey } from "./periods";
 import { aggregate, averageOfPeriods, weightedAverage } from "./aggregates";
-import { groupColumnsByMonth, planYearGroups, sortColumnsChronologically } from "./columnGroups";
+import { groupColumnsByMonth, planPartialYearGroups, planYearGroups, sortColumnsChronologically } from "./columnGroups";
 
 /** Mantido aqui para quem já importava do motor. */
 export { parsePeriod } from "./periods";
@@ -693,6 +693,7 @@ export function processMatrix(
 
     // ---- Agrupar colunas por Ano (botão dentro do visual) ----
     let yearGroup: "available" | "grouped" | undefined;
+    let collapsedOut: number[] | undefined;
     /** Acumulados descobertos nos meses (no ano, com poucas colunas, nem sempre dá para descobrir). */
     let monthlyRunning = new Set<string>();
     /** Saldos/acumulados agrupados em Ano: soma dos saldos de cada mês (para a Média mensal). */
@@ -705,8 +706,15 @@ export function processMatrix(
         const plan = planYearGroups(dataCols, mcY, vsi => vsY[vsi]?.displayName ?? "Valor");
         if (plan) {
             yearGroup = "available";
-            if (options.groupYears) {
-                yearGroup = "grouped";
+            // Abrir/fechar um ano só: os anos escolhidos viram uma coluna, os outros seguem por mês.
+            const partial =
+                !options.groupYears && options.collapsedYears?.length
+                    ? planPartialYearGroups(dataCols, mcY, vsi => vsY[vsi]?.displayName ?? "Valor", new Set(options.collapsedYears))
+                    : null;
+            if (options.groupYears || partial) {
+                if (options.groupYears) yearGroup = "grouped";
+                else collapsedOut = options.collapsedYears!.slice();
+                const groups = options.groupYears ? plan.groups : partial!.groups;
                 // Acumulados (ex.: Fluxo de Caixa Acumulado) e saldos pegam o último mês do ano.
                 const running = (monthlyRunning = new Set(
                     isMatrix
@@ -725,12 +733,12 @@ export function processMatrix(
                 const group = (id: string, values: (number | null)[]): (number | null)[] => {
                     const mode = modeOf(id);
                     // Medidas em % não somam: média dos meses.
-                    return plan.groups.map(idx => aggregate(idx.map(i => values[i] ?? null), percent[idx[0]] && mode === "sum" ? "average" : mode));
+                    return groups.map(idx => aggregate(idx.map(i => values[i] ?? null), percent[idx[0]] && mode === "sum" ? "average" : mode));
                 };
                 originals.forEach((vals, id) => originals.set(id, group(id, vals)));
                 adjustedCells.forEach((set, id) => {
                     const next = new Set<number>();
-                    plan.groups.forEach((idx, gi) => {
+                    groups.forEach((idx, gi) => {
                         if (idx.some(i => set.has(i))) next.add(gi);
                     });
                     adjustedCells.set(id, next);
@@ -740,7 +748,7 @@ export function processMatrix(
                     if (mode !== "last" && mode !== "first") return;
                     balanceSums.set(
                         n.id,
-                        plan.groups.map(idx => {
+                        groups.map(idx => {
                             const vals = idx.map(i => n.values[i]).filter((v): v is number => v !== null && v !== undefined);
                             return vals.length ? vals.reduce((a, b) => a + b, 0) : null;
                         })
@@ -749,7 +757,7 @@ export function processMatrix(
                 // AH / YoY justos: ano incompleto compara só os meses que existem nos dois anos.
                 const an = options.analysis;
                 const extra: { gi: number; pgi: number; cur: number[]; prev: number[] }[] = [];
-                if (an && an.sameMonths !== false && (an.horizontal || an.yoy)) {
+                if (options.groupYears && an && an.sameMonths !== false && (an.horizontal || an.yoy)) {
                     plan.meta.forEach((m, gi) => {
                         const pgi = plan.meta.findIndex(x => x.vsi === m.vsi && x.year === m.year - 1);
                         if (pgi < 0) return;
@@ -783,7 +791,9 @@ export function processMatrix(
                     hidden: true,
                     path: [`~comparação ${plan.meta[gi].year} ${role}`]
                 });
-                dataCols = [...plan.cols, ...extra.flatMap(e => [hiddenCol(e.gi, "atual"), hiddenCol(e.gi, "anterior")])];
+                dataCols = options.groupYears
+                    ? [...plan.cols, ...extra.flatMap(e => [hiddenCol(e.gi, "atual"), hiddenCol(e.gi, "anterior")])]
+                    : partial!.cols;
             }
         }
     }
@@ -952,7 +962,7 @@ export function processMatrix(
                 matrixNodes: yearNodeOf(src, year)
             });
         };
-        const addAverage = (vsi: number, mi: number, src: number[], year?: number): void => {
+        const addAverage = (vsi: number, mi: number, src: number[], year?: number, closed = anyGrouped): void => {
             if (!src.length) return;
             const id = year === undefined ? `avg:${vsi}` : `my:${year}:${vsi}`;
             const style = spec.columnStyles[id] ?? {};
@@ -971,7 +981,7 @@ export function processMatrix(
                         ? multi
                             ? [avgName, label]
                             : [label]
-                        : anyGrouped
+                        : closed
                         ? multi
                             ? [`Média ${year}`, label]
                             : [label]
@@ -986,7 +996,7 @@ export function processMatrix(
             });
         };
 
-        if (perYear && ((totalMode !== "none" && !anyGrouped) || options.averageColumn)) {
+        if (perYear && (totalMode !== "none" || options.averageColumn)) {
             const years = Array.from(
                 new Set(
                     columns
@@ -998,10 +1008,12 @@ export function processMatrix(
             for (const y of years) {
                 dataMeasures.forEach((vsi, mi) => {
                     const src = srcOf(vsi, y);
+                    // Ano fechado (uma coluna com vários meses): a coluna já é o Total do ano.
+                    const yearClosed = src.some(ci => (columns[ci].monthCount ?? 1) > 1);
                     // Ano com um mês só: Total e Média do ano repetiriam o próprio mês.
-                    if (!anyGrouped && src.length <= 1) return;
-                    if (totalMode !== "none" && !anyGrouped) addTotal(vsi, mi, src, y);
-                    if (options.averageColumn) addAverage(vsi, mi, src, y);
+                    if (!yearClosed && src.length <= 1) return;
+                    if (totalMode !== "none" && !yearClosed) addTotal(vsi, mi, src, y);
+                    if (options.averageColumn) addAverage(vsi, mi, src, y, yearClosed);
                     perYearDone.add(y);
                 });
             }
@@ -1107,7 +1119,47 @@ export function processMatrix(
             });
         }
     };
-    const groupsAnalysis = inColumns && !!analysis && (analysis.vertical || analysis.horizontal || analysis.yoy);
+    // ---- Cenários (IBCS): Realizado (AC) × Plano (PL) × Ano anterior (PY) ----
+    const sc = options.scenarios;
+    const findMeasure = (name?: string): number => {
+        const n = (name ?? "").trim().toLowerCase();
+        if (!n) return -1;
+        const names = valueSources.map(v => (v.displayName ?? "").toLowerCase());
+        const exact = names.findIndex(x => x === n);
+        return exact >= 0 ? exact : names.findIndex(x => x.includes(n));
+    };
+    const acIdx = sc ? findMeasure(sc.ac) : -1;
+    const plIdx = sc ? findMeasure(sc.pl) : -1;
+    const scenarioOn = acIdx >= 0 && (plIdx >= 0 || !!sc?.py);
+    if (sc && sc.ac && acIdx < 0) warnings.push(`Cenários: a medida do Realizado "${sc.ac}" não está em Valores.`);
+    if (sc && sc.pl && plIdx < 0) warnings.push(`Cenários: a medida do Plano "${sc.pl}" não está em Valores.`);
+    if (scenarioOn) {
+        columns.forEach(c => {
+            if (c.kind !== "data") return;
+            if (c.valueSourceIndex === acIdx) c.scenario = "ac";
+            else if (c.valueSourceIndex === plIdx) c.scenario = "pl";
+        });
+    }
+    const pushScenario = (src: ColumnModel): void => {
+        if (!scenarioOn || src.valueSourceIndex !== acIdx || src.isSubtotal || (src.derived && src.derived.type !== "total")) return;
+        // Com várias medidas, as variações ficam ao lado de "Real"/"Plano" no mesmo período.
+        const base = measureCount > 1 ? src.path.slice(0, -1) : src.path;
+        const add = (type: "dpl" | "dplp" | "dpy" | "dpyp", label: string, width: number): void => {
+            displayCols.push({
+                id: `${type}:${src.id}`, code: "", label, kind: "calculated", path: [...base, label],
+                valueSourceIndex: -1, style: { width }, derived: { type, sourceId: src.id }
+            });
+        };
+        if (plIdx >= 0) {
+            if (sc?.showAbs !== false) add("dpl", "ΔPL", 80);
+            if (sc?.showPct !== false) add("dplp", "ΔPL %", 64);
+        }
+        if (sc?.py && !(src.derived?.type === "total" && src.derived.year === undefined)) {
+            if (sc?.showAbs !== false) add("dpy", "ΔPY", 80);
+            if (sc?.showPct !== false) add("dpyp", "ΔPY %", 64);
+        }
+    };
+    const groupsAnalysis = (inColumns && !!analysis && (analysis.vertical || analysis.horizontal || analysis.yoy)) || (scenarioOn && measureCount === 1);
     columns.forEach(c => {
         if (!isVisible(c)) return;
         if (groupsAnalysis && c.kind === "data" && !c.isSubtotal) {
@@ -1116,8 +1168,28 @@ export function processMatrix(
         } else {
             displayCols.push(c);
         }
-        if (c.kind === "data") pushDerived(c);
+        if (c.kind === "data") {
+            pushDerived(c);
+            pushScenario(c);
+        }
     });
+    // Variações dos cenários depois de todas as medidas do período (Real, Plano, ΔPL, ΔPY).
+    if (scenarioOn && measureCount > 1) {
+        const isSc = (c: ColumnModel): boolean => ["dpl", "dplp", "dpy", "dpyp"].includes(c.derived?.type ?? "");
+        const scCols = displayCols.filter(isSc);
+        const rest = displayCols.filter(c => !isSc(c));
+        const prefix = (c: ColumnModel): string => JSON.stringify(c.path.slice(0, -1));
+        scCols.forEach(sc0 => {
+            const key = prefix(sc0);
+            let at = -1;
+            rest.forEach((c, i) => {
+                if (prefix(c) === key || JSON.stringify(c.path.slice(0, -2)) === key) at = i;
+            });
+            rest.splice(at + 1, 0, sc0);
+        });
+        // Mantém a ordem ΔPL, ΔPL %, ΔPY, ΔPY % (o splice acima inverte quando insere no mesmo lugar).
+        displayCols.splice(0, displayCols.length, ...rest);
+    }
 
     // Ordem das colunas: anos recentes primeiro (jan→dez), tudo do mais recente, ou cronológica.
     const columnOrder = options.columnOrder ?? (options.yearsDescending === false ? "chrono" : "yearsDesc");
@@ -1339,6 +1411,139 @@ export function processMatrix(
         return (cur.value - prev.value) / Math.abs(prev.value);
     };
     const arrow = (v: number): string => (v > 0 ? "▲ " : v < 0 ? "▼ " : "");
+    const band = Math.max(0, options.neutralBand ?? 0) / 100;
+    const isNeutral = (v: number | null): boolean => band > 0 && v !== null && Math.abs(v) < band;
+
+    // ---- Cenários: coluna de comparação (Plano no mesmo período, ou o mesmo período do ano anterior) ----
+    const counterpart = (si: number, kind: "pl" | "py"): number | null => {
+        const c = columns[si];
+        if (!c) return null;
+        if (c.derived?.type === "total") {
+            if (kind === "pl") return colIndexById.get(c.id.replace(/:(\d+)$/, `:${plIdx}`)) ?? null;
+            const y = c.derived.year;
+            if (y === undefined) return null;
+            return colIndexById.get(c.id.replace(`:${y}:`, `:${y - 1}:`)) ?? null;
+        }
+        if (kind === "pl") return periodIndex.get(`${plIdx}|${c.periodKey}`) ?? null;
+        const prevKey = previousYearKey(c.periodKey ?? "");
+        return prevKey ? periodIndex.get(`${c.valueSourceIndex}|${prevKey}`) ?? null : null;
+    };
+
+    // ---- Mostrar valor como (% do total, da linha, da coluna, do pai; acumulado no ano; média móvel 3) ----
+    const showAs = options.showAs && options.showAs !== "value" ? options.showAs : null;
+    const showAsPct = showAs === "pctTotal" || showAs === "pctRow" || showAs === "pctCol" || showAs === "pctParent";
+    const totalRowIndex = engineRows.findIndex((_, i) => rowMeta[i].native?.id === TOTAL_ROW_ID);
+    const sumTotalizers = new Set(
+        isMatrix ? [] : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols).map(t => t.id)
+    );
+    const indexByRowId = new Map(engineRows.map((er, i) => [er.id, i]));
+    const measureColsCache = new Map<number, number[]>();
+    const measureCols = (vsi: number): number[] => {
+        let list = measureColsCache.get(vsi);
+        if (!list) {
+            list = columns
+                .map((c, i) => ({ c, i }))
+                .filter(x => x.c.kind === "data" && !x.c.derived && !x.c.isSubtotal && x.c.valueSourceIndex === vsi && isPeriodVisible(x.c) && !x.c.style.hidden)
+                .map(x => x.i);
+            measureColsCache.set(vsi, list);
+        }
+        return list;
+    };
+    const colTotalCache = new Map<number, number | null>();
+    const colTotal = (ci: number): number | null => {
+        if (colTotalCache.has(ci)) return colTotalCache.get(ci)!;
+        let t: number | null = null;
+        if (totalRowIndex >= 0) t = displayValue(totalRowIndex, ci).value;
+        else {
+            let any = false;
+            let sum = 0;
+            engineRows.forEach((er, i) => {
+                const n = rowMeta[i].native;
+                if (er.kind !== "native" || !n || n.depth !== 0 || sumTotalizers.has(n.id) || runningIds.has(n.id)) return;
+                const v = displayValue(i, ci).value;
+                if (v !== null) {
+                    sum += v;
+                    any = true;
+                }
+            });
+            t = any ? sum : null;
+        }
+        colTotalCache.set(ci, t);
+        return t;
+    };
+    const isBalanceRow = (ri: number): boolean => {
+        const id = engineRows[ri].id;
+        const mode = rowTotalMode[ri];
+        return runningIds.has(id) || mode === "last" || mode === "first" || options.monthGrouping === "last";
+    };
+    const div = (a: number | null, b: number | null): number | null => (a === null || b === null || b === 0 ? null : a / Math.abs(b));
+    /** undefined = não se aplica a esta coluna (fica o valor normal). */
+    const showAsValue = (ri: number, ci: number, v: number | null): number | null | undefined => {
+        if (!showAs) return undefined;
+        const c = columns[ci];
+        if (c.kind !== "data" || c.isSubtotal || c.valueSourceIndex < 0 || c.measureFormat?.type === "percent") return undefined;
+        const isTotal = c.derived?.type === "total";
+        if (c.derived && !isTotal) return undefined;
+        const vsi = c.valueSourceIndex;
+        switch (showAs) {
+            case "pctCol":
+                return div(v, colTotal(ci));
+            case "pctTotal": {
+                if (isTotal) return div(v, measureCols(vsi).reduce((a, k) => a + (colTotal(k) ?? 0), 0));
+                return div(v, measureCols(vsi).reduce((a, k) => a + (colTotal(k) ?? 0), 0));
+            }
+            case "pctRow":
+                return div(v, measureCols(vsi).reduce((a, k) => a + (displayValue(ri, k).value ?? 0), 0));
+            case "pctParent": {
+                const parentId = rowMeta[ri].native?.parentId;
+                const pi = parentId !== undefined ? indexByRowId.get(parentId) : undefined;
+                return div(v, pi !== undefined ? displayValue(pi, ci).value : colTotal(ci));
+            }
+            case "ytd": {
+                if (isTotal || isBalanceRow(ri)) return undefined;
+                const list = measureCols(vsi);
+                const at = list.indexOf(ci);
+                if (at < 0) return undefined;
+                const y = parsePeriod((c.periodKey ?? "").split(PATH_SEP)).year;
+                let sum = 0;
+                let any = false;
+                for (let k = 0; k <= at; k++) {
+                    const ck = columns[list[k]];
+                    if (y !== undefined && parsePeriod((ck.periodKey ?? "").split(PATH_SEP)).year !== y) continue;
+                    const val = displayValue(ri, list[k]).value;
+                    if (val !== null) {
+                        sum += val;
+                        any = true;
+                    }
+                }
+                return any ? sum : null;
+            }
+            case "mm3": {
+                if (isTotal) return undefined;
+                const list = measureCols(vsi);
+                const at = list.indexOf(ci);
+                if (at < 0) return undefined;
+                const vals = list
+                    .slice(Math.max(0, at - 2), at + 1)
+                    .map(k => displayValue(ri, k).value)
+                    .filter((x): x is number => x !== null);
+                return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+            }
+            default:
+                return undefined;
+        }
+    };
+    if (showAsPct) {
+        columns.forEach(c => {
+            if (c.kind === "data" && !c.isSubtotal && c.valueSourceIndex >= 0 && c.measureFormat?.type !== "percent" && (!c.derived || c.derived.type === "total")) {
+                c.showAsPercent = true;
+            }
+        });
+        displayCols.forEach(c => {
+            const base = columns[colIndexById.get(c.id) ?? -1];
+            if (base?.showAsPercent) c.showAsPercent = true;
+        });
+    }
 
     const rows: ProcessedRow[] = engineRows.map((er, ri) => {
         const { def, native } = rowMeta[ri];
@@ -1368,13 +1573,34 @@ export function processMatrix(
                 const t = col.derived.type;
                 const v = t === "av" ? verticalOf(ri, si) : horizontalOf(ri, si, t === "yoy" ? "yoy" : "previous");
                 const text = v === null ? "" : (t !== "av" ? arrow(v) : "") + formatNumber(v, pctFormat, locale);
-                return { raw: v, display: v, text };
+                return t !== "av" && isNeutral(v) ? { raw: v, display: v, text, neutral: true } : { raw: v, display: v, text };
+            }
+            // Cenários: ΔPL / ΔPY (absoluto e %).
+            if (col.derived?.type === "dpl" || col.derived?.type === "dplp" || col.derived?.type === "dpy" || col.derived?.type === "dpyp") {
+                const si = colIndexById.get(col.derived.sourceId ?? "") ?? -1;
+                if (si < 0 || rowIsPercent) return { raw: null, display: null, text: "" };
+                const t = col.derived.type;
+                const other = counterpart(si, t === "dpl" || t === "dplp" ? "pl" : "py");
+                if (other === null) return { raw: null, display: null, text: "" };
+                const cur = displayValue(ri, si).value;
+                const base = displayValue(ri, other).value;
+                if (cur === null || base === null) return { raw: null, display: null, text: "" };
+                const diff = cur - base;
+                if (t === "dpl" || t === "dpy") {
+                    const f = resolveFormat(columns[si], style.format);
+                    const text = (diff > 0 ? "+" : "") + formatNumber(diff, { ...f, negative: "minus" }, locale);
+                    return { raw: diff, display: diff, text };
+                }
+                const pct = base === 0 ? null : diff / Math.abs(base);
+                const text = pct === null ? "" : arrow(pct) + formatNumber(pct, pctFormat, locale);
+                return isNeutral(pct) ? { raw: pct, display: pct, text, neutral: true } : { raw: pct, display: pct, text };
             }
             const colIdx = colIndexById.get(col.id)!;
             const dv = displayValue(ri, colIdx);
             if (dv.error) return { raw: null, display: null, error: dv.error, text: dv.error };
-            const display = dv.value;
-            const fmt0: NumberFormatSpec = resolveFormat(col, style.format);
+            const shown = showAsValue(ri, colIdx, dv.value);
+            const display = shown === undefined ? dv.value : shown;
+            const fmt0: NumberFormatSpec = shown !== undefined && showAsPct ? pctFormat : resolveFormat(col, style.format);
             let fmt: NumberFormatSpec = style.negativeStyle ? { ...fmt0, negative: style.negativeStyle } : fmt0;
             if (fmt.type !== "percent") {
                 if (style.prefix !== undefined) fmt = { ...fmt, prefix: style.prefix };
@@ -1512,6 +1738,8 @@ export function processMatrix(
         warnings: Array.from(new Set(warnings)),
         periods,
         yearGroup,
+        collapsedYears: collapsedOut,
+        showAs: options.showAs && options.showAs !== "value" ? options.showAs : undefined,
         stacked,
         hasAdjustments: adjustments.length > 0,
         totalizers: isMatrix ? [] : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols),
