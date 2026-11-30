@@ -1218,7 +1218,8 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             let w = startW;
                             document.body.classList.add("mx-resizing");
                             const move = (ev: MouseEvent): void => {
-                                w = Math.max(40, Math.round(startW + ev.clientX - startX));
+                                // 1ª coluna (contas/grupos) não fica menor que 90 px; as demais, 40 px.
+                                w = Math.max(c.id === visibleCols[0]?.id ? 90 : 40, Math.round(startW + ev.clientX - startX));
                                 setLocalWidths(prev => {
                                     const n = { ...prev };
                                     targets.forEach(id => (n[id] = w));

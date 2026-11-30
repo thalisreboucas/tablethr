@@ -548,7 +548,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                     let w = Math.round(startW);
                     document.body.classList.add("mx-resizing");
                     const move = (ev: MouseEvent): void => {
-                        w = Math.max(40, Math.round(startW + ev.clientX - startX));
+                        w = Math.max(key === "__label" ? 90 : 40, Math.round(startW + ev.clientX - startX));
                         setLiveW(prev => (all ? { __all: w } : { ...prev, [k]: w }));
                     };
                     const up = (): void => {
@@ -563,6 +563,23 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                 }}
             />
         ) : null;
+
+    // Larguras das colunas (também somadas para a largura da tabela: com "max-content" o
+    // conteúdo do cabeçalho alargava a coluna e não deixava estreitar).
+    const labelColW = (liveW.__label ?? props.widths?.__label ?? theme.labelWidth ?? LABEL_WIDTH) as number;
+    const colBase = (theme.columnWidth ?? DEFAULT_COL_WIDTH) as number;
+    const colW = (c: ColumnModel): number =>
+        (liveW[c.id] ??
+            props.widths?.[c.id] ??
+            liveW.__all ??
+            props.widths?.__all ??
+            c.style.width ??
+            (c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy"
+                ? Math.round(colBase * 0.62)
+                : c.kind === "data" && (model.stackedCount ?? 0) > 1
+                  ? Math.max(colBase, 70 + (model.stackedCount ?? 0) * 62)
+                  : colBase)) as number;
+    const tableW = labelColW + model.columns.reduce((a, c) => a + colW(c), 0);
 
     if (model.isEmpty) {
         return (
@@ -607,26 +624,11 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                 if (e.target === e.currentTarget) props.onBackgroundClick?.();
             }}
         >
-            <table className={`fs-table${props.boldAnalysis !== false ? " fs-bold-analysis" : ""}`} role="grid">
+            <table className={`fs-table${props.boldAnalysis !== false ? " fs-bold-analysis" : ""}`} role="grid" style={{ width: tableW }}>
                 <colgroup>
-                    <col style={{ width: liveW.__label ?? props.widths?.__label ?? theme.labelWidth ?? LABEL_WIDTH }} />
+                    <col style={{ width: labelColW }} />
                     {model.columns.map(c => (
-                        <col
-                            key={c.id}
-                            style={{
-                                width:
-                                    liveW[c.id] ??
-                                    props.widths?.[c.id] ??
-                                    liveW.__all ??
-                                    props.widths?.__all ??
-                                    c.style.width ??
-                                    (c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy"
-                                        ? Math.round((theme.columnWidth ?? DEFAULT_COL_WIDTH) * 0.62)
-                                        : c.kind === "data" && (model.stackedCount ?? 0) > 1
-                                        ? Math.max(theme.columnWidth ?? DEFAULT_COL_WIDTH, 70 + (model.stackedCount ?? 0) * 62)
-                                        : theme.columnWidth ?? DEFAULT_COL_WIDTH)
-                            }}
-                        />
+                        <col key={c.id} style={{ width: colW(c) }} />
                     ))}
                 </colgroup>
                 <thead>
