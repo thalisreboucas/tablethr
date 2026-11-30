@@ -578,7 +578,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             }}
         >
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
-            {showFilter || topDrill || (analysisToggles && !isMatrix && !bsSides) || (hasTree && !mxTable) || model.hasAdjustments ? (
+            {showFilter || topTools || (hasTree && !mxTable) ? (
                 <div className={`fs-topline fs-bar fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}${narrow ? " fs-topline-narrow" : ""}`}>
                     {showFilter ? (
                         <PeriodFilter

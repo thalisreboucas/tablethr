@@ -390,6 +390,7 @@ export class Visual implements IVisual {
                 this.loadingMore = this.host.fetchMoreData(true);
             } else {
                 this.loadingMore = false;
+                if (incoming && DRILL_DISABLED) this.autoExpand();
             }
             if (this.dataView) {
                 this.formattingSettings = this.formattingSettingsService.populateFormattingSettingsModel(
@@ -502,8 +503,38 @@ export class Visual implements IVisual {
      * aparecem assim mesmo: ↑ quando há mais de um nível na tela, ↓ sempre.
      */
     private drillState(): DrillInfo | null {
-        // Drill do Power BI desligado: o agrupamento é feito pelos botões do próprio visual (Mês/Ano, Expandir/Recolher).
-        if (DRILL_DISABLED) return null;
+        // Botões de drill desligados na barra: o agrupamento é feito pelos botões do próprio visual
+        // (Mês/Ano, Expandir/Recolher). O visual desce sozinho até o último nível (autoExpand).
+        return DRILL_DISABLED ? null : this.rawDrillState();
+    }
+
+    /** Último nº de níveis em que já pedimos para descer (evita pedir de novo em loop). */
+    private autoDrillAt: Record<string, number> = {};
+
+    /**
+     * Desce sozinho até o último nível nas linhas e nas colunas, para o visual
+     * receber Ano › Mês e todas as contas e agrupar dentro dele.
+     * Corrige relatórios que ficaram salvos num nível de cima (ex.: só Ano / só Macro).
+     */
+    private autoExpand(): void {
+        const info = this.rawDrillState();
+        if (!info) return;
+        for (const role of ["columns", "rows"] as DrillRole[]) {
+            const d = info[role];
+            if (!d || d.inferred || !d.canDown) continue;
+            const n = d.levels.length;
+            if (this.autoDrillAt[role] === n) continue;
+            this.autoDrillAt[role] = n;
+            try {
+                this.host.drill({ roleName: role, drillType: powerbi.DrillType.Down } as powerbi.DrillArgs);
+            } catch {
+                // Host sem a API de drill.
+            }
+            return; // um eixo por update; o próximo update cuida do outro
+        }
+    }
+
+    private rawDrillState(): DrillInfo | null {
         const roles = this.dataView?.metadata?.dataRoles;
         const matrix = this.dataView?.matrix;
         if (!matrix || roles?.isDrillDisabled) return null;
