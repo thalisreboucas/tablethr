@@ -77,6 +77,8 @@ export interface HostBridge {
     saveViews: (views: SavedView[]) => void;
     /** Desliga o selo "Dados recebidos" (painel Editar tabela). */
     hideDataInfo: () => void;
+    /** Liga "Subtotais de linha" (consulta) no relatório. */
+    enableRowSubtotals?: () => void;
     /** Grava as larguras das colunas do Financeiro. */
     saveWidths: (widths: Record<string, number>) => void;
     select: (row: ProcessedRow, multi: boolean) => void;
@@ -172,6 +174,9 @@ export interface FinancialStudioAppProps {
 /** Matriz: análises do demonstrativo desligadas. */
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
+/** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
+const VISUAL_VERSION = "1.87";
+
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null; onHide?: () => void }> = ({ periods, model, drill, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const label = (p: PeriodInfo | undefined): string =>
@@ -181,8 +186,8 @@ const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?:
     const rows = model.rows.filter(r => r.kind === "native").length;
     return (
         <div className="fs-datainfo" title="Aparece só no modo de edição">
-            Dados recebidos: {datedPeriods.length ? `${label(datedPeriods[0])} → ${label(datedPeriods[datedPeriods.length - 1])} · ` : "sem datas em Colunas · "}
-            {dataCols} colunas · {rows} linhas recebidas (com subtotais)
+            v{VISUAL_VERSION} · Dados recebidos: {datedPeriods.length ? `${label(datedPeriods[0])} → ${label(datedPeriods[datedPeriods.length - 1])} · ` : "sem datas em Colunas · "}
+            {dataCols} colunas · {rows} linhas recebidas ({model.rowSubtotalsMissing ? "sem subtotais de linha: grupos somados pelo visual" : "com subtotais"})
             {onHide ? (
                 <button type="button" className="fs-datainfo-x" title="Esconder este selo (volta em Formatar › Editar tabela › Mostrar Dados recebidos)" onClick={onHide}>
                     ×
@@ -521,6 +526,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
 
     // ---- Larguras das colunas (Financeiro / Balanço em tabela) ----
     const [widthsLocal, setWidthsLocal] = React.useState<Record<string, number> | null>(null);
+    // Larguras novas vindas do relatório (desfazer, indicador): descarta a cópia local.
+    React.useEffect(() => setWidthsLocal(null), [savedWidths]);
     const finWidths = widthsLocal ?? savedWidths ?? {};
     const changeWidth = (key: string, w: number | null, all?: boolean): void => {
         const next = { ...finWidths };
@@ -874,6 +881,17 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                 <div className="fs-yoy-warn">
                     <b>YoY sem dados:</b> o relatório não trouxe o ano anterior às colunas. Tire o filtro de ano da página/relatório (ou inclua o ano anterior) para o
                     visual comparar; o filtro de Ano da barra do visual pode continuar no ano atual.
+                </div>
+            ) : null}
+            {model.rowSubtotalsMissing && canEdit && !studioOpen ? (
+                <div className="fs-yoy-warn">
+                    <b>Subtotais de linha desligados:</b> o Power BI não mandou o total de cada grupo, então o visual está somando as contas. Linhas que a
+                    medida calcula no grupo (EBITDA, Lucro Bruto...) só aparecem com os subtotais ligados.{" "}
+                    {bridge.enableRowSubtotals ? (
+                        <button type="button" className="fs-link-btn" onClick={() => bridge.enableRowSubtotals?.()}>
+                            Ligar subtotais de linha
+                        </button>
+                    ) : null}
                 </div>
             ) : null}
             {studioCapable && !studioOpen && showEditButton ? (

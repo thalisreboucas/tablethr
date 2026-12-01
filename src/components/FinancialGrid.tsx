@@ -450,7 +450,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
             >
                 <td
                     className="fs-cell fs-pin fs-label"
-                    style={{ paddingLeft: 8 + (st.indent ?? 0) * 16 }}
+                    style={{ paddingLeft: 8 + (st.indent ?? 0) * 16 + (st.indentPx ?? 0) }}
                     onMouseMove={e => props.onCellHover?.(row, null, null, e)}
                     onMouseLeave={() => props.onCellLeave?.()}
                 >
@@ -570,8 +570,8 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
     const colBase = (theme.columnWidth ?? DEFAULT_COL_WIDTH) as number;
     const colW = (c: ColumnModel): number =>
         (liveW[c.id] ??
-            props.widths?.[c.id] ??
             liveW.__all ??
+            props.widths?.[c.id] ??
             props.widths?.__all ??
             c.style.width ??
             (c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy"

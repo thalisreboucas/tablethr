@@ -849,6 +849,21 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                         </option>
                                     ))}
                                 </select>
+                                <span className="fs-inline-label" title="Espaço extra à esquerda do nome, em pixels">+</span>
+                                <input
+                                    type="number"
+                                    className="fs-input fs-input-sm fs-input-px"
+                                    min={0}
+                                    max={300}
+                                    step={1}
+                                    value={st.indentPx ?? 0}
+                                    title="Espaço extra à esquerda do nome, em pixels"
+                                    onChange={e => {
+                                        const v = Math.max(0, Math.min(300, Math.round(Number(e.target.value) || 0)));
+                                        patchRowStyle(row, { indentPx: v || undefined });
+                                    }}
+                                />
+                                <span className="fs-inline-label">px</span>
                             </div>
                         </Prop>
                         <Prop label="Letra">

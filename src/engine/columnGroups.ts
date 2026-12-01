@@ -16,6 +16,15 @@ import DataViewMatrixNode = powerbi.DataViewMatrixNode;
  * Se as colunas vierem por dia/trimestre (ou data crua), agrupa em Ano › Mês.
  * Soma os valores (fluxos: DRE/DFC) ou pega o último (saldos: Balanço).
  */
+/** Último texto não vazio entre as colunas agrupadas. */
+export function lastText(texts: (string | null)[], idx: number[]): string | null {
+    for (let k = idx.length - 1; k >= 0; k--) {
+        const t = texts[idx[k]];
+        if (t) return t;
+    }
+    return null;
+}
+
 export function groupColumnsByMonth(
     dataCols: DataColumnInfo[],
     natives: NativeRow[],
@@ -51,7 +60,11 @@ export function groupColumnsByMonth(
         }
         groups.set(key, g);
     });
-    const alreadyMonthly = Array.from(groups.values()).every(g => g.idx.length === 1) && usable.every(x => x.parts.length <= 2);
+    // Coluna de Data (dd/mm/aaaa): sempre vira Ano › Mês, mesmo com uma data só por mês
+    // (ex.: lançamentos sempre no dia 1º); senão o cabeçalho mostraria "01/01/2026".
+    const dayLevel = usable.some(x => x.parts.some(p => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(String(p).trim())));
+    const alreadyMonthly =
+        !dayLevel && Array.from(groups.values()).every(g => g.idx.length === 1) && usable.every(x => x.parts.length <= 2);
     if (alreadyMonthly) return { dataCols, natives, grouped: false };
 
     const ordered = Array.from(groups.values()).sort((a, b) => a.year - b.year || a.month - b.month || a.vsi - b.vsi);
@@ -75,7 +88,9 @@ export function groupColumnsByMonth(
             if (!vals.length) return null;
             return mode === "last" ? vals[vals.length - 1] : vals.reduce((a, b) => a + b, 0);
         });
-        return { ...n, values, hasValues: n.hasValues || values.some(v => v !== null) };
+        // Medidas de texto: o último texto do mês (antes ficavam nas posições antigas das colunas).
+        const texts = n.texts ? ordered.map(g => lastText(n.texts!, g.idx)) : undefined;
+        return { ...n, values, hasValues: n.hasValues || values.some(v => v !== null), texts };
     });
     return { dataCols: newCols, natives: newNatives, grouped: true };
 }

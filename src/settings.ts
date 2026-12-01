@@ -158,6 +158,13 @@ const ORDER_ITEMS: powerbi.IEnumMember[] = [
     { value: "chrono", displayName: "Cronológica (mais antigo primeiro)" }
 ];
 
+const MONTH_LABEL_ITEMS: powerbi.IEnumMember[] = [
+    { value: "full", displayName: "Nome completo (janeiro)" },
+    { value: "short", displayName: "3 letras (jan)" },
+    { value: "shortYear", displayName: "3 letras com ano (jan/26)" },
+    { value: "number", displayName: "Número (01)" }
+];
+
 const TOTAL_ITEMS: powerbi.IEnumMember[] = [
     { value: "auto", displayName: "Automático pelo tipo" },
     { value: "none", displayName: "Não exibir" },
@@ -257,6 +264,19 @@ class LayoutCardSettings extends FormattingSettingsCard {
         value: ORDER_ITEMS[0]
     });
 
+    monthLabel = new formattingSettings.ItemDropdown({
+        name: "monthLabel",
+        displayName: "Nome do mês nas colunas",
+        items: MONTH_LABEL_ITEMS,
+        value: MONTH_LABEL_ITEMS[0]
+    });
+
+    monthCapital = new formattingSettings.ToggleSwitch({
+        name: "monthCapital",
+        displayName: "Mês com inicial maiúscula (Janeiro / Jan)",
+        value: false
+    });
+
     periodPicker = new formattingSettings.ToggleSwitch({
         name: "periodPicker",
         displayName: "Filtro de Ano e Mês (pela Data)",
@@ -326,6 +346,8 @@ class LayoutCardSettings extends FormattingSettingsCard {
         this.openState,
         this.groupYears,
         this.columnOrder,
+        this.monthLabel,
+        this.monthCapital,
         this.periodPicker,
         this.showCharts,
         this.balanceView,
@@ -766,6 +788,13 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
 
     public get yearsDescending(): boolean {
         return this.layout.yearsDescending.value !== false;
+    }
+
+    public get monthLabel(): { style: "full" | "short" | "shortYear" | "number"; capitalize: boolean } {
+        return {
+            style: pick(MONTH_LABEL_ITEMS, this.layout.monthLabel.value, "full") as "full" | "short" | "shortYear" | "number",
+            capitalize: !!this.layout.monthCapital.value
+        };
     }
 
     public get columnOrder(): ColumnOrder {

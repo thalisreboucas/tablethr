@@ -90,6 +90,7 @@ export function normalizeSpec(input: unknown): SpecValidation {
                 const preset = (PRESETS as string[]).includes(str(s.preset)) ? (s.preset as RowStylePreset) : "normal";
                 def.style = { preset };
                 if (typeof s.indent === "number") def.style.indent = Math.max(0, Math.min(5, Math.trunc(s.indent)));
+                if (typeof s.indentPx === "number" && isFinite(s.indentPx) && s.indentPx > 0) def.style.indentPx = Math.min(300, Math.round(s.indentPx));
                 if (typeof s.bold === "boolean") def.style.bold = s.bold;
                 if (typeof s.italic === "boolean") def.style.italic = s.italic;
                 if (typeof s.textColor === "string") def.style.textColor = s.textColor;

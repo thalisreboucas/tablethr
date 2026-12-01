@@ -46,6 +46,8 @@ export interface DeviationRule {
 export interface RowStyle {
     preset: RowStylePreset;
     indent?: number;
+    /** Espaço extra à esquerda do nome, em px (somado ao recuo por nível). */
+    indentPx?: number;
     bold?: boolean;
     italic?: boolean;
     textColor?: string;
@@ -276,6 +278,8 @@ export interface ProcessOptions {
     yearsDescending?: boolean;
     /** Ordem das colunas de período. */
     columnOrder?: ColumnOrder;
+    /** Nome do mês no cabeçalho: janeiro · jan · jan/26 · 01. */
+    monthLabel?: { style: "full" | "short" | "shortYear" | "number"; capitalize: boolean };
 }
 
 export interface PeriodInfo {
@@ -502,10 +506,14 @@ export interface ProcessedModel {
     /** Todas as colunas, inclusive ocultas (para o Studio e o motor). */
     allColumns: ColumnModel[];
     headerRows: HeaderCell[][];
+    /** Nome do mês no cabeçalho (também usado na exportação). */
+    monthLabel?: { style: "full" | "short" | "shortYear" | "number"; capitalize: boolean };
     rows: ProcessedRow[];
     rowLevelNames: string[];
     isEmpty: boolean;
     warnings: string[];
+    /** O Power BI não mandou os subtotais de linha: os grupos foram somados pelo visual. */
+    rowSubtotalsMissing?: boolean;
     /** Períodos disponíveis para o seletor (ordem das colunas). */
     periods: PeriodInfo[];
     /** Agrupar colunas por Ano: "available" = há meses para agrupar; "grouped" = agrupado agora. */

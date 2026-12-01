@@ -230,3 +230,95 @@ test("[11] Faixa neutra: variação pequena fica neutra", () => {
     assert.equal(model.rows.find(r => r.label === "R").cells[ci].neutral, true);
     assert.ok(!model.rows.find(r => r.label === "S").cells[ci].neutral);
 });
+
+test("Subtotais de linha desligados: grupos recebem a soma das contas", () => {
+    // Igual à DRE com 'Subtotais de linha' desligado: só as contas (2º nível) têm valor.
+    const m = build({ rows: [["x", () => 0]] });
+    const nCols = 6; // 2026 jan-mar + 2025 jan-mar
+    const leaf = (l, base) => ({ level: 1, value: l, levelValues: [{ value: l }],
+        values: Object.fromEntries(Array.from({ length: nCols }, (_, i) => [i, { value: base + i, valueSourceIndex: 0 }])) });
+    m.rows = {
+        levels: [{ sources: [{ displayName: "Linhas_DRE" }] }, { sources: [{ displayName: "DRE_ContaContabil" }] }],
+        root: { children: [
+            { level: 0, value: "Receita Líquida", levelValues: [{ value: "Receita Líquida" }], children: [leaf("(+) Cartão", 100), leaf("(+) Dinheiro", 10)] },
+            { level: 0, value: "(-) Deduções", levelValues: [{ value: "(-) Deduções" }], children: [leaf("(-) Impostos", -20)] }
+        ] }
+    };
+    const model = run(m, { totalColumn: "none" });
+    assert.equal(model.rowSubtotalsMissing, true);
+    const t = table(model);
+    assert.equal(t.rows["Receita Líquida"][t.col("2026/janeiro")], 110);
+    assert.equal(t.rows["(-) Deduções"][t.col("2026/janeiro")], -20);
+    assert.equal(t.rows["(+) Cartão"][t.col("2026/janeiro")], 100);
+});
+
+test("Subtotais de linha chegando: não soma por cima do valor da medida", () => {
+    const m = build({ rows: [["x", () => 0]] });
+    const vals = v => Object.fromEntries(Array.from({ length: 6 }, (_, i) => [i, { value: v, valueSourceIndex: 0 }]));
+    m.rows = {
+        levels: [{ sources: [{ displayName: "Grupo" }] }, { sources: [{ displayName: "Conta" }] }],
+        root: { children: [
+            { level: 0, value: "EBITDA", levelValues: [{ value: "EBITDA" }], values: vals(999), children: [
+                { level: 1, value: "a", levelValues: [{ value: "a" }], values: vals(1) }] },
+            { level: 0, value: "Grupo sem valor", levelValues: [{ value: "Grupo sem valor" }], children: [
+                { level: 1, value: "b", levelValues: [{ value: "b" }], values: vals(5) }] }
+        ] }
+    };
+    const model = run(m, { totalColumn: "none" });
+    assert.ok(!model.rowSubtotalsMissing);
+    const t = table(model);
+    assert.equal(t.rows["EBITDA"][t.col("2026/janeiro")], 999);
+});
+
+test("Data em Colunas com um dia por mês: cabeçalho vira Ano › Mês", () => {
+    const m = build({ rows: [["Receita", () => 10]] });
+    const dates = ["2026-01-01", "2026-02-01", "2026-03-01"].map(d => new Date(d + "T12:00:00"));
+    m.columns = { levels: [{ sources: [{ displayName: "Date" }] }], root: { children: dates.map(d => ({ level: 0, value: d, levelValues: [{ value: d }] })) } };
+    m.rows.root.children[0].values = Object.fromEntries(dates.map((_, i) => [i, { value: 10 * (i + 1), valueSourceIndex: 0 }]));
+    const t = table(run(m, { totalColumn: "none" }));
+    assert.deepEqual(t.heads, ["2026/janeiro", "2026/fevereiro", "2026/março"]);
+    assert.equal(t.rows["Receita"][t.col("2026/fevereiro")], 20);
+});
+
+test("Nome do mês no cabeçalho: completo, 3 letras, com ano e número", () => {
+    const m = build({ years: [2026], rows: [["Receita", () => 10]] });
+    const heads = opts => run(m, { totalColumn: "none", monthLabel: opts }).headerRows.map(r => r.map(c => c.label));
+    assert.deepEqual(heads(undefined)[1], ["janeiro", "fevereiro", "março"]);
+    assert.deepEqual(heads({ style: "short", capitalize: false })[1], ["jan", "fev", "mar"]);
+    assert.deepEqual(heads({ style: "short", capitalize: true })[1], ["Jan", "Fev", "Mar"]);
+    assert.deepEqual(heads({ style: "shortYear", capitalize: false })[1], ["jan/26", "fev/26", "mar/26"]);
+    assert.deepEqual(heads({ style: "number", capitalize: false })[1], ["01", "02", "03"]);
+    assert.deepEqual(heads({ style: "full", capitalize: true })[1], ["Janeiro", "Fevereiro", "Março"]);
+    assert.deepEqual(heads({ style: "short", capitalize: false })[0], ["2026"]);
+});
+
+test("Recuo em px na linha: gravado no spec (0 a 300)", () => {
+    const { normalizeSpec } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "specStore.js"));
+    const spec = normalizeSpec({ rows: { "n:Receita": { style: { preset: "normal", indentPx: 12.4 } }, "n:Outra": { style: { preset: "normal", indentPx: 999 } } } }).spec;
+    const s = JSON.stringify(spec);
+    assert.ok(s.includes('"indentPx":12'), s);
+    assert.ok(s.includes('"indentPx":300'), s);
+});
+
+test("Medida de texto com Data em Colunas: texto fica no mês certo", () => {
+    const m = build({ rows: [["Status", () => null]] });
+    const dates = ["2026-01-05", "2026-01-20", "2026-02-03"].map(d => new Date(d + "T12:00:00"));
+    m.columns = { levels: [{ sources: [{ displayName: "Date" }] }], root: { children: dates.map(d => ({ level: 0, value: d, levelValues: [{ value: d }] })) } };
+    m.rows.root.children[0].values = { 0: { value: "Aberto", valueSourceIndex: 0 }, 2: { value: "Pago", valueSourceIndex: 0 } };
+    const model = run(m, { totalColumn: "none" });
+    const heads = model.columns.map(c => c.path.join("/"));
+    const row = model.rows.find(r => r.label === "Status");
+    assert.equal(row.cells[heads.indexOf("2026/janeiro")].text, "Aberto");
+    assert.equal(row.cells[heads.indexOf("2026/fevereiro")].text, "Pago");
+});
+
+test("Medida de texto com colunas agrupadas por ano: texto fica no ano certo", () => {
+    const m = build({ years: [2026, 2025], rows: [["Status", () => null]] });
+    // colunas: 2026 jan-mar (0..2), 2025 jan-mar (3..5)
+    m.rows.root.children[0].values = { 1: { value: "A26", valueSourceIndex: 0 }, 4: { value: "A25", valueSourceIndex: 0 } };
+    const model = run(m, { totalColumn: "none", groupYears: true });
+    const heads = model.columns.map(c => c.path.join("/"));
+    const row = model.rows.find(r => r.label === "Status");
+    assert.equal(row.cells[heads.indexOf("2026")].text, "A26");
+    assert.equal(row.cells[heads.indexOf("2025")].text, "A25");
+});

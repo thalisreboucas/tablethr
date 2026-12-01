@@ -96,3 +96,38 @@ export function previousYearKey(key: string): string | null {
     }
     return null;
 }
+
+/** Como o nome do mês aparece no cabeçalho das colunas. */
+export type MonthLabelStyle = "full" | "short" | "shortYear" | "number";
+export interface MonthLabelOptions {
+    style: MonthLabelStyle;
+    capitalize: boolean;
+}
+
+const FULL_NORM = MONTH_NAMES.map(stripAccents);
+
+/**
+ * Reescreve um rótulo de mês ("janeiro" ou "jan") no estilo escolhido:
+ * janeiro · jan · jan/26 · 01 (com ou sem a primeira letra maiúscula).
+ * Rótulos que não são mês (ano, "Total 2026"...) voltam sem mudança.
+ */
+export function formatMonthLabel(label: string, opts: MonthLabelOptions | undefined, yearLabel?: string): string {
+    if (!opts || (opts.style === "full" && !opts.capitalize)) return label;
+    const norm = stripAccents(String(label).trim().toLowerCase().replace(/\.$/, ""));
+    let m = FULL_NORM.indexOf(norm);
+    if (m < 0) m = MON_SHORT.indexOf(norm);
+    if (m < 0) return label;
+    const cap = (t: string): string => (opts.capitalize ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+    switch (opts.style) {
+        case "short":
+            return cap(MON_SHORT[m]);
+        case "shortYear": {
+            const y = /(?:^|\D)((?:19|20)(\d{2}))(?:\D|$)/.exec(String(yearLabel ?? ""));
+            return y ? `${cap(MON_SHORT[m])}/${y[2]}` : cap(MON_SHORT[m]);
+        }
+        case "number":
+            return String(m + 1).padStart(2, "0");
+        default:
+            return cap(MONTH_NAMES[m]);
+    }
+}

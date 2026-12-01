@@ -225,6 +225,33 @@
                         "bool": true
                     }
                 },
+                "monthLabel": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "full",
+                                "displayName": "Nome completo (janeiro)"
+                            },
+                            {
+                                "value": "short",
+                                "displayName": "3 letras (jan)"
+                            },
+                            {
+                                "value": "shortYear",
+                                "displayName": "3 letras com ano (jan/26)"
+                            },
+                            {
+                                "value": "number",
+                                "displayName": "Número (01)"
+                            }
+                        ]
+                    }
+                },
+                "monthCapital": {
+                    "type": {
+                        "bool": true
+                    }
+                },
                 "columnOrder": {
                     "type": {
                         "enumeration": [

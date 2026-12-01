@@ -184,6 +184,7 @@ export class Visual implements IVisual {
                     monthGrouping: fs.statementType === "balance" ? "last" : fs.statementType === "dre" ? "sum" : null,
                     yearsDescending: fs.yearsDescending,
                     columnOrder: fs.columnOrder,
+                    monthLabel: fs.monthLabel,
                     visiblePeriods,
                     applyAdjustments: flags?.adjustments !== false
                 });
@@ -247,6 +248,17 @@ export class Visual implements IVisual {
                 });
                 this.host.persistProperties({
                     merge: [{ objectName: "analysis", selector: null as unknown as powerbi.data.Selector, properties: props }]
+                });
+            },
+            enableRowSubtotals: () => {
+                this.host.persistProperties({
+                    merge: [
+                        {
+                            objectName: "subTotals",
+                            selector: null as unknown as powerbi.data.Selector,
+                            properties: { rowSubtotals: true, rowSubtotalsPerLevel: false }
+                        }
+                    ]
                 });
             },
             hideDataInfo: () => {

@@ -4,6 +4,7 @@
 
 import { ColumnModel, ProcessedModel } from "../types/financialTypes";
 import { ExportTable, plainText } from "./exportTable";
+import { formatMonthLabel } from "../engine/periods";
 
 export const isPercentColumn = (c: ColumnModel): boolean =>
     c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy" || c.measureFormat?.type === "percent";
@@ -16,7 +17,7 @@ export function exportFromModel(model: ProcessedModel, title: string): ExportTab
         columns: [
             { header: [plainText(first)], kind: "text" },
             ...model.columns.map(c => ({
-                header: c.path.map(plainText),
+                header: c.path.map((p, i) => plainText(formatMonthLabel(p, model.monthLabel, c.path[i - 1]))),
                 kind: isPercentColumn(c) ? ("percent" as const) : ("number" as const),
                 decimals: Math.max(0, Math.min(2, c.measureFormat?.decimals ?? 0))
             }))
@@ -28,7 +29,8 @@ export function exportFromModel(model: ProcessedModel, title: string): ExportTab
                     const cell = r.cells[i];
                     return cell && cell.display !== null && cell.display !== undefined && !cell.error ? cell.display : null;
                 })],
-                level: r.depth ?? 0,
+                // Recuo escolhido no Studio (padrão = nível da conta).
+                level: r.style.indent ?? r.depth ?? 0,
                 bold: !!r.style.bold,
                 kind: r.style.preset === "total" ? ("total" as const) : r.hasChildren ? ("group" as const) : ("row" as const)
             }))

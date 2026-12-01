@@ -27,6 +27,8 @@ export interface NativeRow {
     pathValues?: powerbi.PrimitiveValue[];
     /** Valores que não são números (medidas de texto, datas). */
     texts?: (string | null)[];
+    /** Grupo sem subtotal do Power BI: valores somados das filhas pelo visual. */
+    rolledUp?: boolean;
 }
 
 export interface DataColumnInfo {

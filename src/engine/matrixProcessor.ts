@@ -22,9 +22,9 @@ import {
 import { formatNumber, parseFormatString } from "./formatter";
 import { EngineRow, GridEvaluator } from "./formulaEngine";
 import { DataColumnInfo, NativeRow } from "./engineTypes";
-import { PATH_SEP, parsePeriod, previousYearKey } from "./periods";
+import { PATH_SEP, parsePeriod, previousYearKey, formatMonthLabel, MonthLabelOptions } from "./periods";
 import { aggregate, averageOfPeriods, weightedAverage } from "./aggregates";
-import { groupColumnsByMonth, planPartialYearGroups, planYearGroups, sortColumnsChronologically } from "./columnGroups";
+import { groupColumnsByMonth, lastText, planPartialYearGroups, planYearGroups, sortColumnsChronologically } from "./columnGroups";
 
 /** Mantido aqui para quem já importava do motor. */
 export { parsePeriod } from "./periods";
@@ -268,6 +268,60 @@ function extractRows(
 }
 
 // ---------------------------------------------------------------------------
+// Subtotais de linha ausentes
+// ---------------------------------------------------------------------------
+
+export const ROW_SUBTOTALS_WARNING =
+    "Subtotais de linha: o Power BI não mandou o total dos grupos; o visual somou as contas de cada grupo.";
+
+/**
+ * Com "Subtotais de linha" desligado, o Power BI só manda valor no último nível: os grupos
+ * (ex.: linhas da DRE acima das contas) chegam vazios e a tabela recolhida fica em branco.
+ * Quando nenhum grupo trouxe valor, soma as filhas (de baixo para cima), sem somar percentuais.
+ * Devolve true quando precisou somar.
+ */
+export function rollUpMissingSubtotals(rows: NativeRow[], additive: boolean[]): boolean {
+    const parents = rows.filter(r => r.hasChildren && r.id !== TOTAL_ROW_ID);
+    if (!parents.length) return false;
+    // Algum grupo veio com número: os subtotais estão chegando (vazio ali é do cálculo da medida).
+    if (parents.some(p => p.values.some(v => v !== null && v !== undefined))) return false;
+    const kids = new Map<string, NativeRow[]>();
+    rows.forEach(r => {
+        if (!r.parentId) return;
+        const list = kids.get(r.parentId) ?? [];
+        list.push(r);
+        kids.set(r.parentId, list);
+    });
+    let any = false;
+    parents
+        .slice()
+        .sort((a, b) => b.depth - a.depth)
+        .forEach(p => {
+            const children = kids.get(p.id) ?? [];
+            const sums = p.values.map((_, i) => {
+                if (additive[i] === false) return null;
+                let sum = 0;
+                let has = false;
+                for (const c of children) {
+                    const v = c.values[i];
+                    if (v !== null && v !== undefined) {
+                        sum += v;
+                        has = true;
+                    }
+                }
+                return has ? sum : null;
+            });
+            if (sums.some(v => v !== null)) {
+                p.values = sums;
+                p.hasValues = true;
+                p.rolledUp = true;
+                any = true;
+            }
+        });
+    return any;
+}
+
+// ---------------------------------------------------------------------------
 // Hierarquia pelo código da conta (1 › 1.1 › 1.1.01)
 // ---------------------------------------------------------------------------
 
@@ -436,8 +490,9 @@ export function mergeOrder(nativeIds: string[], spec: FinancialSpec): string[] {
 // Cabeçalhos agrupados
 // ---------------------------------------------------------------------------
 
-function buildHeaderRows(columns: ColumnModel[]): HeaderCell[][] {
+function buildHeaderRows(columns: ColumnModel[], monthLabel?: MonthLabelOptions): HeaderCell[][] {
     const visible = columns;
+    const fmt = (col: ColumnModel, l: number): string => formatMonthLabel(col.path[l], monthLabel, col.path[l - 1]);
     const depth = Math.max(1, ...visible.map(c => c.path.length));
     const rows: HeaderCell[][] = Array.from({ length: depth }, () => []);
     for (let l = 0; l < depth; l++) {
@@ -450,7 +505,7 @@ function buildHeaderRows(columns: ColumnModel[]): HeaderCell[][] {
                 continue;
             }
             if (l === len - 1) {
-                rows[l].push({ label: col.path[len - 1] ?? col.label, colSpan: 1, rowSpan: depth - l, columnId: col.id });
+                rows[l].push({ label: col.path[len - 1] !== undefined ? fmt(col, len - 1) : col.label, colSpan: 1, rowSpan: depth - l, columnId: col.id });
                 c++;
                 continue;
             }
@@ -463,7 +518,7 @@ function buildHeaderRows(columns: ColumnModel[]): HeaderCell[][] {
             ) {
                 span++;
             }
-            rows[l].push({ label: col.path[l], colSpan: span, rowSpan: 1 });
+            rows[l].push({ label: fmt(col, l), colSpan: span, rowSpan: 1 });
             c += span;
         }
     }
@@ -587,6 +642,12 @@ export function processMatrix(
     const styleLeafIndex = extracted.styleLeafIndex;
     let dataCols = extracted.data;
     let natives = extractRows(matrix, dataCols, styleLeafIndex, host);
+    // Subtotais de linha desligados: soma as contas nos grupos para a tabela recolhida não ficar vazia.
+    const rowSubtotalsMissing = rollUpMissingSubtotals(
+        natives,
+        dataCols.map(dc => parseFormatString(matrix.valueSources?.[dc.valueSourceIndex]?.format)?.type !== "percent")
+    );
+    if (rowSubtotalsMissing) warnings.push(ROW_SUBTOTALS_WARNING);
     {
         const vs0 = matrix.valueSources || [];
         const mc0 = vs0.filter(s => !(s.roles && s.roles["rowStyleField"])).length;
@@ -790,7 +851,9 @@ export function processMatrix(
                 natives = natives.map(n => {
                     const values = group(n.id, n.values);
                     extra.forEach(e => values.push(over(n.id, n.values, e.cur), over(n.id, n.values, e.prev)));
-                    return { ...n, values, hasValues: n.hasValues || values.some(v => v !== null) };
+                    // Medidas de texto: o último texto do ano (as colunas mudaram de posição).
+                    const texts = n.texts ? [...groups.map(idx => lastText(n.texts!, idx)), ...extra.flatMap(() => [null, null])] : undefined;
+                    return { ...n, values, hasValues: n.hasValues || values.some(v => v !== null), texts };
                 });
                 const hiddenCol = (gi: number, role: string): DataColumnInfo => ({
                     leafIndex: -1,
@@ -1739,12 +1802,14 @@ export function processMatrix(
     return {
         columns: displayCols,
         allColumns: columns,
-        headerRows: buildHeaderRows(displayCols),
+        headerRows: buildHeaderRows(displayCols, options.monthLabel),
+        monthLabel: options.monthLabel,
         rows: visibleRows,
         rowLevelNames: (matrix.rows?.levels || []).map(l => (l.sources || []).map(s => s.displayName).join(" / ")),
         measureNames: (matrix.valueSources || []).map(s => s.displayName),
         isEmpty: natives.length === 0 && dataColumnCount === 0,
         warnings: Array.from(new Set(warnings)),
+        rowSubtotalsMissing,
         periods,
         yearGroup,
         collapsedYears: collapsedOut,
