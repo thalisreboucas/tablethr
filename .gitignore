@@ -4,3 +4,6 @@ dist/
 webpack.statistics.*.html
 *.log
 backups/
+
+# arquivos grandes locais
+thr.zip

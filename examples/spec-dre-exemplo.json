@@ -1,0 +1,69 @@
+{
+  "$schema": "financial-studio/v1",
+  "version": 1,
+  "order": [
+    "n:Receita Bruta",
+    "n:Deduções",
+    "rl",
+    "n:Custos",
+    "lb",
+    "n:Despesas Operacionais",
+    "ebitda",
+    "n:Resultado Financeiro",
+    "ll",
+    "mg"
+  ],
+  "rows": {
+    "rl": {
+      "id": "rl",
+      "kind": "calculated",
+      "label": "Receita Líquida",
+      "formula": "[Receita Bruta] + [Deduções]",
+      "style": {
+        "preset": "subtotal"
+      }
+    },
+    "lb": {
+      "id": "lb",
+      "kind": "calculated",
+      "label": "Lucro Bruto",
+      "formula": "[Receita Líquida] + [Custos]",
+      "style": {
+        "preset": "subtotal"
+      }
+    },
+    "ebitda": {
+      "id": "ebitda",
+      "kind": "calculated",
+      "label": "EBITDA",
+      "formula": "[Lucro Bruto] + [Despesas Operacionais]",
+      "style": {
+        "preset": "kpi"
+      }
+    },
+    "ll": {
+      "id": "ll",
+      "kind": "calculated",
+      "label": "Resultado Líquido",
+      "formula": "[EBITDA] + [Resultado Financeiro]",
+      "style": {
+        "preset": "total"
+      }
+    },
+    "mg": {
+      "id": "mg",
+      "kind": "calculated",
+      "label": "Margem líquida %",
+      "formula": "[Resultado Líquido] / [Receita Líquida]",
+      "style": {
+        "preset": "normal",
+        "italic": true,
+        "format": {
+          "type": "percent",
+          "decimals": 1,
+          "negative": "minus"
+        }
+      }
+    }
+  }
+}

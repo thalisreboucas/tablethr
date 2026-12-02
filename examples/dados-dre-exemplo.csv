@@ -1,0 +1,265 @@
+Data;CodGrupo;Grupo;CodConta;Conta;Valor
+2025-01-01;1;Receita Bruta;1.1;Venda de produtos;420000
+2025-01-01;1;Receita Bruta;1.2;Prestação de serviços;189088
+2025-01-01;2;Deduções;2.1;Impostos sobre vendas;-88583
+2025-01-01;2;Deduções;2.2;Devoluções;-9076
+2025-01-01;3;Custos;3.1;Custo dos produtos vendidos;-189009
+2025-01-01;3;Custos;3.2;Custo dos serviços;-57490
+2025-01-01;4;Despesas Operacionais;4.1;Pessoal;-90458
+2025-01-01;4;Despesas Operacionais;4.2;Comerciais;-39498
+2025-01-01;4;Despesas Operacionais;4.3;Administrativas;-28603
+2025-01-01;5;Resultado Financeiro;5.1;Receitas financeiras;6148
+2025-01-01;5;Resultado Financeiro;5.2;Despesas financeiras;-13543
+2025-02-01;1;Receita Bruta;1.1;Venda de produtos;443100
+2025-02-01;1;Receita Bruta;1.2;Prestação de serviços;191660
+2025-02-01;2;Deduções;2.1;Impostos sobre vendas;-85878
+2025-02-01;2;Deduções;2.2;Devoluções;-8701
+2025-02-01;3;Custos;3.1;Custo dos produtos vendidos;-187912
+2025-02-01;3;Custos;3.2;Custo dos serviços;-60120
+2025-02-01;4;Despesas Operacionais;4.1;Pessoal;-95929
+2025-02-01;4;Despesas Operacionais;4.2;Comerciais;-40582
+2025-02-01;4;Despesas Operacionais;4.3;Administrativas;-28028
+2025-02-01;5;Resultado Financeiro;5.1;Receitas financeiras;5883
+2025-02-01;5;Resultado Financeiro;5.2;Despesas financeiras;-13276
+2025-03-01;1;Receita Bruta;1.1;Venda de produtos;451261
+2025-03-01;1;Receita Bruta;1.2;Prestação de serviços;186498
+2025-03-01;2;Deduções;2.1;Impostos sobre vendas;-82260
+2025-03-01;2;Deduções;2.2;Devoluções;-8606
+2025-03-01;3;Custos;3.1;Custo dos produtos vendidos;-195649
+2025-03-01;3;Custos;3.2;Custo dos serviços;-63784
+2025-03-01;4;Despesas Operacionais;4.1;Pessoal;-98984
+2025-03-01;4;Despesas Operacionais;4.2;Comerciais;-39942
+2025-03-01;4;Despesas Operacionais;4.3;Administrativas;-26838
+2025-03-01;5;Resultado Financeiro;5.1;Receitas financeiras;5743
+2025-03-01;5;Resultado Financeiro;5.2;Despesas financeiras;-13641
+2025-04-01;1;Receita Bruta;1.1;Venda de produtos;440850
+2025-04-01;1;Receita Bruta;1.2;Prestação de serviços;178598
+2025-04-01;2;Deduções;2.1;Impostos sobre vendas;-80976
+2025-04-01;2;Deduções;2.2;Devoluções;-8919
+2025-04-01;3;Custos;3.1;Custo dos produtos vendidos;-207562
+2025-04-01;3;Custos;3.2;Custo dos serviços;-66081
+2025-04-01;4;Despesas Operacionais;4.1;Pessoal;-97868
+2025-04-01;4;Despesas Operacionais;4.2;Comerciais;-38292
+2025-04-01;4;Despesas Operacionais;4.3;Administrativas;-26098
+2025-04-01;5;Resultado Financeiro;5.1;Receitas financeiras;5870
+2025-04-01;5;Resultado Financeiro;5.2;Despesas financeiras;-14448
+2025-05-01;1;Receita Bruta;1.1;Venda de produtos;422288
+2025-05-01;1;Receita Bruta;1.2;Prestação de serviços;175028
+2025-05-01;2;Deduções;2.1;Impostos sobre vendas;-83506
+2025-05-01;2;Deduções;2.2;Devoluções;-9456
+2025-05-01;3;Custos;3.1;Custo dos produtos vendidos;-215835
+2025-05-01;3;Custos;3.2;Custo dos serviços;-65640
+2025-05-01;4;Despesas Operacionais;4.1;Pessoal;-93982
+2025-05-01;4;Despesas Operacionais;4.2;Comerciais;-37112
+2025-05-01;4;Despesas Operacionais;4.3;Administrativas;-26531
+2025-05-01;5;Resultado Financeiro;5.1;Receitas financeiras;6204
+2025-05-01;5;Resultado Financeiro;5.2;Despesas financeiras;-15170
+2025-06-01;1;Receita Bruta;1.1;Venda de produtos;412166
+2025-06-01;1;Receita Bruta;1.2;Prestação de serviços;179580
+2025-06-01;2;Deduções;2.1;Impostos sobre vendas;-88444
+2025-06-01;2;Deduções;2.2;Devoluções;-9867
+2025-06-01;3;Custos;3.1;Custo dos produtos vendidos;-215406
+2025-06-01;3;Custos;3.2;Custo dos serviços;-63165
+2025-06-01;4;Despesas Operacionais;4.1;Pessoal;-90824
+2025-06-01;4;Despesas Operacionais;4.2;Comerciais;-37524
+2025-06-01;4;Despesas Operacionais;4.3;Administrativas;-27973
+2025-06-01;5;Resultado Financeiro;5.1;Receitas financeiras;6529
+2025-06-01;5;Resultado Financeiro;5.2;Despesas financeiras;-15345
+2025-07-01;1;Receita Bruta;1.1;Venda de produtos;420686
+2025-07-01;1;Receita Bruta;1.2;Prestação de serviços;189899
+2025-07-01;2;Deduções;2.1;Impostos sobre vendas;-92561
+2025-07-01;2;Deduções;2.2;Devoluções;-9893
+2025-07-01;3;Custos;3.1;Custo dos produtos vendidos;-207798
+2025-07-01;3;Custos;3.2;Custo dos serviços;-60898
+2025-07-01;4;Despesas Operacionais;4.1;Pessoal;-91341
+2025-07-01;4;Despesas Operacionais;4.2;Comerciais;-39446
+2025-07-01;4;Despesas Operacionais;4.3;Administrativas;-29495
+2025-07-01;5;Resultado Financeiro;5.1;Receitas financeiras;6636
+2025-07-01;5;Resultado Financeiro;5.2;Despesas financeiras;-14927
+2025-08-01;1;Receita Bruta;1.1;Venda de produtos;443944
+2025-08-01;1;Receita Bruta;1.2;Prestação de serviços;199265
+2025-08-01;2;Deduções;2.1;Impostos sobre vendas;-93251
+2025-08-01;2;Deduções;2.2;Devoluções;-9571
+2025-08-01;3;Custos;3.1;Custo dos produtos vendidos;-199968
+2025-08-01;3;Custos;3.2;Custo dos serviços;-60924
+2025-08-01;4;Despesas Operacionais;4.1;Pessoal;-95699
+2025-08-01;4;Despesas Operacionais;4.2;Comerciais;-41655
+2025-08-01;4;Despesas Operacionais;4.3;Administrativas;-30111
+2025-08-01;5;Resultado Financeiro;5.1;Receitas financeiras;6479
+2025-08-01;5;Resultado Financeiro;5.2;Despesas financeiras;-14315
+2025-09-01;1;Receita Bruta;1.1;Venda de produtos;466880
+2025-09-01;1;Receita Bruta;1.2;Prestação de serviços;201680
+2025-09-01;2;Deduções;2.1;Impostos sobre vendas;-90499
+2025-09-01;2;Deduções;2.2;Devoluções;-9198
+2025-09-01;3;Custos;3.1;Custo dos produtos vendidos;-199039
+2025-09-01;3;Custos;3.2;Custo dos serviços;-63593
+2025-09-01;4;Despesas Operacionais;4.1;Pessoal;-101156
+2025-09-01;4;Despesas Operacionais;4.2;Comerciais;-42708
+2025-09-01;4;Despesas Operacionais;4.3;Administrativas;-29516
+2025-09-01;5;Resultado Financeiro;5.1;Receitas financeiras;6214
+2025-09-01;5;Resultado Financeiro;5.2;Despesas financeiras;-14059
+2025-10-01;1;Receita Bruta;1.1;Venda de produtos;474681
+2025-10-01;1;Receita Bruta;1.2;Prestação de serviços;196406
+2025-10-01;2;Deduções;2.1;Impostos sobre vendas;-86898
+2025-10-01;2;Deduções;2.2;Devoluções;-9111
+2025-10-01;3;Custos;3.1;Custo dos produtos vendidos;-206914
+2025-10-01;3;Custos;3.2;Custo dos serviços;-67254
+2025-10-01;4;Despesas Operacionais;4.1;Pessoal;-104140
+2025-10-01;4;Despesas Operacionais;4.2;Comerciais;-42038
+2025-10-01;4;Despesas Operacionais;4.3;Administrativas;-28325
+2025-10-01;5;Resultado Financeiro;5.1;Receitas financeiras;6078
+2025-10-01;5;Resultado Financeiro;5.2;Despesas financeiras;-14436
+2025-11-01;1;Receita Bruta;1.1;Venda de produtos;463985
+2025-11-01;1;Receita Bruta;1.2;Prestação de serviços;188525
+2025-11-01;2;Deduções;2.1;Impostos sobre vendas;-85680
+2025-11-01;2;Deduções;2.2;Devoluções;-9430
+2025-11-01;3;Custos;3.1;Custo dos produtos vendidos;-218832
+2025-11-01;3;Custos;3.2;Custo dos serviços;-69506
+2025-11-01;4;Despesas Operacionais;4.1;Pessoal;-102950
+2025-11-01;4;Despesas Operacionais;4.2;Comerciais;-40384
+2025-11-01;4;Despesas Operacionais;4.3;Administrativas;-27603
+2025-11-01;5;Resultado Financeiro;5.1;Receitas financeiras;6210
+2025-11-01;5;Resultado Financeiro;5.2;Despesas financeiras;-15246
+2025-12-01;1;Receita Bruta;1.1;Venda de produtos;512245
+2025-12-01;1;Receita Bruta;1.2;Prestação de serviços;212853
+2025-12-01;2;Deduções;2.1;Impostos sobre vendas;-101518
+2025-12-01;2;Deduções;2.2;Devoluções;-11464
+2025-12-01;3;Custos;3.1;Custo dos produtos vendidos;-261017
+2025-12-01;3;Custos;3.2;Custo dos serviços;-79366
+2025-12-01;4;Despesas Operacionais;4.1;Pessoal;-113899
+2025-12-01;4;Despesas Operacionais;4.2;Comerciais;-45109
+2025-12-01;4;Despesas Operacionais;4.3;Administrativas;-32267
+2025-12-01;5;Resultado Financeiro;5.1;Receitas financeiras;7528
+2025-12-01;5;Resultado Financeiro;5.2;Despesas financeiras;-18355
+2026-01-01;1;Receita Bruta;1.1;Venda de produtos;435600
+2026-01-01;1;Receita Bruta;1.2;Prestação de serviços;189790
+2026-01-01;2;Deduções;2.1;Impostos sobre vendas;-93231
+2026-01-01;2;Deduções;2.2;Devoluções;-10374
+2026-01-01;3;Custos;3.1;Custo dos produtos vendidos;-226372
+2026-01-01;3;Custos;3.2;Custo dos serviços;-66520
+2026-01-01;4;Despesas Operacionais;4.1;Pessoal;-95933
+2026-01-01;4;Despesas Operacionais;4.2;Comerciais;-39671
+2026-01-01;4;Despesas Operacionais;4.3;Administrativas;-29512
+2026-01-01;5;Resultado Financeiro;5.1;Receitas financeiras;6869
+2026-01-01;5;Resultado Financeiro;5.2;Despesas financeiras;-16124
+2026-02-01;1;Receita Bruta;1.1;Venda de produtos;444478
+2026-02-01;1;Receita Bruta;1.2;Prestação de serviços;200159
+2026-02-01;2;Deduções;2.1;Impostos sobre vendas;-97302
+2026-02-01;2;Deduções;2.2;Devoluções;-10393
+2026-02-01;3;Custos;3.1;Custo dos produtos vendidos;-218687
+2026-02-01;3;Custos;3.2;Custo dos serviços;-64280
+2026-02-01;4;Despesas Operacionais;4.1;Pessoal;-96531
+2026-02-01;4;Despesas Operacionais;4.2;Comerciais;-41612
+2026-02-01;4;Despesas Operacionais;4.3;Administrativas;-31026
+2026-02-01;5;Resultado Financeiro;5.1;Receitas financeiras;6970
+2026-02-01;5;Resultado Financeiro;5.2;Despesas financeiras;-15697
+2026-03-01;1;Receita Bruta;1.1;Venda de produtos;467887
+2026-03-01;1;Receita Bruta;1.2;Prestação de serviços;209439
+2026-03-01;2;Deduções;2.1;Impostos sobre vendas;-97918
+2026-03-01;2;Deduções;2.2;Devoluções;-10066
+2026-03-01;3;Custos;3.1;Custo dos produtos vendidos;-210929
+2026-03-01;3;Custos;3.2;Custo dos serviços;-64359
+2026-03-01;4;Despesas Operacionais;4.1;Pessoal;-100941
+2026-03-01;4;Despesas Operacionais;4.2;Comerciais;-43811
+2026-03-01;4;Despesas Operacionais;4.3;Administrativas;-31618
+2026-03-01;5;Resultado Financeiro;5.1;Receitas financeiras;6809
+2026-03-01;5;Resultado Financeiro;5.2;Despesas financeiras;-15088
+2026-04-01;1;Receita Bruta;1.1;Venda de produtos;490655
+2026-04-01;1;Receita Bruta;1.2;Prestação de serviços;211697
+2026-04-01;2;Deduções;2.1;Impostos sobre vendas;-95121
+2026-04-01;2;Deduções;2.2;Devoluções;-9696
+2026-04-01;3;Custos;3.1;Custo dos produtos vendidos;-210170
+2026-04-01;3;Custos;3.2;Custo dos serviços;-67067
+2026-04-01;4;Despesas Operacionais;4.1;Pessoal;-106383
+2026-04-01;4;Despesas Operacionais;4.2;Comerciais;-44833
+2026-04-01;4;Despesas Operacionais;4.3;Administrativas;-31004
+2026-04-01;5;Resultado Financeiro;5.1;Receitas financeiras;6545
+2026-04-01;5;Resultado Financeiro;5.2;Despesas financeiras;-14842
+2026-05-01;1;Receita Bruta;1.1;Venda de produtos;498095
+2026-05-01;1;Receita Bruta;1.2;Prestação de serviços;206314
+2026-05-01;2;Deduções;2.1;Impostos sobre vendas;-91536
+2026-05-01;2;Deduções;2.2;Devoluções;-9616
+2026-05-01;3;Custos;3.1;Custo dos produtos vendidos;-218181
+2026-05-01;3;Custos;3.2;Custo dos serviços;-70722
+2026-05-01;4;Despesas Operacionais;4.1;Pessoal;-109295
+2026-05-01;4;Despesas Operacionais;4.2;Comerciais;-44135
+2026-05-01;4;Despesas Operacionais;4.3;Administrativas;-29812
+2026-05-01;5;Resultado Financeiro;5.1;Receitas financeiras;6413
+2026-05-01;5;Resultado Financeiro;5.2;Despesas financeiras;-15230
+2026-06-01;1;Receita Bruta;1.1;Venda de produtos;487118
+2026-06-01;1;Receita Bruta;1.2;Prestação de serviços;198453
+2026-06-01;2;Deduções;2.1;Impostos sobre vendas;-90385
+2026-06-01;2;Deduções;2.2;Devoluções;-9942
+2026-06-01;3;Custos;3.1;Custo dos produtos vendidos;-230100
+2026-06-01;3;Custos;3.2;Custo dos serviços;-72930
+2026-06-01;4;Despesas Operacionais;4.1;Pessoal;-108031
+2026-06-01;4;Despesas Operacionais;4.2;Comerciais;-42475
+2026-06-01;4;Despesas Operacionais;4.3;Administrativas;-29107
+2026-06-01;5;Resultado Financeiro;5.1;Receitas financeiras;6550
+2026-06-01;5;Resultado Financeiro;5.2;Despesas financeiras;-16044
+2026-07-01;1;Receita Bruta;1.1;Venda de produtos;468575
+2026-07-01;1;Receita Bruta;1.2;Prestação de serviços;195153
+2026-07-01;2;Deduções;2.1;Impostos sobre vendas;-93048
+2026-07-01;2;Deduções;2.2;Devoluções;-10481
+2026-07-01;3;Custos;3.1;Custo dos produtos vendidos;-238105
+2026-07-01;3;Custos;3.2;Custo dos serviços;-72387
+2026-07-01;4;Despesas Operacionais;4.1;Pessoal;-104104
+2026-07-01;4;Despesas Operacionais;4.2;Comerciais;-41340
+2026-07-01;4;Despesas Operacionais;4.3;Administrativas;-29587
+2026-07-01;5;Resultado Financeiro;5.1;Receitas financeiras;6888
+2026-07-01;5;Resultado Financeiro;5.2;Despesas financeiras;-16752
+2026-08-01;1;Receita Bruta;1.1;Venda de produtos;459042
+2026-08-01;1;Receita Bruta;1.2;Prestação de serviços;200002
+2026-08-01;2;Deduções;2.1;Impostos sobre vendas;-98017
+2026-08-01;2;Deduções;2.2;Devoluções;-10881
+2026-08-01;3;Custos;3.1;Custo dos produtos vendidos;-237336
+2026-08-01;3;Custos;3.2;Custo dos serviços;-69874
+2026-08-01;4;Despesas Operacionais;4.1;Pessoal;-101043
+2026-08-01;4;Despesas Operacionais;4.2;Comerciais;-41818
+2026-08-01;4;Despesas Operacionais;4.3;Administrativas;-31051
+2026-08-01;5;Resultado Financeiro;5.1;Receitas financeiras;7208
+2026-08-01;5;Resultado Financeiro;5.2;Despesas financeiras;-16903
+2026-09-01;1;Receita Bruta;1.1;Venda de produtos;468275
+2026-09-01;1;Receita Bruta;1.2;Prestação de serviços;210419
+2026-09-01;2;Deduções;2.1;Impostos sobre vendas;-102041
+2026-09-01;2;Deduções;2.2;Devoluções;-10892
+2026-09-01;3;Custos;3.1;Custo dos produtos vendidos;-229575
+2026-09-01;3;Custos;3.2;Custo dos serviços;-67663
+2026-09-01;4;Despesas Operacionais;4.1;Pessoal;-101721
+2026-09-01;4;Despesas Operacionais;4.2;Comerciais;-43778
+2026-09-01;4;Despesas Operacionais;4.3;Administrativas;-32555
+2026-09-01;5;Resultado Financeiro;5.1;Receitas financeiras;7304
+2026-09-01;5;Resultado Financeiro;5.2;Despesas financeiras;-16468
+2026-10-01;1;Receita Bruta;1.1;Venda de produtos;491831
+2026-10-01;1;Receita Bruta;1.2;Prestação de serviços;219611
+2026-10-01;2;Deduções;2.1;Impostos sobre vendas;-102583
+2026-10-01;2;Deduções;2.2;Devoluções;-10561
+2026-10-01;3;Custos;3.1;Custo dos produtos vendidos;-221893
+2026-10-01;3;Custos;3.2;Custo dos serviços;-67795
+2026-10-01;4;Despesas Operacionais;4.1;Pessoal;-106183
+2026-10-01;4;Despesas Operacionais;4.2;Comerciais;-45967
+2026-10-01;4;Despesas Operacionais;4.3;Administrativas;-33125
+2026-10-01;5;Resultado Financeiro;5.1;Receitas financeiras;7140
+2026-10-01;5;Resultado Financeiro;5.2;Despesas financeiras;-15860
+2026-11-01;1;Receita Bruta;1.1;Venda de produtos;514425
+2026-11-01;1;Receita Bruta;1.2;Prestação de serviços;221711
+2026-11-01;2;Deduções;2.1;Impostos sobre vendas;-99742
+2026-11-01;2;Deduções;2.2;Devoluções;-10193
+2026-11-01;3;Custos;3.1;Custo dos produtos vendidos;-221303
+2026-11-01;3;Custos;3.2;Custo dos serviços;-70541
+2026-11-01;4;Despesas Operacionais;4.1;Pessoal;-111608
+2026-11-01;4;Despesas Operacionais;4.2;Comerciais;-46957
+2026-11-01;4;Despesas Operacionais;4.3;Administrativas;-32492
+2026-11-01;5;Resultado Financeiro;5.1;Receitas financeiras;6875
+2026-11-01;5;Resultado Financeiro;5.2;Despesas financeiras;-15625
+2026-12-01;1;Receita Bruta;1.1;Venda de produtos;599726
+2026-12-01;1;Receita Bruta;1.2;Prestação de serviços;248653
+2026-12-01;2;Deduções;2.1;Impostos sobre vendas;-110601
+2026-12-01;2;Deduções;2.2;Devoluções;-11639
+2026-12-01;3;Custos;3.1;Custo dos produtos vendidos;-263867
+2026-12-01;3;Custos;3.2;Custo dos serviços;-85319
+2026-12-01;4;Despesas Operacionais;4.1;Pessoal;-131615
+2026-12-01;4;Despesas Operacionais;4.2;Comerciais;-53165
+2026-12-01;4;Despesas Operacionais;4.3;Administrativas;-35994
+2026-12-01;5;Resultado Financeiro;5.1;Receitas financeiras;7760
+2026-12-01;5;Resultado Financeiro;5.2;Despesas financeiras;-18428
