@@ -794,6 +794,27 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     </Prop>
                 ) : null}
                 {row.kind === "calculated" ? <div className="fs-hint">A fórmula fica na barra <b>fx</b> acima da tabela. Clique nas linhas para montá-la.</div> : null}
+                {row.kind === "calculated" || row.kind === "native" ? (
+                    <Prop label="Contas de baixo">
+                        <select
+                            className="fs-input"
+                            value={def?.informative ? "info" : ""}
+                            title="Informativa: a linha aparece, mas não entra nos intervalos das fórmulas abaixo (ex.: SUM(R1:R20)). Quem precisar dela pode citar direto pelo código."
+                            onChange={e =>
+                                update(s => {
+                                    for (const r of rowTargets(row)) {
+                                        const d = rowDef(s, r);
+                                        if (e.target.value === "info") d.informative = true;
+                                        else delete d.informative;
+                                    }
+                                })
+                            }
+                        >
+                            <option value="">Entra nas somas (padrão)</option>
+                            <option value="info">Só informativa (não impacta as de baixo)</option>
+                        </select>
+                    </Prop>
+                ) : null}
                 {statementType === "balance" && row.kind !== "separator" ? (
                     <Prop label="Lado no balanço">
                         <select

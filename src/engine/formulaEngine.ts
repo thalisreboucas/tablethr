@@ -30,6 +30,8 @@ export interface EngineRow {
     signFlip: SignFlipMode;
     /** Valores base (somente linhas nativas), por coluna de dados. */
     base: (number | null)[];
+    /** Linha informativa: fica fora dos intervalos (SUM(R1:R20)); referência direta funciona. */
+    informative?: boolean;
 }
 
 export interface EngineResult {
@@ -150,8 +152,9 @@ export class GridEvaluator {
         const [a, b] = from <= to ? [from, to] : [to, from];
         const out: number[] = [];
         for (let i = a; i <= b; i++) {
-            const k = this.rows[i].kind;
-            if (k === "native" || k === "calculated") out.push(i);
+            const r = this.rows[i];
+            if (r.informative) continue;
+            if (r.kind === "native" || r.kind === "calculated") out.push(i);
         }
         return out;
     }

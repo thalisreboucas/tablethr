@@ -9,6 +9,8 @@ import { CellValue, ColumnModel, FinancialSpec, GridDensity, ProcessedModel, Pro
 import { BulletChart, DataBar, DetailPanel, SemanticBadge, Sparkline } from "./InCellCharts";
 
 export interface FinancialGridProps {
+    /** Modo de edição: o aviso de "Nenhuma linha" mostra o que o Power BI entregou. */
+    diagnostics?: boolean;
     /** Clique no ano do cabeçalho: abre/fecha os meses daquele ano. */
     onYearToggle?: (year: number) => void;
     model: ProcessedModel;
@@ -451,7 +453,16 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                 <td
                     className="fs-cell fs-pin fs-label"
                     style={{ paddingLeft: 8 + (st.indent ?? 0) * 16 + (st.indentPx ?? 0) }}
-                    onMouseMove={e => props.onCellHover?.(row, null, null, e)}
+                    onMouseMove={e => {
+                        // Sobre as setinhas e ferramentas não mostra dica: no Power BI Desktop a dica
+                        // é desenhada por cima do visual, na posição do mouse, e engole o clique.
+                        const t = e.target as HTMLElement;
+                        if (t.closest?.(".fs-tree-toggle, .fs-detail-toggle, .fs-row-tools")) {
+                            props.onCellLeave?.();
+                            return;
+                        }
+                        props.onCellHover?.(row, null, null, e);
+                    }}
                     onMouseLeave={() => props.onCellLeave?.()}
                 >
                     {rowTools(row)}
@@ -598,6 +609,22 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                 <div className="fs-empty-box">
                     <strong>Nenhuma linha para mostrar</strong>
                     <p>Os filtros do relatório ou o período escolhido não trazem dados. Ajuste o período na barra ou os filtros da página.</p>
+                    {props.diagnostics ? (
+                        <p className="fs-empty-diag">
+                            O Power BI devolveu a consulta vazia.
+                            <br />
+                            Linhas: {model.rowLevelNames.map(n => n.trim() || "(campo sem nome)").join(" › ") || "nenhum campo"}
+                            <br />
+                            Colunas: {(model.columnLevelNames ?? []).map(n => n.trim() || "(campo sem nome)").join(" › ") || "nenhum campo"}
+                            <br />
+                            Valores: {(model.measureNames ?? []).join(", ") || "nenhuma medida"}
+                            <br />
+                            Confira se esses campos se relacionam com a tabela da medida e se a medida tem valor nos filtros atuais
+                            {(model.columnLevelNames ?? []).length && !model.periods.some(p => p.year !== undefined)
+                                ? ". Em Colunas não há data: o esperado é a Data com Ano › Mês."
+                                : "."}
+                        </p>
+                    ) : null}
                 </div>
             </div>
         );

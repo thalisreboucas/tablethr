@@ -670,7 +670,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 const series = (c.series ?? []).map(id => r.values[id]?.num ?? null);
                 return (
                     <span className="mx-spark">
-                        <Sparkline values={series} type="line" height={26} color={theme.accentColor === "#000000" ? "#3C58B4" : theme.accentColor} />
+                        <Sparkline values={series} type="line" height={26} color={theme.accentColor} />
                     </span>
                 );
             }
@@ -1075,7 +1075,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         </div>
                         {valid.length > 1 ? (
                             <div className="mx-kpi-chart">
-                                <Sparkline values={nums} type="area" height={44} color={d !== null && d < 0 ? "#E07A3F" : "#2E9E5B"} />
+                                <Sparkline values={nums} type="area" height={44} color={d !== null && d < 0 ? "#9A9DA3" : "#111111"} />
                                 <div className="mx-kpi-range">
                                     <span>{formatTotal(c, Math.max(...valid))}</span>
                                     <span>{formatTotal(c, Math.min(...valid))}</span>

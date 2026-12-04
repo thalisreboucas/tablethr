@@ -389,8 +389,9 @@ export class Visual implements IVisual {
                 this.showTooltip(row, col?.label ?? null, cell?.text ?? null, x, y, col?.formula, cell?.note, cell?.adjusted ? cell.original : undefined, ident);
             },
             hideTooltip: () => {
+                if (!this.tooltipKey) return;
                 this.tooltipKey = "";
-                this.tooltipService.hide({ immediately: false, isTouchEvent: false });
+                this.tooltipService.hide({ immediately: true, isTouchEvent: false });
             },
             drill: (role, type) => {
                 try {
@@ -572,23 +573,32 @@ export class Visual implements IVisual {
         return DRILL_DISABLED ? null : this.rawDrillState();
     }
 
-    /** Último nº de níveis em que já pedimos para descer (evita pedir de novo em loop). */
-    private autoDrillAt: Record<string, number> = {};
+    /** Campos (por eixo) em que já pedimos para descer: evita pedir de novo em loop. */
+    private autoDrillAt: Record<string, string> = {};
 
     /**
      * Desce sozinho até o último nível nas linhas e nas colunas, para o visual
      * receber Ano › Mês e todas as contas e agrupar dentro dele.
      * Corrige relatórios que ficaram salvos num nível de cima (ex.: só Ano / só Macro).
+     *
+     * A chave é a lista de campos do nível atual (não só a contagem): trocar campos nos
+     * poços com o mesmo nº de níveis volta a expandir. Na primeira carga o Power BI às vezes
+     * não informa drillableRoles: mesmo assim pede para descer uma vez (no último nível o
+     * pedido não muda nada e a chave impede repetir).
      */
     private autoExpand(): void {
         const info = this.rawDrillState();
         if (!info) return;
+        const matrix = this.dataView?.matrix;
         for (const role of ["columns", "rows"] as DrillRole[]) {
             const d = info[role];
-            if (!d || d.inferred || !d.canDown) continue;
-            const n = d.levels.length;
-            if (this.autoDrillAt[role] === n) continue;
-            this.autoDrillAt[role] = n;
+            if (!d || !d.canDown) continue;
+            const levels = (role === "rows" ? matrix?.rows?.levels : matrix?.columns?.levels) ?? [];
+            const key = levels
+                .map(l => (l.sources ?? []).filter(s => !s.isMeasure).map(s => s.queryName ?? s.displayName).join("+"))
+                .join("|");
+            if (this.autoDrillAt[role] === key) continue;
+            this.autoDrillAt[role] = key;
             try {
                 this.host.drill({ roleName: role, drillType: powerbi.DrillType.Down } as powerbi.DrillArgs);
             } catch {

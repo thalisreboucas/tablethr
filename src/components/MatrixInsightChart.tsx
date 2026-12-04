@@ -2,14 +2,14 @@
  * Gráfico de análise da Matriz, ligado às linhas filtradas da tabela.
  *  - Ranking: barras horizontais de um valor por uma dimensão (clique filtra a tabela).
  *  - Evolução: linha do total por período (até 3 medidas), com cruz e dica ao passar o mouse.
- * Cores: série 1 #3C58B4, série 2 #FF5B00, série 3 #2E9E8F (validadas para daltonismo).
+ * Cores: preto e branco por padrão (série 1 #111111, série 2 #7A7D84, série 3 #C2C4C9).
  */
 
 import * as React from "react";
 import { TCol, TRow } from "../engine/tableModel";
 
-export const SERIES_COLORS = ["#3C58B4", "#FF5B00", "#2E9E8F"];
-const NEG_COLOR = "#FF5B00";
+export const SERIES_COLORS = ["#111111", "#7A7D84", "#C2C4C9"];
+const NEG_COLOR = "#7A7D84";
 
 export type InsightKind = "rank" | "trend";
 

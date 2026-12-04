@@ -28,7 +28,7 @@ const LAYOUTS: [MatrixChartLayout, string, string][] = [
     ["bottom", "⬓", "Gráficos embaixo"],
     ["charts", "▦", "Só gráficos"]
 ];
-const PALETTE = ["#111111", "#FF5B00", "#5C5F66", "#9A9DA3", "#C9CBD0", "#3C3C3C", "#E0A07A", "#7A7D84"];
+const PALETTE = ["#111111", "#5C5F66", "#9A9DA3", "#C9CBD0", "#3C3C3C", "#7A7D84", "#B5B7BC", "#2A2B2E"];
 
 export interface MatrixChartsProps {
     charts: MatrixChartDef[];
@@ -252,10 +252,10 @@ const ChartSvg: React.FC<{
                 body = (
                     <>
                         <line x1={padL} x2={W - padL} y1={yOf(0)} y2={yOf(0)} stroke="#D5D7DD" />
-                        {def.type === "area" ? <path d={area} fill="#FF5B00" opacity={0.16} /> : null}
+                        {def.type === "area" ? <path d={area} fill="#111111" opacity={0.1} /> : null}
                         <path d={line} fill="none" stroke="#111111" strokeWidth={2} />
                         {pts.map(([x, y], i) => (
-                            <circle key={i} cx={x} cy={y} r={3} fill={i === pts.length - 1 ? "#FF5B00" : "#111111"}>
+                            <circle key={i} cx={x} cy={y} r={3} fill={i === pts.length - 1 ? "#111111" : "#111111"}>
                                 <title>{`${points[i].label}: ${fmt(points[i].value)}`}</title>
                             </circle>
                         ))}
@@ -377,7 +377,7 @@ const Spark: React.FC<{ values: number[] }> = ({ values }) => {
     return (
         <svg className="mxc-spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
             <path d={pts.map(([x, y], i) => `${i ? "L" : "M"}${x},${y}`).join(" ")} fill="none" stroke="#111111" strokeWidth={1.4} />
-            <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={2.4} fill="#FF5B00" />
+            <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={2.4} fill="#111111" />
         </svg>
     );
 };

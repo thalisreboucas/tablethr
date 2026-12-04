@@ -8,23 +8,70 @@ export const PATH_SEP = " › ";
 export const MONTH_NAMES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 export const MON_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
-const MONTHS: Record<string, number> = {
-    jan: 0, fev: 1, feb: 1, mar: 2, abr: 3, apr: 3, mai: 4, may: 4, jun: 5, jul: 6,
-    ago: 7, aug: 7, set: 8, sep: 8, out: 9, oct: 9, nov: 10, dez: 11, dec: 11
-};
-
 export function stripAccents(s: string): string {
     return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
-const MONTH_TOKEN = new RegExp(
-    "(?:^|[^a-z])(jan|fev|feb|mar|abr|apr|mai|may|jun|jul|ago|aug|set|sep|out|oct|nov|dez|dec)" +
-        "(?:eiro|uary|ereiro|ruary|co|ch|il|o|e|ho|y|sto|ust|embro|ember|t|ubro|ober)?\\.?(?=$|[^a-z])"
-);
+/**
+ * Nomes de mês em vários idiomas (sem acento, minúsculos), índice 0 = janeiro.
+ * pt, en, es, fr, de, it, nl. Abreviações (jan, feb, sept, janv, mrz, okt...) são
+ * reconhecidas como começo de um desses nomes (mínimo 3 letras).
+ */
+const MONTH_WORDS: string[][] = [
+    ["janeiro", "january", "enero", "janvier", "januar", "gennaio", "januari", "jaenner", "janner"],
+    ["fevereiro", "february", "febrero", "fevrier", "februar", "febbraio", "februari"],
+    ["marco", "march", "marzo", "mars", "marz", "maerz", "maart", "mrz"],
+    ["abril", "april", "avril", "aprile"],
+    ["maio", "may", "mayo", "mai", "maggio", "mei"],
+    ["junho", "june", "junio", "juin", "juni", "giugno"],
+    ["julho", "july", "julio", "juillet", "juli", "luglio"],
+    ["agosto", "august", "aout", "augustus"],
+    ["setembro", "september", "septiembre", "septembre", "settembre", "sept"],
+    ["outubro", "october", "octubre", "octobre", "oktober", "ottobre"],
+    ["novembro", "november", "noviembre", "novembre"],
+    ["dezembro", "december", "diciembre", "decembre", "dezember", "dicembre"]
+];
+
+/** Palavra (ou abreviação) → mês. Abreviações ambíguas entre meses (ex.: "jui") ficam de fora. */
+const MONTH_LOOKUP: Map<string, number> = (() => {
+    const map = new Map<string, number>();
+    const ambiguous = new Set<string>();
+    MONTH_WORDS.forEach((words, m) =>
+        words.forEach(w => {
+            for (let n = 3; n <= w.length; n++) {
+                const k = w.slice(0, n);
+                if (ambiguous.has(k)) continue;
+                const prev = map.get(k);
+                if (prev === undefined) map.set(k, m);
+                else if (prev !== m) {
+                    // Nome completo ganha da abreviação de outro mês; se os dois forem abreviações, descarta.
+                    const fullPrev = MONTH_WORDS[prev].includes(k);
+                    const fullNow = n === w.length;
+                    if (fullNow && !fullPrev) map.set(k, m);
+                    else if (!(fullPrev && !fullNow)) {
+                        map.delete(k);
+                        ambiguous.add(k);
+                    }
+                }
+            }
+        })
+    );
+    return map;
+})();
+
+/** Mês de um texto já sem acento e minúsculo ("01 - janeiro", "Sept. 2026", "okt-26"), ou undefined. */
+export function monthFromText(text: string): number | undefined {
+    for (const word of text.split(/[^a-z]+/)) {
+        if (word.length < 3) continue;
+        const m = MONTH_LOOKUP.get(word);
+        if (m !== undefined) return m;
+    }
+    return undefined;
+}
 
 /**
  * Detecta ano e mês nos rótulos da coluna. Aceita, entre outros:
- * ["2026","janeiro"], ["2026","01 - Janeiro"], ["2026","3"], "jan-26", "Jan/2026",
+ * ["2026","janeiro"], ["2026","01 - Janeiro"], ["2026","January"], ["2026","3"], "jan-26", "Jan/2026", "Sept 2026", "okt-26",
  * "15/01/2026", "01/2026", "2026-01", "202601", "Mês 3", "FY2026".
  */
 export function parsePeriod(parts: string[]): { year?: number; month?: number } {
@@ -62,9 +109,9 @@ export function parsePeriod(parts: string[]): { year?: number; month?: number } 
             continue;
         }
         // Nome do mês em qualquer posição: "janeiro", "01 - janeiro", "jan/26", "jan 2026"
-        const name = MONTH_TOKEN.exec(p);
-        if (name && MONTHS[name[1]] !== undefined) {
-            setMonth(MONTHS[name[1]]);
+        const named = monthFromText(p);
+        if (named !== undefined) {
+            setMonth(named);
             const y4 = /(?:^|\D)((?:19|20)\d{2})(?:\D|$)/.exec(p);
             if (y4) year = year ?? Number(y4[1]);
             else {
@@ -116,6 +163,8 @@ export function formatMonthLabel(label: string, opts: MonthLabelOptions | undefi
     const norm = stripAccents(String(label).trim().toLowerCase().replace(/\.$/, ""));
     let m = FULL_NORM.indexOf(norm);
     if (m < 0) m = MON_SHORT.indexOf(norm);
+    // Outros idiomas (January, enero, Okt...): só quando o rótulo inteiro é o nome do mês.
+    if (m < 0 && /^[a-z]+$/.test(norm)) m = MONTH_LOOKUP.get(norm) ?? -1;
     if (m < 0) return label;
     const cap = (t: string): string => (opts.capitalize ? t.charAt(0).toUpperCase() + t.slice(1) : t);
     switch (opts.style) {

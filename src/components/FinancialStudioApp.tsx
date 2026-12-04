@@ -175,7 +175,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "1.87";
+const VISUAL_VERSION = "1.91";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null; onHide?: () => void }> = ({ periods, model, drill, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -988,6 +988,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             ) : null}
             {!bsSides && !mxTable && (!isMatrix || mConfig.view !== "chart") ? (
             <FinancialGrid
+                diagnostics={canEdit}
                 widths={finWidths}
                 onWidth={studioOpen ? undefined : changeWidth}
                 model={viewModel}

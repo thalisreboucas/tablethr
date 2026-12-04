@@ -322,3 +322,36 @@ test("Medida de texto com colunas agrupadas por ano: texto fica no ano certo", (
     assert.equal(row.cells[heads.indexOf("2026")].text, "A26");
     assert.equal(row.cells[heads.indexOf("2025")].text, "A25");
 });
+
+test("Calendário em outros idiomas: meses em inglês, espanhol, francês, alemão e italiano", () => {
+    const { parsePeriod } = require("../.tmp/test-build/engine/periods.js");
+    const casos = [
+        [["2026", "January"], 0], [["2026", "Sept"], 8], [["2026", "December"], 11],
+        [["2026", "enero"], 0], [["2026", "septiembre"], 8], [["2026", "février"], 1],
+        [["2026", "juillet"], 6], [["2026", "août"], 7], [["2026", "März"], 2],
+        [["2026", "Oktober"], 9], [["2026", "maggio"], 4], [["2026", "Qtr 1", "January"], 0],
+        [["Okt-26"], 9], [["2026", "setembro"], 8]
+    ];
+    for (const [parts, mes] of casos) {
+        const r = parsePeriod(parts);
+        assert.equal(r.month, mes, parts.join(" › "));
+        assert.equal(r.year, 2026, parts.join(" › "));
+    }
+    assert.equal(parsePeriod(["Outros"]).month, undefined);
+});
+
+test("Linha informativa (ponto de equilíbrio) não entra no intervalo das contas de baixo", () => {
+    const m = build({ years: [2026], months: 1, rows: [["Receita", () => 100], ["Despesa", () => -60]] });
+    const spec = (informative) => ({
+        rows: {
+            pe: { kind: "calculated", label: "Ponto de equilibrio", formula: "[Receita]*2", ...(informative ? { informative: true } : {}) },
+            res: { kind: "calculated", label: "Resultado", formula: "SUM([R1]:[R2])" }
+        },
+        order: ["n:Receita", "pe", "n:Despesa", "res"]
+    });
+    const com = table(run(m, { totalColumn: "none" }, spec(false)));
+    const sem = table(run(m, { totalColumn: "none" }, spec(true)));
+    assert.equal(com.rows["Resultado"][0], 240);
+    assert.equal(sem.rows["Resultado"][0], 40);
+    assert.equal(sem.rows["Ponto de equilibrio"][0], 200);
+});

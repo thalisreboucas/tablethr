@@ -126,6 +126,12 @@ export interface RowDefinition {
     hidden?: boolean;
     /** Esconde as sub-contas desta linha (ela vira uma linha final, sem setinha). */
     hideChildren?: boolean;
+    /**
+     * Linha só informativa (ex.: ponto de equilíbrio): aparece na tabela, mas fica fora
+     * dos intervalos das fórmulas (SUM(R1:R20)) e não altera as contas de baixo.
+     * Quem precisar dela ainda pode citá-la direto pelo código ou nome.
+     */
+    informative?: boolean;
     style?: RowStyle;
     /** Balanço lado a lado: em qual bloco a conta aparece (vazio = pelo nome). */
     bsSide?: BalanceSide | "none";
@@ -510,6 +516,8 @@ export interface ProcessedModel {
     monthLabel?: { style: "full" | "short" | "shortYear" | "number"; capitalize: boolean };
     rows: ProcessedRow[];
     rowLevelNames: string[];
+    /** Campos de cada nível das colunas (diagnóstico). */
+    columnLevelNames?: string[];
     isEmpty: boolean;
     warnings: string[];
     /** O Power BI não mandou os subtotais de linha: os grupos foram somados pelo visual. */

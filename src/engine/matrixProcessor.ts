@@ -1154,7 +1154,8 @@ export function processMatrix(
             kind,
             formula: kind === "calculated" ? def?.formula ?? "" : undefined,
             signFlip: def?.style?.signFlip ?? "none",
-            base
+            base,
+            informative: def?.informative === true
         });
         rowMeta.push({ def, native, id });
     }
@@ -1806,6 +1807,9 @@ export function processMatrix(
         monthLabel: options.monthLabel,
         rows: visibleRows,
         rowLevelNames: (matrix.rows?.levels || []).map(l => (l.sources || []).map(s => s.displayName).join(" / ")),
+        columnLevelNames: (matrix.columns?.levels || [])
+            .map(l => (l.sources || []).filter(s => !s.isMeasure).map(s => s.displayName).join(" / "))
+            .filter((x, i, a) => a.length > 1 || i > 0 || x !== ""),
         measureNames: (matrix.valueSources || []).map(s => s.displayName),
         isEmpty: natives.length === 0 && dataColumnCount === 0,
         warnings: Array.from(new Set(warnings)),
