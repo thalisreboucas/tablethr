@@ -49,7 +49,7 @@ export function tableToMatrix(dv: DataView): DataView {
     const cols = t.columns;
     const rowCols = [...cols.filter(c => hasRole(c, "rows")), ...cols.filter(c => hasRole(c, "details") && !hasRole(c, "rows"))];
     const colCols = cols.filter(c => hasRole(c, "columns"));
-    const measures = cols.filter(c => hasRole(c, "values"));
+    const measures = [...cols.filter(c => hasRole(c, "values")), ...cols.filter(c => hasRole(c, "prevPeriod") && !hasRole(c, "values"))];
     const styleCol = cols.find(c => hasRole(c, "rowStyleField"));
     const sources = styleCol ? [...measures, styleCol] : measures;
     const nm = sources.length;

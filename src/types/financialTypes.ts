@@ -432,6 +432,8 @@ export interface CellValue {
 }
 
 export interface ColumnModel {
+    /** Coluna escondida com o mês anterior (medida "AH: valor do mês anterior"): só a AH usa. */
+    prevAux?: boolean;
     id: string;
     code: string;
     label: string;

@@ -48,4 +48,6 @@ export interface DataColumnInfo {
     hidden?: boolean;
     /** Nota curta no cabeçalho. */
     note?: string;
+    /** Mês anterior vindo da medida "AH: valor do mês anterior" (coluna escondida, só para a AH). */
+    prevAux?: boolean;
 }

@@ -25,6 +25,12 @@
             "description": "Medidas"
         },
         {
+            "displayName": "AH: valor do mês anterior (opcional)",
+            "name": "prevPeriod",
+            "kind": "Measure",
+            "description": "Medida que devolve o mês anterior (ex.: CALCULATE([Realizado], PREVIOUSMONTH(dCalendar[Date]), REMOVEFILTERS(dCalendar))). A AH usa quando o mês anterior não veio por causa do filtro de datas."
+        },
+        {
             "displayName": "Estilo da linha (financeiro, opcional)",
             "name": "rowStyleField",
             "kind": "Measure",
@@ -49,6 +55,9 @@
                     },
                     "details": {
                         "max": 0
+                    },
+                    "prevPeriod": {
+                        "max": 1
                     }
                 }
             ],
@@ -84,6 +93,11 @@
                             "for": {
                                 "in": "rowStyleField"
                             }
+                        },
+                        {
+                            "for": {
+                                "in": "prevPeriod"
+                            }
                         }
                     ]
                 },
@@ -107,6 +121,9 @@
                         "max": 30
                     },
                     "rowStyleField": {
+                        "max": 1
+                    },
+                    "prevPeriod": {
                         "max": 1
                     }
                 }
@@ -137,6 +154,11 @@
                         {
                             "for": {
                                 "in": "rowStyleField"
+                            }
+                        },
+                        {
+                            "for": {
+                                "in": "prevPeriod"
                             }
                         }
                     ],

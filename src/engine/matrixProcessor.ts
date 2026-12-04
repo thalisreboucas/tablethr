@@ -22,7 +22,7 @@ import {
 import { formatNumber, parseFormatString } from "./formatter";
 import { EngineRow, GridEvaluator } from "./formulaEngine";
 import { DataColumnInfo, NativeRow } from "./engineTypes";
-import { PATH_SEP, parsePeriod, previousYearKey, formatMonthLabel, MonthLabelOptions } from "./periods";
+import { PATH_SEP, parsePeriod, previousYearKey, formatMonthLabel, MonthLabelOptions, MONTH_NAMES } from "./periods";
 import { aggregate, averageOfPeriods, weightedAverage } from "./aggregates";
 import { groupColumnsByMonth, lastText, planPartialYearGroups, planYearGroups, sortColumnsChronologically } from "./columnGroups";
 
@@ -83,7 +83,18 @@ function presetFromText(v: powerbi.PrimitiveValue | undefined): RowStylePreset |
 // Colunas
 // ---------------------------------------------------------------------------
 
-function extractColumns(matrix: DataViewMatrix): { data: DataColumnInfo[]; styleLeafIndex: number } {
+/** Campos que não são medidas da tabela: estilo da linha e o mês anterior da AH. */
+function isAuxSource(s: DataViewMetadataColumn | undefined): boolean {
+    return !!(s && s.roles && (s.roles["rowStyleField"] || s.roles["prevPeriod"]));
+}
+
+/** Folha da medida "mês anterior": em qual período (ano*12+mês) ela está. */
+interface PrevLeaf {
+    leafIndex: number;
+    chrono: number;
+}
+
+function extractColumns(matrix: DataViewMatrix): { data: DataColumnInfo[]; styleLeafIndex: number; prevLeaves: PrevLeaf[] } {
     const valueSources: DataViewMetadataColumn[] = matrix.valueSources || [];
     const levels = matrix.columns?.levels || [];
     const isMeasureLevel = levels.map(l => (l.sources || []).some(s => s.isMeasure));
@@ -118,6 +129,7 @@ function extractColumns(matrix: DataViewMatrix): { data: DataColumnInfo[]; style
 
     let styleLeafIndex = -1;
     const data: DataColumnInfo[] = [];
+    const prevLeaves: PrevLeaf[] = [];
     leaves.forEach((leaf, leafIndex) => {
         const vsi = leaf.node.levelSourceIndex ?? (valueSources.length === 1 ? 0 : leafIndex % Math.max(1, valueSources.length));
         const src = valueSources[vsi];
@@ -125,19 +137,25 @@ function extractColumns(matrix: DataViewMatrix): { data: DataColumnInfo[]; style
             if (styleLeafIndex < 0) styleLeafIndex = leafIndex;
             return;
         }
+        if (src && src.roles && src.roles["prevPeriod"]) {
+            if (leaf.isSubtotal) return;
+            const ym = parsePeriod(leaf.path.slice(0, -1));
+            if (ym.year !== undefined && ym.month !== undefined) prevLeaves.push({ leafIndex, chrono: ym.year * 12 + ym.month });
+            return;
+        }
         data.push({ leafIndex, valueSourceIndex: vsi, path: leaf.path, isSubtotal: leaf.isSubtotal, node: leaf.isSubtotal ? undefined : leaf.group, lineage: leaf.isSubtotal ? undefined : leaf.groups });
     });
 
     // Com uma só medida, o Power BI repete o nome da medida em cada folha: removemos
     // o último nível se ele for idêntico em todas as colunas e houver grupos acima.
-    const realMeasures = valueSources.filter(s => !(s.roles && s.roles["rowStyleField"]));
+    const realMeasures = valueSources.filter(s => !isAuxSource(s));
     if (realMeasures.length === 1 && data.length > 1 && data.every(d => d.path.length > 1)) {
         const last = data[0].path[data[0].path.length - 1];
         if (data.every(d => d.path[d.path.length - 1] === last)) {
             data.forEach(d => (d.path = d.path.slice(0, -1)));
         }
     }
-    return { data, styleLeafIndex };
+    return { data, styleLeafIndex, prevLeaves };
 }
 
 // ---------------------------------------------------------------------------
@@ -148,9 +166,24 @@ function extractRows(
     matrix: DataViewMatrix,
     dataCols: DataColumnInfo[],
     styleLeafIndex: number,
-    host: IVisualHost
+    host: IVisualHost,
+    prevLeaves: PrevLeaf[] = [],
+    prevOut?: Map<string, Map<number, number>>
 ): NativeRow[] {
     const out: NativeRow[] = [];
+    /** Mês anterior (medida da AH) por linha: período do mês que ELE representa → valor. */
+    const readPrev = (rowId: string, node: DataViewMatrixNode): void => {
+        if (!prevOut || !prevLeaves.length || !node.values) return;
+        const vals = node.values;
+        let m = prevOut.get(rowId);
+        for (const pl of prevLeaves) {
+            const v = asNumber(vals[pl.leafIndex]?.value);
+            if (v === null) continue;
+            if (!m) prevOut.set(rowId, (m = new Map()));
+            const k = pl.chrono - 1; // o valor da coluna de janeiro é o de dezembro
+            m.set(k, (m.get(k) ?? 0) + v);
+        }
+    };
     const byIdOut = new Map<string, NativeRow>();
     const levels = matrix.rows?.levels || [];
 
@@ -200,6 +233,7 @@ function extractRows(
             if (child.isSubtotal) {
                 // Subtotal do Power BI: valores pertencem ao nó pai (ou total geral na raiz).
                 const rv = readValues(child);
+                if (parentId && !prevOut?.has(parentId)) readPrev(parentId, child);
                 if (parentId) {
                     const parent = byIdOut.get(parentId);
                     if (parent && !parent.hasValues) {
@@ -228,6 +262,7 @@ function extractRows(
             const id = `n:${path}`;
             if (seen) label = `${label} (${seen + 1})`;
             const rv = readValues(child);
+            readPrev(id, child);
             const realChildren = (child.children || []).filter(c => !c.isSubtotal);
             out.push({
                 id,
@@ -641,7 +676,8 @@ export function processMatrix(
     const extracted = extractColumns(matrix);
     const styleLeafIndex = extracted.styleLeafIndex;
     let dataCols = extracted.data;
-    let natives = extractRows(matrix, dataCols, styleLeafIndex, host);
+    const prevByRow = new Map<string, Map<number, number>>();
+    let natives = extractRows(matrix, dataCols, styleLeafIndex, host, extracted.prevLeaves, prevByRow);
     // Subtotais de linha desligados: soma as contas nos grupos para a tabela recolhida não ficar vazia.
     const rowSubtotalsMissing = rollUpMissingSubtotals(
         natives,
@@ -650,14 +686,14 @@ export function processMatrix(
     if (rowSubtotalsMissing) warnings.push(ROW_SUBTOTALS_WARNING);
     {
         const vs0 = matrix.valueSources || [];
-        const mc0 = vs0.filter(s => !(s.roles && s.roles["rowStyleField"])).length;
+        const mc0 = vs0.filter(s => !isAuxSource(s)).length;
         const chrono = sortColumnsChronologically(dataCols, natives, mc0);
         dataCols = chrono.dataCols;
         natives = chrono.natives;
     }
     if (options.monthGrouping) {
         const vs = matrix.valueSources || [];
-        const mc = vs.filter(s => !(s.roles && s.roles["rowStyleField"])).length;
+        const mc = vs.filter(s => !isAuxSource(s)).length;
         const g = groupColumnsByMonth(dataCols, natives, options.monthGrouping, mc, vsi => vs[vsi]?.displayName ?? "Valor");
         dataCols = g.dataCols;
         natives = g.natives;
@@ -771,7 +807,7 @@ export function processMatrix(
     const likeForLike = new Map<number, { cur: number; prev: number; prevCol: number }>();
     {
         const vsY = matrix.valueSources || [];
-        const mcY = vsY.filter(x => !(x.roles && x.roles["rowStyleField"])).length;
+        const mcY = vsY.filter(x => !isAuxSource(x)).length;
         const plan = planYearGroups(dataCols, mcY, vsi => vsY[vsi]?.displayName ?? "Valor");
         if (plan) {
             yearGroup = "available";
@@ -889,7 +925,6 @@ export function processMatrix(
         }
     }
     if (options.showGrandTotal === false) natives = natives.filter(n => n.id !== TOTAL_ROW_ID);
-    const nativeById = new Map(natives.map(n => [n.id, n]));
     const runningIds = new Set(
         isMatrix
             ? []
@@ -899,9 +934,71 @@ export function processMatrix(
     );
     monthlyRunning.forEach(id => runningIds.add(id));
 
+    // ---- Mês anterior para a AH (medida opcional) ----
+    // O filtro de datas da página pode cortar dez/2025: a medida "AH: valor do mês anterior"
+    // traz esse número na coluna de jan/2026. Vira uma coluna escondida de dez/2025 que só a AH usa.
+    if (prevByRow.size && yearGroup !== "grouped" && !collapsedOut) {
+        const vsP = matrix.valueSources || [];
+        const mainVsi = vsP.findIndex(s => !isAuxSource(s));
+        const multiP = vsP.filter(s => !isAuxSource(s)).length > 1;
+        const have = new Set<number>();
+        dataCols.forEach(dc => {
+            if (dc.valueSourceIndex !== mainVsi || dc.isSubtotal || dc.hidden) return;
+            const ym = parsePeriod(multiP ? dc.path.slice(0, -1) : dc.path);
+            if (ym.year !== undefined && ym.month !== undefined) have.add(ym.year * 12 + ym.month);
+        });
+        const wanted = new Set<number>();
+        prevByRow.forEach(m => m.forEach((_, k) => {
+            if (!have.has(k) && have.has(k + 1)) wanted.add(k);
+        }));
+        const keys = Array.from(wanted).sort((a, b) => a - b);
+        if (mainVsi >= 0 && keys.length) {
+            const measureName = vsP[mainVsi]?.displayName ?? "Valor";
+            keys.forEach(k => {
+                const y = Math.floor(k / 12);
+                const label = MONTH_NAMES[k % 12];
+                dataCols.push({
+                    leafIndex: -1,
+                    valueSourceIndex: mainVsi,
+                    path: multiP ? [String(y), label, measureName] : [String(y), label],
+                    isSubtotal: false,
+                    prevAux: true
+                });
+            });
+            // Linhas sem o número (grupos sem subtotal, contas sintéticas): soma das filhas.
+            const kids = new Map<string, NativeRow[]>();
+            natives.forEach(n => {
+                if (!n.parentId) return;
+                const l = kids.get(n.parentId) ?? [];
+                l.push(n);
+                kids.set(n.parentId, l);
+            });
+            const memo = new Map<string, (number | null)[]>();
+            const valuesOf = (n: NativeRow): (number | null)[] => {
+                const hit = memo.get(n.id);
+                if (hit) return hit;
+                const own = prevByRow.get(n.id);
+                let vals: (number | null)[];
+                if (own) vals = keys.map(k => own.get(k) ?? null);
+                else if (n.id !== TOTAL_ROW_ID && kids.has(n.id)) {
+                    const parts = kids.get(n.id)!.map(valuesOf);
+                    vals = keys.map((_, i) => {
+                        const xs = parts.map(p => p[i]).filter((v): v is number => v !== null);
+                        return xs.length ? xs.reduce((a, b) => a + b, 0) : null;
+                    });
+                } else vals = keys.map(() => null);
+                memo.set(n.id, vals);
+                return vals;
+            };
+            natives = natives.map(n => ({ ...n, values: [...n.values, ...valuesOf(n)], texts: n.texts ? [...n.texts, ...keys.map(() => null)] : undefined }));
+        }
+    }
+
+    const nativeById = new Map(natives.map(n => [n.id, n]));
+
     // ---- Colunas de dados ----
     const valueSources = matrix.valueSources || [];
-    const measureCount = valueSources.filter(s => !(s.roles && s.roles["rowStyleField"])).length;
+    const measureCount = valueSources.filter(s => !isAuxSource(s)).length;
     const columns: ColumnModel[] = [];
     const usedIds = new Set<string>();
     dataCols.forEach((dc, i) => {
@@ -909,7 +1006,7 @@ export function processMatrix(
         let k = 2;
         while (usedIds.has(id)) id = `d:${dc.path.join(PATH_SEP)}#${k++}`;
         usedIds.add(id);
-        const style = dc.hidden ? { ...(spec.columnStyles[id] ?? {}), hidden: true } : spec.columnStyles[id] ?? {};
+        const style = dc.hidden || dc.prevAux ? { ...(spec.columnStyles[id] ?? {}), hidden: true } : spec.columnStyles[id] ?? {};
         const label = style.alias || dc.path[dc.path.length - 1] || `Coluna ${i + 1}`;
         const periodPath = measureCount > 1 ? dc.path.slice(0, -1) : dc.path;
         columns.push({
@@ -924,7 +1021,9 @@ export function processMatrix(
             matrixNode: dc.node,
             matrixNodes: dc.lineage,
             matrixNodeSets: dc.lineages,
-            isSubtotal: dc.isSubtotal,
+            // Mês anterior da AH: marcado como subtotal para ficar fora de totais, médias e do seletor.
+            isSubtotal: dc.isSubtotal || dc.prevAux === true,
+            prevAux: dc.prevAux,
             periodKey: dc.hidden ? undefined : periodPath.join(PATH_SEP),
             monthCount: dc.monthCount ?? 1,
             headerNote: dc.note
@@ -1362,7 +1461,7 @@ export function processMatrix(
             let best: number | null = null;
             let bestKey = -Infinity;
             columns.forEach((p, i) => {
-                if (i === ci || p.kind !== "data" || p.derived || p.isSubtotal || p.valueSourceIndex !== c.valueSourceIndex) return;
+                if (i === ci || p.kind !== "data" || p.derived || (p.isSubtotal && !p.prevAux) || p.valueSourceIndex !== c.valueSourceIndex) return;
                 const k = chronoKey(p);
                 if (k !== null && k < at && k > bestKey) {
                     bestKey = k;

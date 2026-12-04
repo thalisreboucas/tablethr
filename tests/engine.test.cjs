@@ -366,3 +366,21 @@ test("AH: janeiro/2026 compara com dezembro/2025 (anos decrescentes e 2025 fora 
         assert.equal(Math.round(model.rows.find(r => r.label === "R").cells[ci].display * 1000) / 1000, 0.2);
     }
 });
+
+test("AH com a medida 'mês anterior': jan/2026 compara com dez/2025 mesmo sem 2025 nos dados", () => {
+    const m = build({ years: [2026], months: 2, measures: [{ n: "Realizado" }, { n: "Anterior" }],
+        rows: [["R", (y, mi, k) => (k === 0 ? 120 + mi * 30 : mi === 0 ? 100 : 120)]] });
+    m.valueSources[1].roles = { prevPeriod: true };
+    const an = { vertical: false, verticalBase: "", horizontal: true, horizontalMode: "previous", yoy: false, display: "columns", decimals: 1 };
+    const spec = { rows: { dobro: { kind: "calculated", label: "Dobro", formula: "[R]*2" } }, order: [] };
+    const model = run(m, { analysis: an, totalColumn: "sum" }, spec);
+    const heads = model.columns.map(c => c.path.join("/"));
+    assert.ok(!heads.some(h => h.includes("dezembro") || h.includes("Anterior")), heads.join(" | "));
+    const ahJan = heads.findIndex(h => h.startsWith("2026/janeiro") && h.endsWith("AH %"));
+    assert.ok(ahJan >= 0, heads.join(" | "));
+    const val = (label, ci) => Math.round(model.rows.find(r => r.label === label).cells[ci].display * 1000) / 1000;
+    assert.equal(val("R", ahJan), 0.2);
+    assert.equal(val("Dobro", ahJan), 0.2);
+    const tot = heads.findIndex(h => h.includes("Total"));
+    assert.equal(model.rows.find(r => r.label === "R").cells[tot].display, 270);
+});
