@@ -10,7 +10,8 @@
   "scripts": {
     "pbiviz": "pbiviz",
     "start": "pbiviz start",
-    "package": "pbiviz package",
+    "package": "pbiviz package && node scripts/latest.mjs",
+    "latest": "node scripts/latest.mjs",
     "lint": "npx eslint .",
     "test": "node tests/run-tests.mjs"
   },

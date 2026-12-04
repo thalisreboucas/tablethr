@@ -4,6 +4,8 @@
 
 # tablethr — Financial Studio & Matrix Grid
 
+> **⬇ [Baixar a última versão (v<!-- versao -->1.96<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · importe no Power BI em **… → Importar um visual de um arquivo**
+
 Visual personalizado do Power BI para montar **DRE, DFC, Balanço Patrimonial** e **matrizes** com cara de relatório financeiro (padrão IBCS): subtotais, linhas calculadas com fórmulas estilo Excel, análises vertical e horizontal, gráficos e exportação para Excel e PDF. Tudo configurado dentro do próprio visual, sem DAX extra para cada linha.
 
 ![DRE expandida](docs/images/dre-expandida.png)
@@ -101,7 +103,9 @@ SWITCH (
 ## Instalação
 
 ### Usar o visual pronto
-Baixe o `.pbiviz` mais recente em **[Releases](../../releases)** e importe no Power BI (**… → Importar um visual de um arquivo**).
+Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->1.96<!-- /versao -->) e importe no Power BI (**… → Importar um visual de um arquivo**).
+
+O link aponta sempre para `dist/tablethr-latest.pbiviz`, que o `npm run package` atualiza a cada versão. A pasta `dist/` também guarda os dois pacotes anteriores com o número da versão no nome.
 
 ### Compilar a partir do código
 
@@ -111,7 +115,7 @@ Pré-requisitos: Node.js 18+ e `powerbi-visuals-tools`.
 git clone https://github.com/thalisreboucas/tablethr.git
 cd tablethr
 npm install
-npm run package     # gera dist/*.pbiviz
+npm run package     # gera dist/*.pbiviz e atualiza dist/tablethr-latest.pbiviz
 ```
 
 Para desenvolver com o Power BI Service em modo desenvolvedor:
