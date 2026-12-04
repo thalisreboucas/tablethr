@@ -176,7 +176,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "1.94";
+const VISUAL_VERSION = "1.95";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null; onHide?: () => void }> = ({ periods, model, drill, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -1089,6 +1089,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                 <div className="fs-studio-modal" role="dialog" aria-modal="true" aria-label="Financial Studio">
                     <div className="fs-studio-modal-box">
                         <StudioEditor
+                            panelBar={{ color: periodUi?.color ?? "bw", shape: periodUi?.shape ?? "square" }}
                             draft={draft}
                             model={model}
                             dirty={dirty}

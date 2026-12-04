@@ -37,8 +37,9 @@ import {
 } from "../types/financialTypes";
 import { FORMAT_OPTIONS, formatKey } from "../engine/formatter";
 import { SUPPORTED_FUNCTIONS, collectReferences, validateFormula } from "../engine/formulaParser";
-import { cloneSpec, newId, nextCode, normalizeSpec, serializeSpec } from "../engine/specStore";
+import { cloneSpec, newId, nextCode, normalizeBar, normalizeFrame, normalizeSpec, serializeSpec } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
+import { barClassName, withTransparency } from "../engine/appearance";
 
 type Selection = { type: "row"; id: string } | { type: "column"; id: string } | { type: "cell"; rowId: string; colId: string } | null;
 
@@ -51,6 +52,8 @@ export interface MatrixEditorApi {
 }
 
 export interface StudioEditorProps {
+    /** Cor e formato da barra no painel de formatação (o "Do painel" da Aparência). */
+    panelBar?: { color: string; shape: string };
     draft: FinancialSpec;
     model: ProcessedModel;
     dirty: boolean;
@@ -206,6 +209,83 @@ const ConfirmModal: React.FC<{
 // Studio
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Aparência: amostras visuais da barra e do fundo
+// ---------------------------------------------------------------------------
+
+/** Miniatura da barra de botões (mesmas classes da barra de verdade). */
+const BarSample: React.FC<{ cls: string; full?: boolean }> = ({ cls, full }) => (
+    <div className={`fs-ap-sample ${cls}`} aria-hidden="true">
+        <div className="fs-period">
+            {full ? <span className="fs-period-label">ANO</span> : null}
+            <div className="fs-months">
+                <span className="fs-month active">2026</span>
+                <span className="fs-month">Todos</span>
+            </div>
+        </div>
+        {full ? (
+            <div className="fs-period">
+                <div className="fs-months">
+                    <span className="fs-month">Jan</span>
+                    <span className="fs-month active">Fev</span>
+                    <span className="fs-month">Mar</span>
+                    <span className="fs-month">Abr</span>
+                </div>
+            </div>
+        ) : null}
+        <span className="fs-chip active">Σ Total</span>
+        <span className="fs-chip">AV %</span>
+        {full ? <span className="fs-chip">AH %</span> : null}
+    </div>
+);
+
+/** Cores rápidas: preto e branco primeiro (padrão do visual), depois a paleta PWR. */
+const QUICK_COLORS = ["#111111", "#444444", "#9A9DA3", "#D0D0D0", "#F2F2F2", "#FFFFFF", "#05244F", "#273A76", "#3C58B4", "#FF5B00"];
+
+const SwatchPicker: React.FC<{ value?: string; fallback: string; onChange: (v: string | undefined) => void; title: string }> = ({ value, fallback, onChange, title }) => (
+    <div className="fs-ap-swatches">
+        {QUICK_COLORS.map(c => (
+            <button
+                key={c}
+                type="button"
+                className={`fs-ap-swatch${(value ?? "").toLowerCase() === c.toLowerCase() ? " active" : ""}`}
+                style={{ background: c }}
+                title={c}
+                onClick={() => onChange(c)}
+            />
+        ))}
+        <ColorInput title={title} value={value} fallback={fallback} onChange={onChange} />
+    </div>
+);
+
+/** Régua de 0–100% (ou px) com o valor ao lado. */
+const Slider: React.FC<{ value: number; min: number; max: number; step?: number; unit: string; onChange: (v: number) => void; muted?: boolean }> = ({ value, min, max, step = 1, unit, onChange, muted }) => (
+    <div className="fs-ap-slider">
+        <input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} />
+        <span className={muted ? "muted" : ""}>{muted ? "padrão" : `${value}${unit}`}</span>
+    </div>
+);
+
+const BAR_COLOR_CHOICES: [BarAppearance["color"], string][] = [
+    [undefined, "Do painel"],
+    ["bw", "Preto e branco"],
+    ["navy", "Azul"],
+    ["orange", "Laranja"],
+    ["dark", "Escura"]
+];
+const BAR_SHAPE_CHOICES: [BarAppearance["shape"], string][] = [
+    [undefined, "Do painel"],
+    ["square", "Agrupados"],
+    ["squares", "Soltos"],
+    ["round", "Pílulas"],
+    ["roundgroup", "Pílula agrupada"],
+    ["outline", "Contorno"],
+    ["tray", "Bandeja"],
+    ["tabs", "Abas"],
+    ["underline", "Sublinhado"],
+    ["text", "Só texto"]
+];
+
 export const StudioEditor: React.FC<StudioEditorProps> = ({
     draft,
     model,
@@ -231,9 +311,16 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     onDiscard,
     onClose,
     matrixEditor,
-    balancePreview
+    balancePreview,
+    panelBar = { color: "bw", shape: "square" }
 }) => {
     const [selection, setSelection] = React.useState<Selection>(null);
+    /** Painel "Aparência" (barra de botões, fundo e borda) aberto à direita. */
+    const [appearanceOpen, setAppearanceOpen] = React.useState(false);
+    // Clicar numa linha, coluna ou célula volta para as propriedades dela.
+    React.useEffect(() => {
+        if (selection) setAppearanceOpen(false);
+    }, [selection]);
     /** Balanço: editar vendo o formato lado a lado (padrão) ou a tabela por mês. */
     const [bsPreview, setBsPreview] = React.useState<"sides" | "table">("sides");
     const showBsPreview = statementType === "balance" && !!balancePreview && bsPreview === "sides";
@@ -336,17 +423,22 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         Object.keys(out).forEach(k => out[k] === undefined && delete out[k]);
         return Object.keys(out).length ? (out as T) : undefined;
     };
+    /** Barra e fundo ficam no fim do tema, na mesma ordem do arquivo salvo (senão "não salvo" não some). */
+    const withLook = (theme: FinancialSpec["theme"], bar: BarAppearance | undefined, frame: FrameAppearance | undefined): FinancialSpec["theme"] => {
+        const rest = { ...theme };
+        delete rest.bar;
+        delete rest.frame;
+        return { ...rest, ...(bar ? { bar } : {}), ...(frame ? { frame } : {}) };
+    };
     const setBar = (patch: Partial<BarAppearance> | null): void =>
         update(s => {
-            const bar = patch === null ? undefined : merged<BarAppearance>(s.theme.bar, patch);
-            s.theme = { ...s.theme, bar };
-            if (!bar) delete s.theme.bar;
+            const bar = patch === null ? undefined : normalizeBar(merged<BarAppearance>(s.theme.bar, patch));
+            s.theme = withLook(s.theme, bar, s.theme.frame);
         });
     const setFrame = (patch: Partial<FrameAppearance> | null): void =>
         update(s => {
-            const frame = patch === null ? undefined : merged<FrameAppearance>(s.theme.frame, patch);
-            s.theme = { ...s.theme, frame };
-            if (!frame) delete s.theme.frame;
+            const frame = patch === null ? undefined : normalizeFrame(merged<FrameAppearance>(s.theme.frame, patch));
+            s.theme = withLook(s.theme, s.theme.bar, frame);
         });
 
     /** Troca o tema já com a paleta certa (cabeçalho, linhas, destaque). */
@@ -1667,6 +1759,126 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
 
     const bar: BarAppearance = draft.theme.bar ?? {};
     const frame: FrameAppearance = draft.theme.frame ?? {};
+    const renderAppearance = (): React.ReactNode => {
+        const shapeNow = bar.shape ?? panelBar.shape;
+        const colorNow = bar.color ?? panelBar.color;
+        const frameBg = withTransparency(frame.background ?? "#FFFFFF", frame.backgroundTransparency ?? 0);
+        return (
+            <div className="fs-ap">
+                <div className="fs-props-title">🎨 Aparência</div>
+                <div className="fs-hint">Tudo muda na hora na tabela. Clique em Salvar para manter.</div>
+
+                <div className="fs-props-sub">Prévia da barra</div>
+                <div className="fs-ap-preview">
+                    <BarSample full cls={barClassName(draft.theme.bar, panelBar.color, panelBar.shape)} />
+                </div>
+
+                <div className="fs-props-sub">Cores prontas</div>
+                <div className="fs-ap-grid">
+                    {BAR_COLOR_CHOICES.map(([k, l]) => (
+                        <button key={l} type="button" className={`fs-ap-card${bar.color === k ? " active" : ""}`} onClick={() => setBar({ color: k })}>
+                            <BarSample cls={`fs-bar fs-color-${k ?? panelBar.color} fs-shape-${shapeNow}`} />
+                            <span>{l}</span>
+                        </button>
+                    ))}
+                </div>
+
+                <div className="fs-props-sub">Formato dos botões</div>
+                <div className="fs-ap-grid">
+                    {BAR_SHAPE_CHOICES.map(([k, l]) => (
+                        <button key={l} type="button" className={`fs-ap-card${bar.shape === k ? " active" : ""}`} onClick={() => setBar({ shape: k })}>
+                            <BarSample cls={`fs-bar fs-color-${colorNow} fs-shape-${k ?? panelBar.shape}`} />
+                            <span>{l}</span>
+                        </button>
+                    ))}
+                </div>
+
+                <div className="fs-props-sub">Cores da barra</div>
+                <Prop label="Fundo da barra">
+                    <SwatchPicker title="Fundo da barra" value={bar.background} fallback="#FFFFFF" onChange={v => setBar({ background: v })} />
+                </Prop>
+                <Prop label="Transparência da barra">
+                    <Slider value={bar.backgroundTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setBar({ backgroundTransparency: v || undefined })} />
+                </Prop>
+                <Prop label="Fundo dos botões">
+                    <SwatchPicker title="Fundo dos botões" value={bar.buttonBackground} fallback="#FFFFFF" onChange={v => setBar({ buttonBackground: v })} />
+                </Prop>
+                <Prop label="Transparência dos botões">
+                    <Slider value={bar.buttonTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setBar({ buttonTransparency: v || undefined })} />
+                </Prop>
+                <Prop label="Texto dos botões">
+                    <SwatchPicker title="Texto dos botões" value={bar.buttonText} fallback="#444444" onChange={v => setBar({ buttonText: v })} />
+                </Prop>
+                <Prop label="Botão ligado: fundo">
+                    <SwatchPicker title="Fundo do botão ligado" value={bar.activeBackground} fallback="#111111" onChange={v => setBar({ activeBackground: v })} />
+                </Prop>
+                <Prop label="Botão ligado: texto">
+                    <SwatchPicker title="Texto do botão ligado" value={bar.activeText} fallback="#FFFFFF" onChange={v => setBar({ activeText: v })} />
+                </Prop>
+
+                <div className="fs-props-sub">Borda dos botões</div>
+                <Prop label="Cor da borda">
+                    <SwatchPicker title="Cor da borda dos botões" value={bar.borderColor} fallback="#D0D0D0" onChange={v => setBar({ borderColor: v })} />
+                </Prop>
+                <Prop label="Espessura">
+                    <Slider value={bar.borderWidth ?? 1} min={0} max={4} unit="px" muted={bar.borderWidth === undefined} onChange={v => setBar({ borderWidth: v })} />
+                </Prop>
+                <Prop label="Arredondamento">
+                    <Slider value={bar.radius ?? 3} min={0} max={24} unit="px" muted={bar.radius === undefined} onChange={v => setBar({ radius: v })} />
+                </Prop>
+                {draft.theme.bar ? (
+                    <button type="button" className="fs-link" onClick={() => setBar(null)}>
+                        ↺ Voltar a barra ao padrão do painel
+                    </button>
+                ) : null}
+
+                <div className="fs-props-sub">Fundo e borda do visual</div>
+                <div className="fs-ap-frame-preview">
+                    <div
+                        className="fs-ap-frame-box"
+                        style={{
+                            background: frameBg,
+                            border: frame.borderWidth ? `${frame.borderWidth}px solid ${frame.borderColor ?? "#D0D0D0"}` : "1px dashed #C9CBD0",
+                            borderRadius: frame.radius ?? 0
+                        }}
+                    >
+                        <div className="fs-ap-frame-row" style={{ background: withTransparency(draft.theme.backgroundColor, frame.tableTransparency ?? 0) }}>
+                            <span>Receita Líquida</span>
+                            <b>1.409.883</b>
+                        </div>
+                        <div className="fs-ap-frame-row" style={{ background: withTransparency(draft.theme.backgroundColor, frame.tableTransparency ?? 0) }}>
+                            <span>(-) Deduções</span>
+                            <b>(84.432)</b>
+                        </div>
+                    </div>
+                </div>
+                <Prop label="Fundo do visual">
+                    <SwatchPicker title="Fundo do visual" value={frame.background} fallback="#FFFFFF" onChange={v => setFrame({ background: v })} />
+                </Prop>
+                <Prop label="Transparência do fundo">
+                    <Slider value={frame.backgroundTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setFrame({ backgroundTransparency: v || undefined })} />
+                </Prop>
+                <Prop label="Transparência da tabela">
+                    <Slider value={frame.tableTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setFrame({ tableTransparency: v || undefined })} />
+                </Prop>
+                <Prop label="Cor da borda">
+                    <SwatchPicker title="Cor da borda do visual" value={frame.borderColor} fallback="#D0D0D0" onChange={v => setFrame({ borderColor: v })} />
+                </Prop>
+                <Prop label="Espessura da borda">
+                    <Slider value={frame.borderWidth ?? 0} min={0} max={8} unit="px" onChange={v => setFrame({ borderWidth: v || undefined })} />
+                </Prop>
+                <Prop label="Cantos arredondados">
+                    <Slider value={frame.radius ?? 0} min={0} max={32} unit="px" onChange={v => setFrame({ radius: v || undefined })} />
+                </Prop>
+                {draft.theme.frame ? (
+                    <button type="button" className="fs-link" onClick={() => setFrame(null)}>
+                        ↺ Voltar fundo e borda ao padrão
+                    </button>
+                ) : null}
+            </div>
+        );
+    };
+
     const renderEmptyProps = (): React.ReactNode => (
         <>
             <div className="fs-props-title">Como editar</div>
@@ -1921,90 +2133,13 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             <Prop label={`Tamanho da fonte: ${draft.theme.fontSize}px`}>
                 <input type="range" min={9} max={18} step={1} value={draft.theme.fontSize} onChange={e => setTheme({ fontSize: Number(e.target.value) })} />
             </Prop>
-            <div className="fs-props-sub">Barra de botões</div>
-            <Prop label="Cores prontas">
-                <div className="fs-seg fs-seg-wrap">
-                    {([[undefined, "Do painel"], ["bw", "Preto e branco"], ["navy", "Azul"], ["orange", "Laranja"], ["dark", "Escura"]] as [BarAppearance["color"], string][]).map(([k, l]) => (
-                        <button key={l} type="button" className={bar.color === k ? "active" : ""} onClick={() => setBar({ color: k })}>
-                            {l}
-                        </button>
-                    ))}
-                </div>
-            </Prop>
-            <Prop label="Formato dos botões">
-                <select className="fs-input" value={bar.shape ?? ""} onChange={e => setBar({ shape: (e.target.value || undefined) as BarAppearance["shape"] })}>
-                    <option value="">Do painel de formatação</option>
-                    <option value="square">Quadrados agrupados</option>
-                    <option value="squares">Quadrados soltos</option>
-                    <option value="round">Redondos (pílulas)</option>
-                    <option value="roundgroup">Redondos agrupados</option>
-                    <option value="outline">Contorno</option>
-                    <option value="tray">Bandeja</option>
-                    <option value="tabs">Abas</option>
-                    <option value="underline">Sublinhado</option>
-                    <option value="text">Só texto</option>
-                </select>
-            </Prop>
-            <Prop label="Fundo da barra">
-                <ColorInput title="Fundo da barra" value={bar.background} fallback="#FFFFFF" onChange={v => setBar({ background: v })} />
-            </Prop>
-            <Prop label={`Transparência da barra: ${bar.backgroundTransparency ?? 0}%`}>
-                <input type="range" min={0} max={100} step={5} value={bar.backgroundTransparency ?? 0} onChange={e => setBar({ backgroundTransparency: Number(e.target.value) || undefined })} />
-            </Prop>
-            <Prop label="Botões: fundo e texto">
-                <div className="fs-inline">
-                    <ColorInput title="Fundo dos botões" value={bar.buttonBackground} fallback="#FFFFFF" onChange={v => setBar({ buttonBackground: v })} />
-                    <ColorInput title="Texto dos botões" value={bar.buttonText} fallback="#444444" onChange={v => setBar({ buttonText: v })} />
-                </div>
-            </Prop>
-            <Prop label={`Transparência dos botões: ${bar.buttonTransparency ?? 0}%`}>
-                <input type="range" min={0} max={100} step={5} value={bar.buttonTransparency ?? 0} onChange={e => setBar({ buttonTransparency: Number(e.target.value) || undefined })} />
-            </Prop>
-            <Prop label="Botão ligado: fundo e texto">
-                <div className="fs-inline">
-                    <ColorInput title="Fundo do botão ligado" value={bar.activeBackground} fallback="#111111" onChange={v => setBar({ activeBackground: v })} />
-                    <ColorInput title="Texto do botão ligado" value={bar.activeText} fallback="#FFFFFF" onChange={v => setBar({ activeText: v })} />
-                </div>
-            </Prop>
-            <Prop label="Cor da borda dos botões">
-                <ColorInput title="Cor da borda dos botões" value={bar.borderColor} fallback="#D0D0D0" onChange={v => setBar({ borderColor: v })} />
-            </Prop>
-            <Prop label={`Espessura da borda: ${bar.borderWidth === undefined ? "padrão" : `${bar.borderWidth}px`}`}>
-                <input type="range" min={0} max={4} step={1} value={bar.borderWidth ?? 1} onChange={e => setBar({ borderWidth: Number(e.target.value) })} />
-            </Prop>
-            <Prop label={`Arredondamento: ${bar.radius === undefined ? "padrão" : `${bar.radius}px`}`}>
-                <input type="range" min={0} max={24} step={1} value={bar.radius ?? 3} onChange={e => setBar({ radius: Number(e.target.value) })} />
-            </Prop>
-            {draft.theme.bar ? (
-                <button type="button" className="fs-link" onClick={() => setBar(null)}>
-                    Voltar a barra ao padrão do painel
-                </button>
-            ) : null}
-
-            <div className="fs-props-sub">Fundo e borda do visual</div>
-            <Prop label="Fundo do visual">
-                <ColorInput title="Fundo do visual" value={frame.background} fallback="#FFFFFF" onChange={v => setFrame({ background: v })} />
-            </Prop>
-            <Prop label={`Transparência do fundo: ${frame.backgroundTransparency ?? 0}%`}>
-                <input type="range" min={0} max={100} step={5} value={frame.backgroundTransparency ?? 0} onChange={e => setFrame({ backgroundTransparency: Number(e.target.value) || undefined })} />
-            </Prop>
-            <Prop label={`Transparência da tabela: ${frame.tableTransparency ?? 0}%`}>
-                <input type="range" min={0} max={100} step={5} value={frame.tableTransparency ?? 0} onChange={e => setFrame({ tableTransparency: Number(e.target.value) || undefined })} />
-            </Prop>
-            <Prop label="Cor da borda do visual">
-                <ColorInput title="Cor da borda do visual" value={frame.borderColor} fallback="#D0D0D0" onChange={v => setFrame({ borderColor: v })} />
-            </Prop>
-            <Prop label={`Espessura da borda: ${frame.borderWidth ?? 0}px`}>
-                <input type="range" min={0} max={8} step={1} value={frame.borderWidth ?? 0} onChange={e => setFrame({ borderWidth: Number(e.target.value) || undefined })} />
-            </Prop>
-            <Prop label={`Cantos arredondados: ${frame.radius ?? 0}px`}>
-                <input type="range" min={0} max={32} step={1} value={frame.radius ?? 0} onChange={e => setFrame({ radius: Number(e.target.value) || undefined })} />
-            </Prop>
-            {draft.theme.frame ? (
-                <button type="button" className="fs-link" onClick={() => setFrame(null)}>
-                    Voltar fundo e borda ao padrão
-                </button>
-            ) : null}
+            <button type="button" className="fs-ap-open" onClick={() => setAppearanceOpen(true)}>
+                <span className="fs-ap-open-icon">🎨</span>
+                <span>
+                    <b>Personalizar aparência</b>
+                    <small>Botões, cores, fundo, transparência e borda</small>
+                </span>
+            </button>
 
             <div className="fs-props-sub">Outras opções</div>
             <label className="fs-check">
@@ -2093,6 +2228,18 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     <span className={`fs-pill${dirty ? " warn" : ""}`}>{dirty ? "não salvo" : "salvo"}</span>
                 </div>
                 <div className="fs-sh-actions">
+                    <button
+                        type="button"
+                        className={`fs-btn fs-ap-btn${appearanceOpen ? " active" : ""}`}
+                        title="Botões, cores, fundo, transparência e borda"
+                        onClick={() => {
+                            setAppearanceOpen(o => !o);
+                            setSelection(null);
+                            setMulti(null);
+                        }}
+                    >
+                        🎨 Aparência
+                    </button>
                     <select className="fs-input fs-input-sm" value={statementType} onChange={e => onStatementTypeChange(e.target.value as StatementType)} title="Tipo de tabela">
                         <option value="dre">Financeiro (DRE / DFC)</option>
                         <option value="balance">Balanço Patrimonial</option>
@@ -2491,13 +2638,18 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     />
                 </div>
                 )}
-                <div className="fs-props">
-                    {selection ? (
+                <div className={`fs-props${appearanceOpen ? " fs-props-ap" : ""}`}>
+                    {appearanceOpen ? (
+                        <button type="button" className="fs-props-home" onClick={() => setAppearanceOpen(false)}>
+                            ← ⚙ Geral
+                        </button>
+                    ) : null}
+                    {appearanceOpen ? renderAppearance() : selection ? (
                         <button type="button" className="fs-props-home" onClick={() => { setSelection(null); setMulti(null); }}>
                             ← ⚙ Geral e Aparência
                         </button>
                     ) : null}
-                    {multiCount ? (
+                    {multiCount && !appearanceOpen ? (
                         <div className="fs-multi-banner">
                             <b>
                                 {multiCount} {multi?.type === "row" ? "linhas" : multi?.type === "column" ? "colunas" : "células"} selecionadas
@@ -2508,7 +2660,9 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             </button>
                         </div>
                     ) : null}
-                    {selectedCell && selectedCell.row && selectedCell.col
+                    {appearanceOpen
+                        ? null
+                        : selectedCell && selectedCell.row && selectedCell.col
                         ? renderCellProps(selectedCell.row, selectedCell.col)
                         : selectedRow
                         ? renderRowProps(selectedRow)

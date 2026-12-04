@@ -539,7 +539,13 @@ export class Visual implements IVisual {
     }
 
     private currentTheme(): ReturnType<VisualFormattingSettingsModel["toTheme"]> {
-        const t = this.formattingSettings.toTheme();
+        // Barra de botões e fundo/borda vêm do modelo (Editar › Aparência); o resto, do painel.
+        const look = this.spec.theme;
+        const t = {
+            ...this.formattingSettings.toTheme(),
+            ...(look.bar ? { bar: look.bar } : {}),
+            ...(look.frame ? { frame: look.frame } : {})
+        };
         const key = JSON.stringify(t);
         if (key !== this.themeKey || !this.themeCache) {
             this.themeKey = key;
