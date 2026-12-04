@@ -2813,3 +2813,24 @@ body.mx-resizing, body.mx-resizing * { cursor: col-resize !important; user-selec
 }
 .fs-ap-frame-box { padding: 8px; overflow: hidden; }
 .fs-ap-frame-row { display: flex; justify-content: space-between; padding: 4px 6px; font-size: 11px; border-bottom: 1px solid rgba(0, 0, 0, .06); b { font-weight: 600; } }
+
+// ---------------------------------------------------------------------------
+// Editar › ⚙ Configurações: painel de formatação em abas (estilo Deneb)
+// ---------------------------------------------------------------------------
+.fs-studio .fs-props.fs-props-ap { flex-basis: 420px; max-width: 460px; }
+.fs-cfg-tabs {
+    display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #E2E3E7;
+    button {
+        padding: 4px 10px; border: 1px solid #D0D0D0; border-radius: 999px; background: #FFFFFF; color: #444444;
+        font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap;
+        &:hover { border-color: #111111; color: #111111; }
+        &.active { background: #111111; border-color: #111111; color: #FFFFFF; font-weight: 600; }
+    }
+}
+.fs-cfg { padding-bottom: 16px; }
+.fs-cfg-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid #F2F2F2; font-size: 12px; cursor: pointer; }
+.fs-switch {
+    position: relative; flex: 0 0 auto; width: 32px; height: 18px; padding: 0; border: none; border-radius: 999px; background: #C9CBD0; cursor: pointer; transition: background .15s;
+    i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: left .15s; }
+    &.on { background: #111111; i { left: 16px; } }
+}

@@ -14,6 +14,9 @@ import {
     BorderStyle,
     BarAppearance,
     FrameAppearance,
+    SettingCard,
+    SettingKind,
+    SettingSlice,
     FONT_FAMILIES,
     FinancialSpec,
     HorizontalLines,
@@ -54,6 +57,9 @@ export interface MatrixEditorApi {
 export interface StudioEditorProps {
     /** Cor e formato da barra no painel de formatação (o "Do painel" da Aparência). */
     panelBar?: { color: string; shape: string };
+    /** Painel de formatação em abas (estilo Deneb) e como gravar uma opção. */
+    settings?: SettingCard[];
+    onSetting?: (objectName: string, name: string, kind: SettingKind, value: string | number | boolean) => void;
     draft: FinancialSpec;
     model: ProcessedModel;
     dirty: boolean;
@@ -312,11 +318,15 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     onClose,
     matrixEditor,
     balancePreview,
-    panelBar = { color: "bw", shape: "square" }
+    panelBar = { color: "bw", shape: "square" },
+    settings = [],
+    onSetting
 }) => {
     const [selection, setSelection] = React.useState<Selection>(null);
     /** Painel "Aparência" (barra de botões, fundo e borda) aberto à direita. */
     const [appearanceOpen, setAppearanceOpen] = React.useState(false);
+    /** Aba do painel: "__look" = Aparência; senão, o cartão do painel de formatação. */
+    const [cfgTab, setCfgTab] = React.useState<string>("__look");
     // Clicar numa linha, coluna ou célula volta para as propriedades dela.
     React.useEffect(() => {
         if (selection) setAppearanceOpen(false);
@@ -1759,6 +1769,94 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
 
     const bar: BarAppearance = draft.theme.bar ?? {};
     const frame: FrameAppearance = draft.theme.frame ?? {};
+    /** Uma opção do painel de formatação, com o controle certo para o tipo. */
+    const renderSetting = (card: SettingCard, sl: SettingSlice): React.ReactNode => {
+        const set = (v: string | number | boolean): void => onSetting?.(card.name, sl.name, sl.kind, v);
+        switch (sl.kind) {
+            case "toggle":
+                return (
+                    <label key={sl.name} className="fs-cfg-row fs-cfg-toggle">
+                        <span>{sl.displayName}</span>
+                        <button type="button" role="switch" aria-checked={!!sl.value} className={`fs-switch${sl.value ? " on" : ""}`} onClick={() => set(!sl.value)}>
+                            <i />
+                        </button>
+                    </label>
+                );
+            case "dropdown":
+                return (
+                    <Prop key={sl.name} label={sl.displayName}>
+                        <select className="fs-input" value={String(sl.value)} onChange={e => set(e.target.value)}>
+                            {(sl.items ?? []).map(i => (
+                                <option key={i.value} value={i.value}>
+                                    {i.displayName}
+                                </option>
+                            ))}
+                        </select>
+                    </Prop>
+                );
+            case "color":
+                return (
+                    <Prop key={sl.name} label={sl.displayName}>
+                        <SwatchPicker title={sl.displayName} value={String(sl.value)} fallback={String(sl.value)} onChange={v => v && set(v)} />
+                    </Prop>
+                );
+            case "number":
+                return (
+                    <Prop key={sl.name} label={sl.displayName}>
+                        <input
+                            key={String(sl.value)}
+                            type="number"
+                            className="fs-input fs-input-sm"
+                            defaultValue={Number(sl.value)}
+                            min={sl.min}
+                            max={sl.max}
+                            onBlur={e => e.target.value !== "" && Number(e.target.value) !== sl.value && set(Number(e.target.value))}
+                            onKeyDown={e => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                        />
+                    </Prop>
+                );
+            default:
+                return (
+                    <Prop key={sl.name} label={sl.displayName}>
+                        <input
+                            key={String(sl.value)}
+                            className="fs-input"
+                            defaultValue={String(sl.value)}
+                            onBlur={e => e.target.value !== sl.value && set(e.target.value)}
+                            onKeyDown={e => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                        />
+                    </Prop>
+                );
+        }
+    };
+
+    const renderConfig = (): React.ReactNode => {
+        const card = settings.find(c => c.name === cfgTab);
+        return (
+            <>
+                <div className="fs-cfg-tabs" role="tablist">
+                    <button type="button" role="tab" className={cfgTab === "__look" || !card ? "active" : ""} onClick={() => setCfgTab("__look")}>
+                        🎨 Aparência
+                    </button>
+                    {settings.map(c => (
+                        <button key={c.name} type="button" role="tab" className={cfgTab === c.name ? "active" : ""} onClick={() => setCfgTab(c.name)}>
+                            {c.displayName}
+                        </button>
+                    ))}
+                </div>
+                {card ? (
+                    <div className="fs-cfg">
+                        <div className="fs-props-title">{card.displayName}</div>
+                        <div className="fs-hint">As mesmas opções do painel de formatação. Mudam na hora e ficam salvas no relatório.</div>
+                        {card.slices.map(sl => renderSetting(card, sl))}
+                    </div>
+                ) : (
+                    renderAppearance()
+                )}
+            </>
+        );
+    };
+
     const renderAppearance = (): React.ReactNode => {
         const shapeNow = bar.shape ?? panelBar.shape;
         const colorNow = bar.color ?? panelBar.color;
@@ -2231,14 +2329,14 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     <button
                         type="button"
                         className={`fs-btn fs-ap-btn${appearanceOpen ? " active" : ""}`}
-                        title="Botões, cores, fundo, transparência e borda"
+                        title="Aparência e todas as opções do painel de formatação, em abas"
                         onClick={() => {
                             setAppearanceOpen(o => !o);
                             setSelection(null);
                             setMulti(null);
                         }}
                     >
-                        🎨 Aparência
+                        ⚙ Configurações
                     </button>
                     <select className="fs-input fs-input-sm" value={statementType} onChange={e => onStatementTypeChange(e.target.value as StatementType)} title="Tipo de tabela">
                         <option value="dre">Financeiro (DRE / DFC)</option>
@@ -2644,7 +2742,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             ← ⚙ Geral
                         </button>
                     ) : null}
-                    {appearanceOpen ? renderAppearance() : selection ? (
+                    {appearanceOpen ? renderConfig() : selection ? (
                         <button type="button" className="fs-props-home" onClick={() => { setSelection(null); setMulti(null); }}>
                             ← ⚙ Geral e Aparência
                         </button>

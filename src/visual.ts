@@ -261,6 +261,12 @@ export class Visual implements IVisual {
                     ]
                 });
             },
+            setSetting: (objectName, name, kind, value) => {
+                const v: powerbi.DataViewPropertyValue = kind === "color" ? ({ solid: { color: String(value) } } as unknown as powerbi.DataViewPropertyValue) : value;
+                this.host.persistProperties({
+                    merge: [{ objectName, selector: null as unknown as powerbi.data.Selector, properties: { [name]: v } }]
+                });
+            },
             hideDataInfo: () => {
                 this.host.persistProperties({
                     merge: [{ objectName: "editor", selector: null as unknown as powerbi.data.Selector, properties: { dataInfo: false } }]
@@ -700,6 +706,7 @@ export class Visual implements IVisual {
                 selectedCell: this.selectedCell,
                 bridge: this.bridge,
                 drill: this.drillState(),
+                settingsSchema: this.formattingSettings.toEditorSchema(),
                 dataVersion: this.dataVersion
             }))
         );

@@ -24,8 +24,7 @@ import {
     TotalsPatch,
     TotalsPosition,
     AverageBase,
-    ShowAs
-} from "../types/financialTypes";
+    ShowAs, SettingCard, SettingKind } from "../types/financialTypes";
 import { cloneSpec, serializeSpec } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
 import { StudioEditor } from "./StudioEditor";
@@ -78,6 +77,8 @@ export interface HostBridge {
     saveViews: (views: SavedView[]) => void;
     /** Desliga o selo "Dados recebidos" (painel Editar tabela). */
     hideDataInfo: () => void;
+    /** Grava uma opção do painel de formatação (Editar › Configurações). */
+    setSetting: (objectName: string, name: string, kind: SettingKind, value: string | number | boolean) => void;
     /** Liga "Subtotais de linha" (consulta) no relatório. */
     enableRowSubtotals?: () => void;
     /** Grava as larguras das colunas do Financeiro. */
@@ -169,6 +170,8 @@ export interface FinancialStudioAppProps {
     settingsKey: string;
     /** Drill do Power BI nas linhas e nas colunas. */
     drill?: DrillInfo | null;
+    /** Painel de formatação em abas, para o Editar. */
+    settingsSchema?: SettingCard[];
 }
 
 /** Diagnóstico (só em edição): qual intervalo de dados o Power BI entregou ao visual. */
@@ -176,7 +179,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "1.95";
+const VISUAL_VERSION = "1.96";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null; onHide?: () => void }> = ({ periods, model, drill, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -239,7 +242,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     openEditorRequested = false,
     loadingMore,
     settingsKey,
-    drill = null
+    drill = null,
+    settingsSchema
 }) => {
     const savedText = React.useMemo(() => serializeSpec({ ...spec, theme }), [spec, theme]);
     const [studioOpen, setStudioOpen] = React.useState(false);
@@ -1090,6 +1094,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     <div className="fs-studio-modal-box">
                         <StudioEditor
                             panelBar={{ color: periodUi?.color ?? "bw", shape: periodUi?.shape ?? "square" }}
+                            settings={settingsSchema}
+                            onSetting={bridge.setSetting}
                             draft={draft}
                             model={model}
                             dirty={dirty}

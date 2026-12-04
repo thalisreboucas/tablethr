@@ -929,3 +929,28 @@ export const DEFAULT_MATRIX_CONFIG: MatrixConfig = {
     chartTop: 10,
     microCharts: []
 };
+
+// ---------------------------------------------------------------------------
+// Painel de formatação dentro do Editar (abas, estilo Deneb)
+// ---------------------------------------------------------------------------
+
+export type SettingKind = "toggle" | "dropdown" | "color" | "number" | "text";
+
+/** Uma opção do painel de formatação, como o Editar mostra. */
+export interface SettingSlice {
+    name: string;
+    displayName: string;
+    kind: SettingKind;
+    value: string | number | boolean;
+    items?: { value: string; displayName: string }[];
+    min?: number;
+    max?: number;
+}
+
+/** Um cartão do painel (vira uma aba no Editar). */
+export interface SettingCard {
+    /** objectName no capabilities.json. */
+    name: string;
+    displayName: string;
+    slices: SettingSlice[];
+}

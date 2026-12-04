@@ -28,6 +28,8 @@ import {
     AverageBase,
     ScenarioOptions,
     ShowAs,
+    SettingCard,
+    SettingSlice,
     VisualMode
 } from "./types/financialTypes";
 
@@ -903,6 +905,42 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
             decimals: Math.max(0, Math.min(3, Math.trunc(Number(a.decimals.value) || 0))),
             sameMonths: a.sameMonths.value !== false
         };
+    }
+
+    /**
+     * O painel de formatação como lista simples, para o Editar mostrar em abas (estilo Deneb).
+     * Usa os mesmos cartões e a mesma visibilidade do painel: o que some lá some aqui.
+     */
+    public toEditorSchema(): SettingCard[] {
+        const SKIP = new Set(["openEditor", "expandLevel"]);
+        const out: SettingCard[] = [];
+        for (const card of this.cards as FormattingSettingsCard[]) {
+            if (card.visible === false) continue;
+            const slices: SettingSlice[] = [];
+            for (const sl of card.slices ?? []) {
+                const x = sl as unknown as { name: string; displayName?: string; visible?: boolean; value?: unknown; items?: powerbi.IEnumMember[]; options?: Record<string, { value?: number }> };
+                if (x.visible === false || SKIP.has(x.name)) continue;
+                const base = { name: x.name, displayName: String(x.displayName ?? x.name) };
+                if (sl instanceof formattingSettings.ToggleSwitch) slices.push({ ...base, kind: "toggle", value: x.value !== false && !!x.value });
+                else if (sl instanceof formattingSettings.ItemDropdown) {
+                    const v = x.value as powerbi.IEnumMember | undefined;
+                    slices.push({
+                        ...base,
+                        kind: "dropdown",
+                        value: String(v?.value ?? ""),
+                        items: (x.items ?? []).map(i => ({ value: String(i.value), displayName: String(i.displayName) }))
+                    });
+                } else if (sl instanceof formattingSettings.ColorPicker) {
+                    slices.push({ ...base, kind: "color", value: String((x.value as { value?: string } | undefined)?.value ?? "#000000") });
+                } else if (sl instanceof formattingSettings.NumUpDown) {
+                    slices.push({ ...base, kind: "number", value: Number(x.value ?? 0), min: x.options?.minValue?.value, max: x.options?.maxValue?.value });
+                } else if (sl instanceof formattingSettings.TextInput || sl instanceof formattingSettings.FontPicker) {
+                    slices.push({ ...base, kind: "text", value: String(x.value ?? "") });
+                }
+            }
+            if (slices.length) out.push({ name: card.name, displayName: card.displayName ?? card.name, slices });
+        }
+        return out;
     }
 
     /** Mostra só as opções que fazem sentido no modo/escolhas atuais. */
