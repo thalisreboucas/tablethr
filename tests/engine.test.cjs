@@ -355,3 +355,14 @@ test("Linha informativa (ponto de equilíbrio) não entra no intervalo das conta
     assert.equal(sem.rows["Resultado"][0], 40);
     assert.equal(sem.rows["Ponto de equilibrio"][0], 200);
 });
+
+test("AH: janeiro/2026 compara com dezembro/2025 (anos decrescentes e 2025 fora do filtro do visual)", () => {
+    const m = build({ years: [2026, 2025], monthsOf: y => (y === 2026 ? MES.slice(0, 2) : MES), rows: [["R", (y, mi) => (y === 2026 ? 120 + mi : 100 + mi * 0)]] });
+    const an = { vertical: false, verticalBase: "", horizontal: true, horizontalMode: "previous", yoy: false, display: "columns", decimals: 1 };
+    for (const visiblePeriods of [null, ["2026 › janeiro", "2026 › fevereiro"]]) {
+        const model = run(m, { analysis: an, totalColumn: "none", visiblePeriods });
+        const ci = model.columns.findIndex(c => c.path.join("/") === "2026/janeiro/AH %");
+        assert.ok(ci >= 0, model.columns.map(c => c.path.join("/")).join(" | "));
+        assert.equal(Math.round(model.rows.find(r => r.label === "R").cells[ci].display * 1000) / 1000, 0.2);
+    }
+});

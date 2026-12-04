@@ -1337,6 +1337,12 @@ export function processMatrix(
     columns.forEach((c, i) => {
         if (c.kind === "data" && !c.derived && !c.isSubtotal) periodIndex.set(`${c.valueSourceIndex}|${c.periodKey}`, i);
     });
+    /** Posição do período na linha do tempo (ano*12 + mês; coluna de ano = dezembro daquele ano). */
+    const chronoKey = (x: ColumnModel): number | null => {
+        const ym = parsePeriod((x.periodKey ?? "").split(PATH_SEP));
+        if (ym.year === undefined) return null;
+        return ym.year * 12 + (ym.month ?? 11);
+    };
     const comparisonColumn = (ci: number, mode: "previous" | "yoy"): number | null => {
         const c = columns[ci];
         if (!c || c.kind !== "data" || c.derived || c.isSubtotal || !analysis) return null;
@@ -1348,6 +1354,23 @@ export function processMatrix(
         // Colunas sem ano reconhecido (ex.: "(Vazio)") não entram na comparação.
         const hasYear = (x: ColumnModel): boolean => parsePeriod((x.periodKey ?? "").split(PATH_SEP)).year !== undefined;
         if (!hasYear(c) && columns.some(x => x.kind === "data" && hasYear(x))) return null;
+        // Com data: o período anterior pela data, não pela coluna da esquerda. Assim janeiro/2026
+        // compara com dezembro/2025 mesmo com os anos em ordem decrescente ou com 2025 escondido
+        // no filtro de período do visual (a coluna continua no cálculo, só não aparece).
+        const at = chronoKey(c);
+        if (at !== null) {
+            let best: number | null = null;
+            let bestKey = -Infinity;
+            columns.forEach((p, i) => {
+                if (i === ci || p.kind !== "data" || p.derived || p.isSubtotal || p.valueSourceIndex !== c.valueSourceIndex) return;
+                const k = chronoKey(p);
+                if (k !== null && k < at && k > bestKey) {
+                    bestKey = k;
+                    best = i;
+                }
+            });
+            return best;
+        }
         for (let i = ci - 1; i >= 0; i--) {
             const p = columns[i];
             if (p.kind === "data" && !p.derived && !p.isSubtotal && p.valueSourceIndex === c.valueSourceIndex && hasYear(p) === hasYear(c)) return i;
