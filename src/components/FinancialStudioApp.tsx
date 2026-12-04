@@ -3,6 +3,7 @@
  * Studio em modal (abre ao clicar em Editar, some ao fechar).
  */
 
+import { barClassName, barVars, frameIsCustom, frameStyle } from "../engine/appearance";
 import * as React from "react";
 import {
     AnalysisOptions,
@@ -175,7 +176,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "1.93";
+const VISUAL_VERSION = "1.94";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null; onHide?: () => void }> = ({ periods, model, drill, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -310,6 +311,15 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         return showCharts || studioOpen ? base : { ...base, microCharts: [] };
     }, [studioOpen, draft, spec, theme, showCharts]);
 
+    // ---- Aparência personalizada no Editar (barra de botões, fundo e borda do visual) ----
+    const look = effectiveSpec.theme;
+    const barClass = barClassName(look.bar, periodUi?.color ?? "bw", periodUi?.shape ?? "square");
+    const frameCustom = frameIsCustom(look.frame);
+    const rootStyle = React.useMemo(
+        () => ({ ...barVars(look.bar, periodUi?.color ?? "bw"), ...frameStyle(look.frame) }) as React.CSSProperties,
+        [look.bar, look.frame, periodUi?.color]
+    );
+
     // ---- Filtro de período (Data → Ano + Mês) ----
     const [periods, setPeriods] = React.useState<PeriodInfo[]>([]);
     const [selection, setSelection] = React.useState<PeriodSelection | null>(null);
@@ -420,6 +430,11 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const matrixKey = JSON.stringify(matrixConfig);
     React.useEffect(() => setMConfig(matrixConfig), [matrixKey]); // eslint-disable-line
     const rootRef = React.useRef<HTMLDivElement>(null);
+    // Fundo transparente/arredondado: tira o branco do contêiner por trás do visual.
+    React.useEffect(() => {
+        const host = rootRef.current?.parentElement;
+        if (host) host.style.background = frameCustom ? "transparent" : "";
+    }, [frameCustom]);
 
     // ---- Exportar (CSV para Excel) no modo Financeiro ----
     const [exportOk, setExportOk] = React.useState(false);
@@ -747,7 +762,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     return (
         <div
             ref={rootRef}
-            className={`fs-root${theme.style === "statement" ? " fs-theme-statement-root" : theme.style === "card" ? " fs-theme-card-root" : ""}`}
+            style={rootStyle}
+            className={`fs-root${theme.style === "statement" ? " fs-theme-statement-root" : theme.style === "card" ? " fs-theme-card-root" : ""}${frameCustom ? " fs-frame-custom" : ""}`}
             onClick={() => colMenu && setColMenu(null)}
             onContextMenu={e => {
                 if (e.defaultPrevented || studioOpen) return;
@@ -758,7 +774,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
             {exportMsg ? <div className="mx-toast fs-export-toast">{exportMsg}</div> : null}
             {showFilter || topTools ? (
-                <div className={`fs-topline fs-bar fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}${narrow ? " fs-topline-narrow" : ""}`}>
+                <div className={`fs-topline ${barClass}${narrow ? " fs-topline-narrow" : ""}`}>
                     {showFilter ? (
                         <PeriodFilter
                             periods={periods}
@@ -915,7 +931,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     onTotals={bridge.setTotals}
                     drill={studioOpen ? null : { rows: rowDrill, columns: colDrill }}
                     quick={undefined}
-                    barClass={`fs-bar fs-color-${periodUi?.color ?? "bw"} fs-shape-${periodUi?.shape ?? "square"}`}
+                    barClass={barClass}
                     yearGroup={showYearGroup ? model.yearGroup : undefined}
                     totalsPosition={totalsPosition}
                     averageBase={averageBase}

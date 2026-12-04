@@ -341,6 +341,46 @@ export interface SpecTheme {
     valuePrefix: string;
     /** Casas decimais dos valores (-1 = manter o formato). */
     valueDecimals: number;
+    /** Barra de botões (ANO, meses, Expandir, Total, AV %...). Vazio = painel de formatação. */
+    bar?: BarAppearance;
+    /** Fundo, transparência e borda do visual inteiro. */
+    frame?: FrameAppearance;
+}
+
+/** Cores prontas da barra (iguais às do painel de formatação). */
+export type BarColorName = "bw" | "navy" | "orange" | "dark";
+export type BarShapeName = "square" | "squares" | "round" | "roundgroup" | "outline" | "tray" | "tabs" | "underline" | "text";
+
+/** Aparência da barra de botões, salva no modelo (Editar › Geral e Aparência). */
+export interface BarAppearance {
+    color?: BarColorName;
+    shape?: BarShapeName;
+    /** Fundo da barra e transparência (0 = opaco, 100 = transparente). */
+    background?: string;
+    backgroundTransparency?: number;
+    /** Botões: fundo, texto e transparência do fundo. */
+    buttonBackground?: string;
+    buttonText?: string;
+    buttonTransparency?: number;
+    /** Botão ligado (ativo). */
+    activeBackground?: string;
+    activeText?: string;
+    /** Borda dos botões. */
+    borderColor?: string;
+    borderWidth?: number;
+    radius?: number;
+}
+
+/** Fundo e borda do visual (inclui a tabela). */
+export interface FrameAppearance {
+    background?: string;
+    /** 0 = opaco, 100 = transparente. */
+    backgroundTransparency?: number;
+    /** Transparência do fundo da tabela (0–100). */
+    tableTransparency?: number;
+    borderColor?: string;
+    borderWidth?: number;
+    radius?: number;
 }
 
 export interface FinancialSpec {

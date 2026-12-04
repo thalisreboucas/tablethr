@@ -4,6 +4,7 @@
  * Master/Detail e virtualização de linhas.
  */
 
+import { withTransparency } from "../engine/appearance";
 import * as React from "react";
 import { CellValue, ColumnModel, FinancialSpec, GridDensity, ProcessedModel, ProcessedRow } from "../types/financialTypes";
 import { BulletChart, DataBar, DetailPanel, SemanticBadge, Sparkline } from "./InCellCharts";
@@ -523,7 +524,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
 
     const cssVars = {
         "--fs-text": theme.textColor,
-        "--fs-bg": theme.backgroundColor,
+        "--fs-bg": theme.frame?.tableTransparency ? withTransparency(theme.backgroundColor, theme.frame.tableTransparency) : theme.backgroundColor,
         "--fs-head-bg": theme.headerBackground,
         "--fs-head-text": theme.headerTextColor,
         "--fs-line": theme.gridLineColor,

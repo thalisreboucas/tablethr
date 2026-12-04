@@ -12,6 +12,8 @@ import {
     CalculatedColumnDefinition,
     ColumnModel,
     BorderStyle,
+    BarAppearance,
+    FrameAppearance,
     FONT_FAMILIES,
     FinancialSpec,
     HorizontalLines,
@@ -326,6 +328,25 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     const setTheme = (patch: Partial<FinancialSpec["theme"]>): void =>
         update(s => {
             s.theme = { ...s.theme, ...patch };
+        });
+
+    /** Junta a mudança e tira o que voltou ao padrão (undefined). */
+    const merged = <T extends object>(base: T | undefined, patch: Partial<T>): T | undefined => {
+        const out = { ...(base ?? {}), ...patch } as Record<string, unknown>;
+        Object.keys(out).forEach(k => out[k] === undefined && delete out[k]);
+        return Object.keys(out).length ? (out as T) : undefined;
+    };
+    const setBar = (patch: Partial<BarAppearance> | null): void =>
+        update(s => {
+            const bar = patch === null ? undefined : merged<BarAppearance>(s.theme.bar, patch);
+            s.theme = { ...s.theme, bar };
+            if (!bar) delete s.theme.bar;
+        });
+    const setFrame = (patch: Partial<FrameAppearance> | null): void =>
+        update(s => {
+            const frame = patch === null ? undefined : merged<FrameAppearance>(s.theme.frame, patch);
+            s.theme = { ...s.theme, frame };
+            if (!frame) delete s.theme.frame;
         });
 
     /** Troca o tema já com a paleta certa (cabeçalho, linhas, destaque). */
@@ -1644,6 +1665,8 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         );
     };
 
+    const bar: BarAppearance = draft.theme.bar ?? {};
+    const frame: FrameAppearance = draft.theme.frame ?? {};
     const renderEmptyProps = (): React.ReactNode => (
         <>
             <div className="fs-props-title">Como editar</div>
@@ -1898,6 +1921,91 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             <Prop label={`Tamanho da fonte: ${draft.theme.fontSize}px`}>
                 <input type="range" min={9} max={18} step={1} value={draft.theme.fontSize} onChange={e => setTheme({ fontSize: Number(e.target.value) })} />
             </Prop>
+            <div className="fs-props-sub">Barra de botões</div>
+            <Prop label="Cores prontas">
+                <div className="fs-seg fs-seg-wrap">
+                    {([[undefined, "Do painel"], ["bw", "Preto e branco"], ["navy", "Azul"], ["orange", "Laranja"], ["dark", "Escura"]] as [BarAppearance["color"], string][]).map(([k, l]) => (
+                        <button key={l} type="button" className={bar.color === k ? "active" : ""} onClick={() => setBar({ color: k })}>
+                            {l}
+                        </button>
+                    ))}
+                </div>
+            </Prop>
+            <Prop label="Formato dos botões">
+                <select className="fs-input" value={bar.shape ?? ""} onChange={e => setBar({ shape: (e.target.value || undefined) as BarAppearance["shape"] })}>
+                    <option value="">Do painel de formatação</option>
+                    <option value="square">Quadrados agrupados</option>
+                    <option value="squares">Quadrados soltos</option>
+                    <option value="round">Redondos (pílulas)</option>
+                    <option value="roundgroup">Redondos agrupados</option>
+                    <option value="outline">Contorno</option>
+                    <option value="tray">Bandeja</option>
+                    <option value="tabs">Abas</option>
+                    <option value="underline">Sublinhado</option>
+                    <option value="text">Só texto</option>
+                </select>
+            </Prop>
+            <Prop label="Fundo da barra">
+                <ColorInput title="Fundo da barra" value={bar.background} fallback="#FFFFFF" onChange={v => setBar({ background: v })} />
+            </Prop>
+            <Prop label={`Transparência da barra: ${bar.backgroundTransparency ?? 0}%`}>
+                <input type="range" min={0} max={100} step={5} value={bar.backgroundTransparency ?? 0} onChange={e => setBar({ backgroundTransparency: Number(e.target.value) || undefined })} />
+            </Prop>
+            <Prop label="Botões: fundo e texto">
+                <div className="fs-inline">
+                    <ColorInput title="Fundo dos botões" value={bar.buttonBackground} fallback="#FFFFFF" onChange={v => setBar({ buttonBackground: v })} />
+                    <ColorInput title="Texto dos botões" value={bar.buttonText} fallback="#444444" onChange={v => setBar({ buttonText: v })} />
+                </div>
+            </Prop>
+            <Prop label={`Transparência dos botões: ${bar.buttonTransparency ?? 0}%`}>
+                <input type="range" min={0} max={100} step={5} value={bar.buttonTransparency ?? 0} onChange={e => setBar({ buttonTransparency: Number(e.target.value) || undefined })} />
+            </Prop>
+            <Prop label="Botão ligado: fundo e texto">
+                <div className="fs-inline">
+                    <ColorInput title="Fundo do botão ligado" value={bar.activeBackground} fallback="#111111" onChange={v => setBar({ activeBackground: v })} />
+                    <ColorInput title="Texto do botão ligado" value={bar.activeText} fallback="#FFFFFF" onChange={v => setBar({ activeText: v })} />
+                </div>
+            </Prop>
+            <Prop label="Cor da borda dos botões">
+                <ColorInput title="Cor da borda dos botões" value={bar.borderColor} fallback="#D0D0D0" onChange={v => setBar({ borderColor: v })} />
+            </Prop>
+            <Prop label={`Espessura da borda: ${bar.borderWidth === undefined ? "padrão" : `${bar.borderWidth}px`}`}>
+                <input type="range" min={0} max={4} step={1} value={bar.borderWidth ?? 1} onChange={e => setBar({ borderWidth: Number(e.target.value) })} />
+            </Prop>
+            <Prop label={`Arredondamento: ${bar.radius === undefined ? "padrão" : `${bar.radius}px`}`}>
+                <input type="range" min={0} max={24} step={1} value={bar.radius ?? 3} onChange={e => setBar({ radius: Number(e.target.value) })} />
+            </Prop>
+            {draft.theme.bar ? (
+                <button type="button" className="fs-link" onClick={() => setBar(null)}>
+                    Voltar a barra ao padrão do painel
+                </button>
+            ) : null}
+
+            <div className="fs-props-sub">Fundo e borda do visual</div>
+            <Prop label="Fundo do visual">
+                <ColorInput title="Fundo do visual" value={frame.background} fallback="#FFFFFF" onChange={v => setFrame({ background: v })} />
+            </Prop>
+            <Prop label={`Transparência do fundo: ${frame.backgroundTransparency ?? 0}%`}>
+                <input type="range" min={0} max={100} step={5} value={frame.backgroundTransparency ?? 0} onChange={e => setFrame({ backgroundTransparency: Number(e.target.value) || undefined })} />
+            </Prop>
+            <Prop label={`Transparência da tabela: ${frame.tableTransparency ?? 0}%`}>
+                <input type="range" min={0} max={100} step={5} value={frame.tableTransparency ?? 0} onChange={e => setFrame({ tableTransparency: Number(e.target.value) || undefined })} />
+            </Prop>
+            <Prop label="Cor da borda do visual">
+                <ColorInput title="Cor da borda do visual" value={frame.borderColor} fallback="#D0D0D0" onChange={v => setFrame({ borderColor: v })} />
+            </Prop>
+            <Prop label={`Espessura da borda: ${frame.borderWidth ?? 0}px`}>
+                <input type="range" min={0} max={8} step={1} value={frame.borderWidth ?? 0} onChange={e => setFrame({ borderWidth: Number(e.target.value) || undefined })} />
+            </Prop>
+            <Prop label={`Cantos arredondados: ${frame.radius ?? 0}px`}>
+                <input type="range" min={0} max={32} step={1} value={frame.radius ?? 0} onChange={e => setFrame({ radius: Number(e.target.value) || undefined })} />
+            </Prop>
+            {draft.theme.frame ? (
+                <button type="button" className="fs-link" onClick={() => setFrame(null)}>
+                    Voltar fundo e borda ao padrão
+                </button>
+            ) : null}
+
             <div className="fs-props-sub">Outras opções</div>
             <label className="fs-check">
                 <input type="checkbox" checked={draft.masterDetail.enabled} onChange={e => update(s => (s.masterDetail.enabled = e.target.checked))} />

@@ -384,3 +384,13 @@ test("AH com a medida 'mês anterior': jan/2026 compara com dez/2025 mesmo sem 2
     const tot = heads.findIndex(h => h.includes("Total"));
     assert.equal(model.rows.find(r => r.label === "R").cells[tot].display, 270);
 });
+
+test("Aparência da barra e do visual é salva no modelo e limpa valores inválidos", () => {
+    const { normalizeSpec } = require("../.tmp/test-build/engine/specStore.js");
+    const theme = { bar: { color: "navy", shape: "round", background: "#ff0000", backgroundTransparency: 150, borderWidth: 2, radius: 8, buttonText: "red" },
+        frame: { background: "#000", backgroundTransparency: 40, borderWidth: 1, borderColor: "#333333", radius: 12 } };
+    const t = normalizeSpec({ theme }).spec.theme;
+    assert.deepEqual(t.bar, { color: "navy", shape: "round", background: "#ff0000", backgroundTransparency: 100, borderWidth: 2, radius: 8 });
+    assert.deepEqual(t.frame, { background: "#000", backgroundTransparency: 40, borderColor: "#333333", borderWidth: 1, radius: 12 });
+    assert.equal(normalizeSpec({ theme: { bar: { color: "roxo" } } }).spec.theme.bar, undefined);
+});

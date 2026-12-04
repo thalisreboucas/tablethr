@@ -2726,3 +2726,27 @@ body.mx-resizing, body.mx-resizing * { cursor: col-resize !important; user-selec
     opacity: 0.75;
     text-align: left;
 }
+
+// ---------------------------------------------------------------------------
+// Aparência personalizada no Editar (barra de botões). Valores vêm de --cb-* na raiz.
+// ---------------------------------------------------------------------------
+.fs-root .fs-bar.fs-cb-bg { --b-bar: var(--cb-bg); }
+.fs-root .fs-bar.fs-cb-btn { --b-btn: var(--cb-btn); --b-raise: var(--cb-btn); }
+.fs-root .fs-bar.fs-cb-fg { --b-fg: var(--cb-fg); --b-strong: var(--cb-fg); --b-label: var(--cb-fg); }
+.fs-root .fs-bar.fs-cb-acc { --b-acc: var(--cb-acc); --b-emph: var(--cb-acc); }
+.fs-root .fs-bar.fs-cb-accfg { --b-acc-fg: var(--cb-accfg); }
+.fs-root .fs-bar.fs-cb-line { --b-line: var(--cb-line); }
+.fs-root .fs-bar.fs-cb-bw {
+    .fs-months, .fs-chip, .fs-dd-btn, .mx-btn { border-width: var(--cb-bw) !important; }
+    .fs-month { border-width: var(--cb-bw) !important; }
+}
+.fs-root .fs-bar.fs-cb-rad {
+    .fs-months, .fs-chip, .fs-dd-btn, .mx-btn { border-radius: var(--cb-rad) !important; }
+}
+// Formatos agrupados: só o grupo arredonda; nos soltos, cada botão.
+.fs-root .fs-bar.fs-cb-rad:not(.fs-shape-square):not(.fs-shape-roundgroup):not(.fs-shape-tabs):not(.fs-shape-underline) .fs-month {
+    border-radius: var(--cb-rad) !important;
+}
+// Fundo personalizado do visual: as faixas da barra não pintam branco por cima.
+.fs-root.fs-frame-custom .fs-topline { background: var(--b-bar); }
+.fs-seg.fs-seg-wrap { flex-wrap: wrap; }

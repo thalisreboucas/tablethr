@@ -7,6 +7,8 @@ import {
     CalculatedColumnDefinition,
     DEFAULT_FORMAT,
     DEFAULT_THEME,
+    BarAppearance,
+    FrameAppearance,
     FinancialSpec,
     MicroChartConfig,
     NumberFormatSpec,
@@ -225,6 +227,10 @@ export function normalizeSpec(input: unknown): SpecValidation {
             valuePrefix: str(t.valuePrefix, ""),
             valueDecimals: typeof t.valueDecimals === "number" ? Math.max(-1, Math.min(6, Math.trunc(t.valueDecimals))) : -1
         };
+        const bar = normalizeBar(t.bar);
+        if (bar) spec.theme.bar = bar;
+        const frame = normalizeFrame(t.frame);
+        if (frame) spec.theme.frame = frame;
     }
 
     spec.defaultFormat = normalizeFormat(input.defaultFormat) ?? { ...DEFAULT_FORMAT };
@@ -303,4 +309,54 @@ export function nextCode(prefix: string, used: Iterable<string>): string {
         if (m) max = Math.max(max, parseInt(m[1], 10));
     }
     return `${prefix}${max + 1}`;
+}
+
+// ---------------------------------------------------------------------------
+// Aparência da barra de botões e do visual
+// ---------------------------------------------------------------------------
+
+const HEX_RE = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i;
+const hex = (v: unknown): string | undefined => (typeof v === "string" && HEX_RE.test(v.trim()) ? v.trim() : undefined);
+const num = (v: unknown, min: number, max: number): number | undefined =>
+    typeof v === "number" && isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : undefined;
+const BAR_COLORS = ["bw", "navy", "orange", "dark"];
+const BAR_SHAPES = ["square", "squares", "round", "roundgroup", "outline", "tray", "tabs", "underline", "text"];
+
+/** Tira campos vazios; devolve undefined quando nada foi personalizado. */
+function compact<T extends object>(o: T): T | undefined {
+    const out = {} as Record<string, unknown>;
+    Object.entries(o).forEach(([k, v]) => {
+        if (v !== undefined) out[k] = v;
+    });
+    return Object.keys(out).length ? (out as T) : undefined;
+}
+
+export function normalizeBar(v: unknown): BarAppearance | undefined {
+    if (!isObject(v)) return undefined;
+    return compact<BarAppearance>({
+        color: BAR_COLORS.includes(str(v.color)) ? (v.color as BarAppearance["color"]) : undefined,
+        shape: BAR_SHAPES.includes(str(v.shape)) ? (v.shape as BarAppearance["shape"]) : undefined,
+        background: hex(v.background),
+        backgroundTransparency: num(v.backgroundTransparency, 0, 100),
+        buttonBackground: hex(v.buttonBackground),
+        buttonText: hex(v.buttonText),
+        buttonTransparency: num(v.buttonTransparency, 0, 100),
+        activeBackground: hex(v.activeBackground),
+        activeText: hex(v.activeText),
+        borderColor: hex(v.borderColor),
+        borderWidth: num(v.borderWidth, 0, 4),
+        radius: num(v.radius, 0, 24)
+    });
+}
+
+export function normalizeFrame(v: unknown): FrameAppearance | undefined {
+    if (!isObject(v)) return undefined;
+    return compact<FrameAppearance>({
+        background: hex(v.background),
+        backgroundTransparency: num(v.backgroundTransparency, 0, 100),
+        tableTransparency: num(v.tableTransparency, 0, 100),
+        borderColor: hex(v.borderColor),
+        borderWidth: num(v.borderWidth, 0, 8),
+        radius: num(v.radius, 0, 32)
+    });
 }
