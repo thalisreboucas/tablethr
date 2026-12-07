@@ -162,7 +162,9 @@ assert 'outlineLevel="1"' in s and 'state="frozen"' in s
 assert 'Receitas &amp; Vendas &lt;ç&gt;' in s
 print('ok', len(z.namelist()))
 `;
-    const out = execFileSync("python3", ["-c", py, file]).toString();
+    const pyExe = process.env.PYTHON || (process.platform === "win32" ? "py" : "python3");
+    const pyArgs = process.platform === "win32" && !process.env.PYTHON ? ["-3", "-c", py, file] : ["-c", py, file];
+    const out = execFileSync(pyExe, pyArgs).toString();
     assert.match(out, /^ok 6/);
 });
 

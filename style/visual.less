@@ -281,8 +281,23 @@ html, body { margin: 0; padding: 0; }
     text-align: left;
 }
 
+.fs-label-content {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+}
+
 .fs-label-text {
-    vertical-align: middle;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fs-label-content > :not(.fs-label-text) {
+    flex: 0 0 auto;
 }
 
 .fs-tree-toggle {

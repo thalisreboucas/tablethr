@@ -9,7 +9,15 @@ linhas e tamanhos do visual, no modo Financeiro e no modo Matriz.
 2. `npx lessc style/visual.less tests/usabilidade/visual.css`
 3. `npx esbuild tests/usabilidade/usab.ts --bundle --outfile=tests/usabilidade/usab.js --alias:powerbi-visuals-api=./tests/usabilidade/pbi-shim.js --loader:.less=empty`
 4. Crie `usab.html` com `<link rel=stylesheet href=visual.css><div id=visual></div><script src=usab.js></script>`
-5. `node tests/usabilidade/usab.mjs` (ajuste os caminhos no topo do arquivo)
+5. Execute `node tests/usabilidade/usab.mjs`. O HTML de teste fica em `tests/usabilidade/usab.html`; screenshots e `resultados.json` são gravados em `.tmp/usabilidade`.
+
+O runner aceita `USABILITY_HTML` e `USABILITY_OUT` para usar outros caminhos, e `CHROME_PATH` para selecionar Chrome, Edge ou outro Chromium instalado. No PowerShell, por exemplo:
+
+```powershell
+$env:CHROME_PATH = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+$env:USABILITY_HTML = (Resolve-Path "tests\usabilidade\usab.html").Path
+node tests\usabilidade\usab.mjs
+```
 
 ## O que cada caso confere
 - erros de script e falhas de renderização
@@ -18,3 +26,4 @@ linhas e tamanhos do visual, no modo Financeiro e no modo Matriz.
 - botões da barra saindo do visual
 - cabeçalhos cortados, linhas na tela, tempo
 - passos de tamanho: arrastar, Shift, ajustar ao conteúdo, quebrar texto, densidade
+- DFC com medida chamada "Saldo": nomes longos truncados sem invadir a primeira coluna de valores

@@ -1836,7 +1836,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             <>
                 <div className="fs-cfg-tabs" role="tablist">
                     <button type="button" role="tab" className={cfgTab === "__look" || !card ? "active" : ""} onClick={() => setCfgTab("__look")}>
-                        🎨 Aparência
+                        🎨 Barra e moldura
                     </button>
                     {settings.map(c => (
                         <button key={c.name} type="button" role="tab" className={cfgTab === c.name ? "active" : ""} onClick={() => setCfgTab(c.name)}>
@@ -1863,8 +1863,8 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         const frameBg = withTransparency(frame.background ?? "#FFFFFF", frame.backgroundTransparency ?? 0);
         return (
             <div className="fs-ap">
-                <div className="fs-props-title">🎨 Aparência</div>
-                <div className="fs-hint">Tudo muda na hora na tabela. Clique em Salvar para manter.</div>
+                <div className="fs-props-title">🎨 Barra e moldura</div>
+                <div className="fs-hint">Ajuste os botões e a moldura do visual. As mudanças aparecem na hora; clique em Salvar para manter.</div>
 
                 <div className="fs-props-sub">Prévia da barra</div>
                 <div className="fs-ap-preview">
@@ -2123,7 +2123,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     </ul>
                 </>
             ) : null}
-            <div className="fs-props-sub">Aparência</div>
+            <div className="fs-props-sub">Aparência da tabela</div>
             <Prop label="Tema">
                 <div className="fs-seg">
                     {([["minimal", "Minimalista"], ["bw", "Cabeçalho escuro"], ["statement", "Demonstrativo"], ["card", "Cartão"]] as [ThemeStyle, string][]).map(([k, l]) => (
@@ -2231,10 +2231,12 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             <Prop label={`Tamanho da fonte: ${draft.theme.fontSize}px`}>
                 <input type="range" min={9} max={18} step={1} value={draft.theme.fontSize} onChange={e => setTheme({ fontSize: Number(e.target.value) })} />
             </Prop>
+            <div className="fs-props-sub">Barra e moldura do visual</div>
+            <div className="fs-hint">Personalize separadamente os botões, o fundo e a borda do visual.</div>
             <button type="button" className="fs-ap-open" onClick={() => setAppearanceOpen(true)}>
                 <span className="fs-ap-open-icon">🎨</span>
                 <span>
-                    <b>Personalizar aparência</b>
+                    <b>Personalizar barra e moldura</b>
                     <small>Botões, cores, fundo, transparência e borda</small>
                 </span>
             </button>

@@ -1,7 +1,12 @@
 // Suíte de usabilidade do tablethr: nomes, tipos de dados e tamanhos (Financeiro e Matriz).
 import { chromium } from "playwright";
 import fs from "fs";
-const OUT = "/home/claude/thr/harness/usab";
+import path from "path";
+import { fileURLToPath, pathToFileURL } from "url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const OUT = path.resolve(process.env.USABILITY_OUT ?? path.join(ROOT, ".tmp", "usabilidade"));
+const HTML = path.resolve(process.env.USABILITY_HTML ?? path.join(ROOT, "tests", "usabilidade", "usab.html"));
 fs.mkdirSync(OUT, { recursive: true });
 const MES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const months = (years = [2025, 2026], until = 11) => years.flatMap(y => MES.filter((_, i) => y < 2026 || i <= until).map(m => [y, m]));
@@ -46,8 +51,11 @@ add("E5", "Tamanho", "Financeiro: estreitar coluna das contas com nome longo", {
   const h = p.locator("th.fs-label .fs-resize"); const b = await h.boundingBox();
   await p.mouse.move(b.x + 4, b.y + 8); await p.mouse.down(); await p.mouse.move(b.x - 150, b.y + 8, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(250);
   const after = await p.locator("th.fs-label").evaluate(e => Math.round(e.getBoundingClientRect().width));
-  const lab = await p.locator("tbody .fs-pin").first().evaluate(e => ({ w: Math.round(e.getBoundingClientRect().width), cortado: e.scrollWidth > e.clientWidth + 1 }));
-  return `coluna das contas ${before}→${after}px, nome longo cortado com reticências=${lab.cortado}`;
+  const labels = await p.locator("tbody .fs-label-text").evaluateAll(es => es.map(e => ({
+    clipped: e.scrollWidth > e.clientWidth + 1,
+    ellipsis: getComputedStyle(e).textOverflow === "ellipsis"
+  })));
+  return `coluna das contas ${before}→${after}px, nome longo cortado com reticências=${labels.some(x => x.clipped && x.ellipsis)}`;
 });
 add("E6", "Tamanho", "Financeiro: Shift + arrastar (todas as colunas de valor)", { ...std }, ["F"], async p => {
   const h = p.locator("thead tr:last-child th.fs-num .fs-resize").first(); const b = await h.boundingBox();
@@ -67,8 +75,51 @@ add("E10", "Tamanho", "Matriz: estreitar 1ª coluna dos grupos até o mínimo", 
   await p.mouse.move(b.x + 4, b.y + 8); await p.mouse.down(); await p.mouse.move(b.x - 600, b.y + 8, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(250);
   return `1ª coluna=${await p.locator("thead th").nth(1).evaluate(e => Math.round(e.getBoundingClientRect().width))}px`;
 });
+add("E11", "Tamanho", "DFC: medida Saldo e nomes longos sem sobreposição", {
+  ...std,
+  rowLevels: ["Macro", "Linha", "Conta Sistema"],
+  rows: [
+    ["Receitas Operacionais", "Receita Bruta", "FATURAMENTO DE RECEITAS OPERACIONAIS DO MERCADO INTERNO"],
+    ["Custos e Despesas", "Custos", "(-) Custos de Matéria-Prima e Materiais de Produção"],
+    ["Resultado", "Resultado Bruto", "(=) Resultado Bruto após deduções e custos"],
+    ["Resultado", "Despesas", "(-) Despesas Operacionais e Administrativas"],
+    ["Resultado", "Fluxo Líquido", "(=) Fluxo de Caixa Líquido das Atividades Operacionais"]
+  ],
+  cols: months([2025, 2026], 2),
+  measures: [{ name: "Saldo", format: "R$ #,##0;(R$ #,##0)", gen: "(ri%2?-1:1)*(100000+ri*25000+ci*5000)" }],
+  objects: {
+    layout: { statementType: "cashflow" },
+    analysis: { vertical: true, horizontal: true },
+    financialSpec: JSON.stringify({ theme: { labelWidth: 150, columnWidth: 100 } })
+  },
+  width: 439,
+  height: 486
+}, ["F"], async p => {
+  const expand = p.getByRole("button", { name: /Expandir/ }).first();
+  if (!(await expand.count())) throw new Error("Botão Expandir não encontrado.");
+  await expand.click();
+  await p.waitForTimeout(100);
+  const check = await p.locator("tbody tr.fs-row").evaluateAll(rows => rows.map(row => {
+    const label = row.querySelector(".fs-label-text");
+    const value = row.querySelector("td.fs-num");
+    if (!label || !value) return null;
+    const labelRect = label.getBoundingClientRect();
+    const valueRect = value.getBoundingClientRect();
+    return {
+      overlaps: labelRect.right > valueRect.left + 0.5,
+      clipped: label.scrollWidth > label.clientWidth,
+      ellipsis: getComputedStyle(label).textOverflow === "ellipsis"
+    };
+  }).filter(Boolean));
+  if (!check.some(row => row.clipped)) throw new Error("O caso não produziu um nome longo truncado.");
+  if (check.some(row => row.overlaps || !row.ellipsis)) throw new Error("Nome de conta sobrepõe ou não trunca antes da coluna de valores.");
+  return `${check.filter(row => row.clipped).length} nomes truncados; nenhum invade a coluna de valores`;
+});
 
-const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const browser = await chromium.launch({
+  ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+  args: process.platform === "win32" ? [] : ["--no-sandbox"]
+});
 const results = [];
 for (const s of SC) for (const mode of s.modes) {
   const sc = JSON.parse(JSON.stringify(s.sc));
@@ -79,7 +130,7 @@ for (const s of SC) for (const mode of s.modes) {
   const errs = [];
   p.on("pageerror", e => errs.push(e.message));
   p.on("console", m => m.type() === "error" && errs.push(m.text()));
-  await p.goto("file:///home/claude/thr/harness/usab.html");
+  await p.goto(pathToFileURL(HTML).href);
   const t0 = Date.now();
   try { await p.evaluate(x => window.__run(x), sc); } catch (e) { errs.push("run: " + e.message); }
   await p.waitForTimeout(sc.rows.length > 500 ? 1500 : 500);
@@ -106,10 +157,11 @@ for (const s of SC) for (const mode of s.modes) {
   const log = await p.evaluate(() => window.__log.filter(l => l[0] !== "persist"));
   log.forEach(l => errs.push(l.join(": ")));
   const file = `${s.id}_${mode}.png`;
-  await p.locator("#visual").screenshot({ path: `${OUT}/${file}` });
+  await p.locator("#visual").screenshot({ path: path.join(OUT, file) });
   results.push({ id: s.id, modo: mode === "F" ? "Financeiro" : "Matriz", area: s.area, titulo: s.title, ms, erros: errs.slice(0, 3), textoEstranho: chk.bad, htmlInjetado: chk.injected, botoesForaDoVisual: chk.fora, linhasNaTela: chk.rows, cabecalhosCortados: `${chk.cortados}/${chk.ths}`, vazio: chk.empty, rolagemLateral: chk.horiz, obs: note, arquivo: file });
   await p.close();
 }
 await browser.close();
-fs.writeFileSync(`${OUT}/resultados.json`, JSON.stringify(results, null, 1));
+fs.writeFileSync(path.join(OUT, "resultados.json"), JSON.stringify(results, null, 1));
 for (const r of results) console.log([r.id, r.modo, r.ms + "ms", r.erros.length ? "ERRO:" + r.erros[0] : "", r.textoEstranho.length ? "TEXTO:" + r.textoEstranho : "", r.htmlInjetado ? "HTML!" : "", r.botoesForaDoVisual.length ? "FORA:" + r.botoesForaDoVisual.join("|") : "", "linhas=" + r.linhasNaTela, "cab.cortados=" + r.cabecalhosCortados, r.vazio ? "VAZIO" : "", r.obs].filter(Boolean).join("  "));
+if (results.some(r => r.erros.length || r.textoEstranho.length || r.htmlInjetado || r.botoesForaDoVisual.length)) process.exitCode = 1;

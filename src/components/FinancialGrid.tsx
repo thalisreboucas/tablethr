@@ -466,38 +466,40 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                     }}
                     onMouseLeave={() => props.onCellLeave?.()}
                 >
-                    {rowTools(row)}
-                    {row.hasChildren ? (
-                        <button
-                            type="button"
-                            className="fs-tree-toggle"
-                            aria-label={collapsed.has(row.id) ? "Expandir" : "Recolher"}
-                            onClick={e => {
-                                e.stopPropagation();
-                                onToggle(row.id);
-                            }}
-                        >
-                            {collapsed.has(row.id) ? "▸" : "▾"}
-                        </button>
-                    ) : (
-                        <span className="fs-tree-spacer" />
-                    )}
-                    {theme.showRowCodes || studio ? <span className="fs-code">{row.code}</span> : null}
-                    {row.kind === "calculated" ? <span className="fs-fx" title={row.formula}>fx</span> : null}
-                    <span className="fs-label-text" title={row.label}>{row.label}</span>
-                    {detailAllowed ? (
-                        <button
-                            type="button"
-                            className={`fs-detail-toggle${expandedDetails.has(row.id) ? " open" : ""}`}
-                            aria-label="Detalhes"
-                            onClick={e => {
-                                e.stopPropagation();
-                                onToggleDetail(row.id);
-                            }}
-                        >
-                            {expandedDetails.has(row.id) ? "▴" : "▾"}
-                        </button>
-                    ) : null}
+                    <span className="fs-label-content">
+                        {rowTools(row)}
+                        {row.hasChildren ? (
+                            <button
+                                type="button"
+                                className="fs-tree-toggle"
+                                aria-label={collapsed.has(row.id) ? "Expandir" : "Recolher"}
+                                onClick={e => {
+                                    e.stopPropagation();
+                                    onToggle(row.id);
+                                }}
+                            >
+                                {collapsed.has(row.id) ? "▸" : "▾"}
+                            </button>
+                        ) : (
+                            <span className="fs-tree-spacer" />
+                        )}
+                        {theme.showRowCodes || studio ? <span className="fs-code">{row.code}</span> : null}
+                        {row.kind === "calculated" ? <span className="fs-fx" title={row.formula}>fx</span> : null}
+                        <span className="fs-label-text" title={row.label}>{row.label}</span>
+                        {detailAllowed ? (
+                            <button
+                                type="button"
+                                className={`fs-detail-toggle${expandedDetails.has(row.id) ? " open" : ""}`}
+                                aria-label="Detalhes"
+                                onClick={e => {
+                                    e.stopPropagation();
+                                    onToggleDetail(row.id);
+                                }}
+                            >
+                                {expandedDetails.has(row.id) ? "▴" : "▾"}
+                            </button>
+                        ) : null}
+                    </span>
                 </td>
                 {row.kind === "header"
                     ? model.columns.map(c => <td key={c.id} className="fs-cell" />)
