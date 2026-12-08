@@ -19,10 +19,24 @@ Visual personalizado do Power BI para montar **DRE, DFC, Balanço Patrimonial** 
 | **Fórmulas** | Motor estilo Excel referenciando linhas pelo nome: `[Receita Bruta] + [Deduções]` |
 | **Análises** | AV %, AH % (vs. período anterior), YoY %, acumulado (YTD), média móvel |
 | **Períodos** | Filtro de ano e mês na própria barra, colunas por mês ou ano, Total e Média por ano ou geral |
-| **Studio (editor)** | Tela de edição tipo Deneb: clique para editar linha, botão direito para inserir, temas, fontes, moeda e casas decimais |
+| **Studio (editor)** | Tela de edição tipo Deneb: clique para editar linha, botão direito para inserir, temas, fontes, moeda e casas decimais. Busca de opções no painel e clique na prévia que abre a aba certa |
 | **Modo Matriz** | Tabela independente com agrupamento, busca, filtros por coluna, totais, colunas calculadas e painel de gráficos (barras, linha, área, rosca, KPI, cartões) |
+| **Matriz · Degraus · Tabela** | Três formatos num clique. Em Degraus todos os níveis ficam numa coluna só, recuados |
+| **Painel Campos** | Linhas › Colunas › Valores, como a lista de campos da Tabela Dinâmica: arraste para agrupar, reordenar, mostrar ou esconder |
+| **Cabeçalho** | Menu ▾ em cada coluna (renomear, ícone, ordenar, buscar, agrupar, ajustar largura) e 24 ícones prontos ou emoji no cabeçalho |
+| **Visual limpo** | "Só a tabela", bordas Mínimas / Linhas / Grade, paginação opcional e "Leitores podem personalizar" para travar o relatório publicado |
 | **Spec JSON** | Toda a configuração vira um JSON que dá para copiar e colar entre relatórios |
 | **Exportação** | Excel (.xlsx) e PDF direto do visual |
+
+## Novidades da 2.2
+
+- **Barra compacta**: uma linha só, com ícones e contadores. A faixa "Agrupado por" só aparece quando há agrupamento.
+- **Degraus** e **painel Campos** na Matriz.
+- **Menu ▾ no cabeçalho** com renomear, ícone, buscar na coluna e agrupar.
+- **Ícones no cabeçalho**, **bordas** Mínimas / Linhas / Grade e **paginação opcional** (⚙).
+- **Só a tabela** e **Leitores podem personalizar**, nos painéis "Botões da barra" e "Matriz: barra".
+- **Editor** com visual novo, busca de opções e gaveta "Personalizar coluna" reorganizada.
+- **Sem limite de campos** em Linhas, Valores e Colunas.
 
 ## Telas
 
@@ -37,6 +51,18 @@ Visual personalizado do Power BI para montar **DRE, DFC, Balanço Patrimonial** 
 
 ### Modo Matriz
 ![Modo Matriz](docs/images/modo-matriz.png)
+
+### Degraus: níveis numa coluna só
+![Matriz em Degraus](docs/images/matriz-degraus.png)
+
+### Painel Campos
+![Painel Campos](docs/images/matriz-campos.png)
+
+### Menu da coluna e ícones no cabeçalho
+![Menu da coluna](docs/images/matriz-menu-coluna.png)
+
+### Personalizar coluna no editor
+![Personalizar coluna](docs/images/editor-coluna.png)
 
 ### Matriz com painel de gráficos
 ![Matriz com gráficos](docs/images/matriz-graficos.png)
@@ -152,10 +178,10 @@ tests/                     # testes do motor e de usabilidade
 
 | Campo | Tipo | Uso |
 |---|---|---|
-| Linhas | Agrupamento (até 10 níveis) | Grupo › Subgrupo › Conta |
-| Colunas de detalhe | Agrupamento | Lista de lançamentos (documento, histórico, data) |
-| Data (Ano › Mês) / Colunas | Agrupamento (até 4 níveis) | Período ou outra categoria |
-| Valores | Medida (até 30) | Valores da tabela |
+| Linhas | Agrupamento (sem limite de níveis) | Grupo › Subgrupo › Conta |
+| Colunas de detalhe | Agrupamento (sem limite) | Lista de lançamentos (documento, histórico, data) |
+| Data (Ano › Mês) / Colunas | Agrupamento (sem limite de níveis; até 30.000 valores) | Período ou outra categoria |
+| Valores | Medida (sem limite) | Valores da tabela |
 | Estilo da linha | Medida de texto | `normal`, `subtotal`, `kpi`, `total` ou `section` |
 
 ## Autor
