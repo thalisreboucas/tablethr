@@ -5,6 +5,7 @@
 
 import * as React from "react";
 import { HexField } from "./HexField";
+import { IconPicker } from "./HeaderIcon";
 import { ConditionalRule, FilterOperator, MatrixColumnConfig, MatrixColumnType } from "../types/financialTypes";
 import { newId } from "../engine/specStore";
 import { NO_VALUE_OPS, OPERATORS, TCol, TONES, TRow, autoTone } from "../engine/tableModel";
@@ -67,6 +68,10 @@ export const MatrixColumnSettings: React.FC<MatrixColumnSettingsProps> = ({ colu
                     <span>Nome no cabeçalho</span>
                     <input className="mx-input" value={cfg.label ?? ""} placeholder={column.label} onChange={e => onPatch({ label: e.target.value || undefined })} />
                 </label>
+                <div className="mx-field">
+                    <span>Ícone no cabeçalho</span>
+                    <IconPicker value={cfg.icon} onChange={icon => onPatch({ icon })} />
+                </div>
                 <label className="mx-field">
                     <span>Tipo</span>
                     <select className="mx-input" value={cfg.type ?? "auto"} onChange={e => onPatch({ type: e.target.value === "auto" ? undefined : (e.target.value as MatrixColumnType) })}>

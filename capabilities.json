@@ -41,15 +41,6 @@
         {
             "conditions": [
                 {
-                    "rows": {
-                        "max": 10
-                    },
-                    "columns": {
-                        "max": 4
-                    },
-                    "values": {
-                        "max": 30
-                    },
                     "rowStyleField": {
                         "max": 1
                     },
@@ -78,7 +69,7 @@
                     },
                     "dataReductionAlgorithm": {
                         "top": {
-                            "count": 2000
+                            "count": 30000
                         }
                     }
                 },
@@ -107,18 +98,8 @@
         {
             "conditions": [
                 {
-                    "rows": {
-                        "max": 10
-                    },
                     "details": {
-                        "min": 1,
-                        "max": 20
-                    },
-                    "columns": {
-                        "max": 4
-                    },
-                    "values": {
-                        "max": 30
+                        "min": 1
                     },
                     "rowStyleField": {
                         "max": 1
@@ -164,7 +145,7 @@
                     ],
                     "dataReductionAlgorithm": {
                         "window": {
-                            "count": 10000
+                            "count": 30000
                         }
                     }
                 }
@@ -553,7 +534,7 @@
             }
         },
         "analysis": {
-            "displayName": "Análises (AV / AH / YoY)",
+            "displayName": "Análises AV/AH/YoY",
             "properties": {
                 "vertical": {
                     "type": {
@@ -1033,6 +1014,11 @@
         "buttons": {
             "displayName": "Botões da barra",
             "properties": {
+                "tableOnly": {
+                    "type": {
+                        "bool": true
+                    }
+                },
                 "years": {
                     "type": {
                         "bool": true
@@ -1112,6 +1098,11 @@
                     "type": {
                         "bool": true
                     }
+                },
+                "viewerCustomize": {
+                    "type": {
+                        "bool": true
+                    }
                 }
             }
         },
@@ -1149,8 +1140,18 @@
             }
         },
         "matrixUi": {
-            "displayName": "Matriz: barra e cabeçalho",
+            "displayName": "Matriz: barra",
             "properties": {
+                "tableOnly": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "footer": {
+                    "type": {
+                        "bool": true
+                    }
+                },
                 "tabs": {
                     "type": {
                         "bool": true
@@ -1214,6 +1215,11 @@
                 "headerText": {
                     "type": {
                         "text": true
+                    }
+                },
+                "viewerCustomize": {
+                    "type": {
+                        "bool": true
                     }
                 }
             }

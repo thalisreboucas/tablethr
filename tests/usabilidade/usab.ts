@@ -105,9 +105,15 @@ W.__run = (sc: Scenario) => {
     let objects = JSON.parse(JSON.stringify(sc.objects ?? {}));
     const sid = () => { const b: any = { withMatrixNode: () => b, withMeasure: () => b, createSelectionId: () => ({ getKey: () => "k" + Math.random(), equals: () => false }) }; return b; };
     let visual: any;
+    let extraOpts: any = {};
     const update = () => {
         const dv = build({ ...sc, objects });
-        visual.update({ dataViews: [dv], viewport: { width, height }, viewMode: sc.viewMode ?? 1, editMode: 0, type: 62 });
+        visual.update({ dataViews: [dv], viewport: { width, height }, viewMode: sc.viewMode ?? 1, editMode: 0, type: 62, ...extraOpts });
+    };
+    // Modo de formatação (on-object): W.__update({ formatMode: true, subSelections: [...] })
+    W.__update = (extra: any) => {
+        extraOpts = extra ?? {};
+        update();
     };
     const host: any = {
         eventService: { renderingStarted() {}, renderingFinished() {}, renderingFailed(_o: any, r: any) { W.__log.push(["renderingFailed", String(r)]); } },
@@ -120,10 +126,15 @@ W.__run = (sc: Scenario) => {
             setTimeout(update, 0);
         },
         downloadService: { exportStatus: () => Promise.resolve(0), exportVisualsContent: () => Promise.resolve(true) },
+        subSelectionService: {
+            subSelect: (x: any) => W.__log.push(["subSelect", x.customVisualObjects?.[0]?.objectName]),
+            updateRegionOutlines: (o: any[]) => W.__log.push(["outlines", o.map(x => x.id + ":" + x.visibility).join(",")])
+        },
         drill() {}, fetchMoreData: () => false, colorPalette: { getColor: () => ({ value: "#000" }) }, locale: "pt-BR"
     };
     visual = new Visual({ element: el, host } as any);
     update();
     W.__objects = () => objects;
+    W.__visual = visual;
 };
 window.addEventListener("error", e => W.__log.push(["error", e.message]));

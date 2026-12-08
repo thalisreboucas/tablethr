@@ -800,6 +800,8 @@ export interface ConditionalRule {
 export interface MatrixColumnConfig {
     type?: MatrixColumnType;
     label?: string;
+    /** Ícone no cabeçalho: "svg:<nome>" (ícones do visual) ou um emoji / símbolo. */
+    icon?: string;
     width?: number;
     align?: "left" | "center" | "right";
     pinned?: boolean;
@@ -850,7 +852,7 @@ export interface MatrixConfig {
     expandable: boolean;
     showTotalRow: boolean;
     /** Matriz = linhas agrupadas pelos níveis (com subtotais); Tabela = linhas soltas. */
-    display?: "matrix" | "table";
+    display?: "matrix" | "table" | "stepped";
     /** Desliga todos os gráficos da Matriz (painel, minigráficos, cartões). */
     showCharts?: boolean;
     /** Caixa de busca embaixo de cada cabeçalho. */
@@ -861,6 +863,10 @@ export interface MatrixConfig {
     subtotalAgg?: "sum" | "avg" | "min" | "max" | "first" | "last" | "count";
     /** Repete os rótulos dos grupos (ex.: Banco, Conta) em cada linha. */
     repeatLabels?: boolean;
+    /** Paginação no rodapé (falso = todas as linhas, com rolagem, sem rodapé). */
+    paging?: boolean;
+    /** Bordas da tabela: mínimas (só cabeçalho e total), linhas (padrão) ou grade. */
+    borders?: "minimal" | "rows" | "grid";
     /** Esconde linhas e colunas de número em que tudo é zero ou vazio. */
     hideZeros?: boolean;
     /** Quebra o texto das células em várias linhas (altura automática). */

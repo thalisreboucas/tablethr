@@ -128,6 +128,15 @@ const FUNCTION_HINTS: Record<string, string> = {
     PREV: "PREV([Saldo Final], [Saldo Inicial])"
 };
 
+/** Texto para busca: minúsculo e sem acento. */
+function normText(t: string): string {
+    return t
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim();
+}
+
 function moveItem<T>(arr: T[], from: number, to: number): T[] {
     const copy = arr.slice();
     const [item] = copy.splice(from, 1);
@@ -327,6 +336,24 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     const [appearanceOpen, setAppearanceOpen] = React.useState(false);
     /** Aba do painel: "__look" = Aparência; senão, o cartão do painel de formatação. */
     const [cfgTab, setCfgTab] = React.useState<string>("__look");
+    /** Busca no painel da direita (como a busca do painel Formatar do Power BI). */
+    const [cfgQuery, setCfgQuery] = React.useState("");
+    const generalRef = React.useRef<HTMLDivElement>(null);
+    const propsRef = React.useRef<HTMLDivElement>(null);
+    /** Abre a aba do painel ligada à área clicada na prévia (data-cfg) e pisca a aba. */
+    const openCfgCard = (name: string): void => {
+        setSelection(null);
+        setMulti(null);
+        setCfgQuery("");
+        setCfgTab(settings.some(c => c.name === name) ? name : "__look");
+        setAppearanceOpen(true);
+        window.setTimeout(() => {
+            const el = propsRef.current?.querySelector(".fs-cfg, .fs-ap");
+            el?.classList.remove("fs-cfg-flash");
+            void (el as HTMLElement | undefined)?.offsetWidth;
+            el?.classList.add("fs-cfg-flash");
+        }, 30);
+    };
     // Clicar numa linha, coluna ou célula volta para as propriedades dela.
     React.useEffect(() => {
         if (selection) setAppearanceOpen(false);
@@ -1830,6 +1857,52 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         }
     };
 
+    React.useLayoutEffect(() => {
+        const root = generalRef.current;
+        if (!root) return;
+        const q = normText(cfgQuery);
+        const items = Array.from(root.querySelectorAll<HTMLElement>(".fs-prop, .fs-cfg-row, .fs-check, label"));
+        items.forEach(el => el.classList.toggle("fs-search-hidden", !!q && !normText(el.textContent ?? "").includes(q)));
+        root.querySelectorAll<HTMLElement>(".fs-howto, .fs-props-title, .fs-hint").forEach(el => el.classList.toggle("fs-search-hidden", !!q));
+        // Subtítulo fica se algum item até o próximo subtítulo ficou visível.
+        root.querySelectorAll<HTMLElement>(".fs-props-sub").forEach(sub => {
+            if (!q) return sub.classList.remove("fs-search-hidden");
+            let n = sub.nextElementSibling as HTMLElement | null;
+            let any = false;
+            while (n && !n.classList.contains("fs-props-sub")) {
+                const own = n.matches(".fs-prop, .fs-cfg-row, .fs-check, label") ? !n.classList.contains("fs-search-hidden") : !!n.querySelector(".fs-prop:not(.fs-search-hidden), .fs-cfg-row:not(.fs-search-hidden), label:not(.fs-search-hidden)");
+                if (own) any = true;
+                n = n.nextElementSibling as HTMLElement | null;
+            }
+            sub.classList.toggle("fs-search-hidden", !any);
+        });
+    });
+
+    const renderSearch = (): React.ReactNode => {
+        const q = normText(cfgQuery);
+        const hits = settings
+            .map(c => ({ card: c, slices: c.slices.filter(sl => normText(sl.displayName).includes(q) || normText(c.displayName).includes(q)) }))
+            .filter(x => x.slices.length);
+        const lookHit = ["barra", "moldura", "botoes", "botao", "fundo", "borda", "transparencia", "aparencia"].some(w => w.includes(q) || q.includes(w));
+        return (
+            <div className="fs-search-results">
+                {lookHit ? (
+                    <button type="button" className="fs-btn fs-ap-btn" onClick={() => openCfgCard("__look")}>
+                        🎨 Barra e moldura do visual
+                    </button>
+                ) : null}
+                {hits.map(({ card, slices }) => (
+                    <div key={card.name}>
+                        <div className="fs-search-card">{card.displayName}</div>
+                        {slices.map(sl => renderSetting(card, sl))}
+                    </div>
+                ))}
+                <div ref={generalRef}>{renderEmptyProps()}</div>
+                {!hits.length && !lookHit ? <div className="fs-search-none">Nada no painel de formatação com "{cfgQuery}". Veja acima o que achamos nas opções da tabela.</div> : null}
+            </div>
+        );
+    };
+
     const renderConfig = (): React.ReactNode => {
         const card = settings.find(c => c.name === cfgTab);
         return (
@@ -1979,12 +2052,14 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
 
     const renderEmptyProps = (): React.ReactNode => (
         <>
-            <div className="fs-props-title">Como editar</div>
+            <details className="fs-tip">
+            <summary>💡 Como editar</summary>
             {matrixEditor ? (
                 <ul className="fs-howto">
-                    <li><b>⋮</b> no cabeçalho de cada coluna → <b>Personalizar coluna</b>: tipo (status, moeda, data, barra…), nome, largura, cores e regras.</li>
+                    <li><b>▾</b> no cabeçalho de cada coluna: renomear, ícone, ordenar, agrupar e <b>Personalizar coluna</b> (tipo, largura, cores e regras).</li>
                     <li><b>⚙</b> na barra da tabela: título, linhas por página, busca por coluna, gráficos, total e exportar.</li>
-                    <li><b>Matriz | Tabela</b> escolhe linhas agrupadas ou soltas; <b>Agrupar</b> escolhe os níveis.</li>
+                    <li><b>Matriz · Degraus · Tabela</b> muda o formato; <b>Campos</b> escolhe níveis, colunas e a ordem.</li>
+                    <li>Clique na barra ou no rodapé da prévia para abrir as opções deles.</li>
                     <li>Essas opções ficam salvas na hora. O tema abaixo vale ao clicar em <b>Salvar</b>.</li>
                 </ul>
             ) : showBsPreview ? (
@@ -2000,6 +2075,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     <li>Com a barra <b>fx</b> ativa, clique nas linhas para montar a conta.</li>
                 </ul>
             )}
+            </details>
             {draft.calculatedColumns.length ? (
                 <>
                     <div className="fs-props-sub">Colunas calculadas</div>
@@ -2324,8 +2400,17 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             {/* Cabeçalho */}
             <div className="fs-sh">
                 <div className="fs-sh-title">
+                    <span className="fs-sh-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="2" y="2.5" width="12" height="11" rx="2" />
+                            <path d="M2 6h12M6 6v7.5" />
+                        </svg>
+                    </span>
                     Editar tabela
-                    <span className={`fs-pill${dirty ? " warn" : ""}`}>{dirty ? "não salvo" : "salvo"}</span>
+                    <span className={`fs-pill${dirty ? " warn" : " ok"}`}>
+                        <i />
+                        {dirty ? "Não salvo" : "Salvo"}
+                    </span>
                 </div>
                 <div className="fs-sh-actions">
                     <button
@@ -2610,7 +2695,15 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
 
             <div className="fs-split">
                 {matrixEditor ? (
-                    <div className="fs-split-left fs-split-matrix">
+                    <div
+                        className="fs-split-left fs-split-matrix"
+                        onClick={e => {
+                            const t = e.target as HTMLElement;
+                            if (t.closest("button, input, select, textarea, a, label, th, td, .mx-pop, .mx-fields")) return;
+                            const z = t.closest<HTMLElement>("[data-cfg]");
+                            if (z?.dataset.cfg) openCfgCard(z.dataset.cfg);
+                        }}
+                    >
                         {matrixEditor({
                             pickRow: id => {
                                 setMenu(null);
@@ -2738,18 +2831,32 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     />
                 </div>
                 )}
-                <div className={`fs-props${appearanceOpen ? " fs-props-ap" : ""}`}>
-                    {appearanceOpen ? (
+                <div className={`fs-props${appearanceOpen ? " fs-props-ap" : ""}`} ref={propsRef}>
+                    <div className="fs-props-search">
+                        <input
+                            value={cfgQuery}
+                            placeholder="🔍 Buscar opção (ex.: negativos, largura, totais)"
+                            onChange={e => setCfgQuery(e.target.value)}
+                            onKeyDown={e => e.key === "Escape" && setCfgQuery("")}
+                        />
+                        {cfgQuery ? (
+                            <button type="button" title="Limpar busca" onClick={() => setCfgQuery("")}>
+                                ×
+                            </button>
+                        ) : null}
+                    </div>
+                    {cfgQuery.trim() ? renderSearch() : null}
+                    {cfgQuery.trim() ? null : appearanceOpen ? (
                         <button type="button" className="fs-props-home" onClick={() => setAppearanceOpen(false)}>
                             ← ⚙ Geral
                         </button>
                     ) : null}
-                    {appearanceOpen ? renderConfig() : selection ? (
+                    {cfgQuery.trim() ? null : appearanceOpen ? renderConfig() : selection ? (
                         <button type="button" className="fs-props-home" onClick={() => { setSelection(null); setMulti(null); }}>
                             ← ⚙ Geral e Aparência
                         </button>
                     ) : null}
-                    {multiCount && !appearanceOpen ? (
+                    {multiCount && !appearanceOpen && !cfgQuery.trim() ? (
                         <div className="fs-multi-banner">
                             <b>
                                 {multiCount} {multi?.type === "row" ? "linhas" : multi?.type === "column" ? "colunas" : "células"} selecionadas
@@ -2760,7 +2867,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             </button>
                         </div>
                     ) : null}
-                    {appearanceOpen
+                    {appearanceOpen || cfgQuery.trim()
                         ? null
                         : selectedCell && selectedCell.row && selectedCell.col
                         ? renderCellProps(selectedCell.row, selectedCell.col)

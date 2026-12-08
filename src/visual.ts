@@ -17,6 +17,7 @@ import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel
 import "./../style/visual.less";
 
 import { VisualFormattingSettingsModel } from "./settings";
+import { OnObjectFormatting } from "./onObject";
 import { ColumnModel, DEFAULT_MATRIX_CONFIG, FinancialSpec, MatrixConfig, ProcessedRow, createEmptySpec } from "./types/financialTypes";
 import { parseSpecText, serializeSpec } from "./engine/specStore";
 import { processMatrix } from "./engine/matrixProcessor";
@@ -79,6 +80,9 @@ export class Visual implements IVisual {
     private resizeObserver?: ResizeObserver;
     private lastSize = "";
     private readonly bridge: HostBridge;
+    /** Formatação no próprio visual (on-object) do Power BI Desktop. */
+    public visualOnObjectFormatting?: powerbi.extensibility.visual.VisualOnObjectFormatting;
+    private readonly onObject: OnObjectFormatting;
 
     private formattingSettings: VisualFormattingSettingsModel = new VisualFormattingSettingsModel();
     private dataView: DataView | undefined;
@@ -122,6 +126,8 @@ export class Visual implements IVisual {
         this.container.className = "fs-host";
         options.element.appendChild(this.container);
         this.root = createRoot(this.container);
+        this.onObject = new OnObjectFormatting(options.host, options.element, () => this.formattingSettings.statementType === "matrix");
+        this.visualOnObjectFormatting = this.onObject;
 
         // Ao voltar de outra aba o visual reaparece: redesenha quando ganha tamanho de novo.
         try {
@@ -514,6 +520,7 @@ export class Visual implements IVisual {
             }
 
             this.canEdit = options.viewMode !== undefined && options.viewMode !== powerbi.ViewMode.View;
+            this.onObject.update(options);
             this.advancedEdit = options.editMode === powerbi.EditMode.Advanced;
             // Só redimensionar (Resize = 4, ResizeEnd = 32) não muda os dados: não recalcula a tabela.
             const type = Number(options.type ?? 62);

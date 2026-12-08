@@ -1,5 +1,9 @@
 /** Botões da barra que aparecem (painel "Botões da barra"). */
 export interface BarButtons {
+    /** Esconde a barra inteira: fica só a tabela (como a Tabela/Matriz nativa do Power BI). */
+    tableOnly: boolean;
+    /** Relatório publicado: leitores podem mexer na barra (desligado = só a tabela e o filtro de período). */
+    viewerCustomize: boolean;
     views: boolean;
     years: boolean;
     months: boolean;
@@ -19,6 +23,8 @@ export interface BarButtons {
 }
 
 export const ALL_BUTTONS: BarButtons = {
+    tableOnly: false,
+    viewerCustomize: true,
     views: true,
     years: true,
     months: true,
@@ -39,6 +45,12 @@ export const ALL_BUTTONS: BarButtons = {
 
 /** Matriz: o que aparece na barra e no cabeçalho (painel "Matriz: barra e cabeçalho"). */
 export interface MatrixUi {
+    /** Só a tabela: sem título, abas, barra, "Agrupado por", busca por coluna, gráfico e rodapé. */
+    tableOnly: boolean;
+    /** Rodapé com contagem e paginação (desligado = todas as linhas com rolagem). */
+    footer: boolean;
+    /** Relatório publicado: leitores podem personalizar (desligado = só a tabela e Buscar). */
+    viewerCustomize: boolean;
     tabs: boolean;
     search: boolean;
     find: boolean;
@@ -56,6 +68,9 @@ export interface MatrixUi {
 }
 
 export const DEFAULT_MATRIX_UI: MatrixUi = {
+    tableOnly: false,
+    footer: true,
+    viewerCustomize: true,
     tabs: true,
     search: true,
     find: true,

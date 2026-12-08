@@ -482,7 +482,7 @@ class AnalysisCardSettings extends FormattingSettingsCard {
     });
 
     name: string = "analysis";
-    displayName: string = "Análises (AV / AH / YoY)";
+    displayName: string = "Análises AV/AH/YoY";
     slices: Array<FormattingSettingsSlice> = [
         this.vertical,
         this.verticalBase,
@@ -579,7 +579,7 @@ class SubTotalsCardSettings extends FormattingSettingsCard {
     columnSubtotals = new formattingSettings.ToggleSwitch({ name: "columnSubtotals", displayName: "Subtotais de coluna (consulta)", value: false });
 
     name: string = "subTotals";
-    displayName: string = "Subtotais (consulta)";
+    displayName: string = "Subtotais";
     slices: Array<FormattingSettingsSlice> = [this.rowSubtotals, this.columnSubtotals];
 }
 
@@ -590,11 +590,13 @@ class ScenarioCardSettings extends FormattingSettingsCard {
     showAbs = new formattingSettings.ToggleSwitch({ name: "showAbs", displayName: "Mostrar diferença em valor", value: true });
     showPct = new formattingSettings.ToggleSwitch({ name: "showPct", displayName: "Mostrar diferença em %", value: true });
     name: string = "scenarios";
-    displayName: string = "Cenários (Real × Orçado × Ano anterior)";
+    displayName: string = "Cenários";
     slices: Array<FormattingSettingsSlice> = [this.ac, this.pl, this.py, this.showAbs, this.showPct];
 }
 
 class ButtonsCardSettings extends FormattingSettingsCard {
+    tableOnly = new formattingSettings.ToggleSwitch({ name: "tableOnly", displayName: "Só a tabela (esconder toda a barra)", value: false });
+    viewerCustomize = new formattingSettings.ToggleSwitch({ name: "viewerCustomize", displayName: "Leitores podem personalizar (relatório publicado)", value: true });
     views = new formattingSettings.ToggleSwitch({ name: "views", displayName: "☰ Visões salvas", value: true });
     years = new formattingSettings.ToggleSwitch({ name: "years", displayName: "Ano", value: true });
     months = new formattingSettings.ToggleSwitch({ name: "months", displayName: "Meses (Jan … Dez)", value: true });
@@ -613,7 +615,7 @@ class ButtonsCardSettings extends FormattingSettingsCard {
     save = new formattingSettings.ToggleSwitch({ name: "save", displayName: "✓ Salvar como padrão", value: true });
     name: string = "buttons";
     displayName: string = "Botões da barra";
-    slices: Array<FormattingSettingsSlice> = [this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.save];
+    slices: Array<FormattingSettingsSlice> = [this.tableOnly, this.viewerCustomize, this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.save];
 }
 
 class MatrixLookCardSettings extends FormattingSettingsCard {
@@ -621,7 +623,7 @@ class MatrixLookCardSettings extends FormattingSettingsCard {
     negativeRed = new formattingSettings.ToggleSwitch({ name: "negativeRed", displayName: "Negativos em vermelho", value: true });
     negativeColor = new formattingSettings.ColorPicker({ name: "negativeColor", displayName: "Cor dos negativos", value: { value: "#C0392B" } });
     name: string = "matrixLook";
-    displayName: string = "Matriz: números (só no modo Matriz)";
+    displayName: string = "Matriz: números";
     slices: Array<FormattingSettingsSlice> = [this.negativeStyle, this.negativeRed, this.negativeColor];
 }
 
@@ -633,12 +635,15 @@ const FIRSTH_ITEMS: powerbi.IEnumMember[] = [
 ];
 
 class MatrixUiCardSettings extends FormattingSettingsCard {
-    tabs = new formattingSettings.ToggleSwitch({ name: "tabs", displayName: "Botões Matriz / Tabela", value: true });
+    tableOnly = new formattingSettings.ToggleSwitch({ name: "tableOnly", displayName: "Só a tabela (esconder barra, abas e rodapé)", value: false });
+    footer = new formattingSettings.ToggleSwitch({ name: "footer", displayName: "Rodapé com paginação", value: true });
+    viewerCustomize = new formattingSettings.ToggleSwitch({ name: "viewerCustomize", displayName: "Leitores podem personalizar (relatório publicado)", value: true });
+    tabs = new formattingSettings.ToggleSwitch({ name: "tabs", displayName: "Botões Matriz / Tabela / Degraus", value: true });
     search = new formattingSettings.ToggleSwitch({ name: "search", displayName: "Buscar em tudo", value: true });
     find = new formattingSettings.ToggleSwitch({ name: "find", displayName: "⌕ Localizar", value: true });
     filter = new formattingSettings.ToggleSwitch({ name: "filter", displayName: "⚲ Filtro", value: true });
     totals = new formattingSettings.ToggleSwitch({ name: "totals", displayName: "Σ Totais", value: true });
-    columns = new formattingSettings.ToggleSwitch({ name: "columns", displayName: "▥ Colunas", value: true });
+    columns = new formattingSettings.ToggleSwitch({ name: "columns", displayName: "☷ Campos (colunas e agrupamento)", value: true });
     chart = new formattingSettings.ToggleSwitch({ name: "chart", displayName: "Gráfico", value: true });
     gear = new formattingSettings.ToggleSwitch({ name: "gear", displayName: "⚙ Opções", value: true });
     groupBar = new formattingSettings.ToggleSwitch({ name: "groupBar", displayName: "Faixa \"Agrupado por\"", value: true });
@@ -647,8 +652,8 @@ class MatrixUiCardSettings extends FormattingSettingsCard {
     firstHeader = new formattingSettings.ItemDropdown({ name: "firstHeader", displayName: "Cabeçalho da 1ª coluna", items: FIRSTH_ITEMS, value: FIRSTH_ITEMS[0] });
     headerText = new formattingSettings.TextInput({ name: "headerText", displayName: "Texto do cabeçalho (Texto próprio)", value: "", placeholder: "ex.: Banco / Conta" });
     name: string = "matrixUi";
-    displayName: string = "Matriz: barra e cabeçalho (só no modo Matriz)";
-    slices: Array<FormattingSettingsSlice> = [this.tabs, this.search, this.find, this.filter, this.totals, this.columns, this.chart, this.gear, this.groupBar, this.colSearch, this.subtitle, this.firstHeader, this.headerText];
+    displayName: string = "Matriz: barra";
+    slices: Array<FormattingSettingsSlice> = [this.tableOnly, this.footer, this.viewerCustomize, this.tabs, this.search, this.find, this.filter, this.totals, this.columns, this.chart, this.gear, this.groupBar, this.colSearch, this.subtitle, this.firstHeader, this.headerText];
 }
 
 export class VisualFormattingSettingsModel extends FormattingSettingsModel {
@@ -669,6 +674,9 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
         const u = this.matrixUi;
         const on = (t: formattingSettings.ToggleSwitch): boolean => t.value !== false;
         return {
+            tableOnly: u.tableOnly.value === true,
+            footer: on(u.footer),
+            viewerCustomize: on(u.viewerCustomize),
             tabs: on(u.tabs),
             search: on(u.search),
             find: on(u.find),
@@ -700,6 +708,8 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
         const b = this.buttons;
         const on = (t: formattingSettings.ToggleSwitch): boolean => t.value !== false;
         return {
+            tableOnly: b.tableOnly.value === true,
+            viewerCustomize: on(b.viewerCustomize),
             views: on(b.views),
             years: on(b.years),
             months: on(b.months),

@@ -50,6 +50,7 @@ import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, hasD
 import { QuickBar, QuickBarProps } from "./QuickBar";
 import type { MatrixViewApi } from "../types/savedViews";
 import { DEFAULT_MATRIX_UI, MatrixUi } from "../types/barButtons";
+import { HeaderIcon, IconPicker } from "./HeaderIcon";
 import { EXPORT_BLOCKED_MSG, ExportButton, copyText } from "./ExportButton";
 import { ExportRow, ExportTable, safeFileName, toBase64, toTsv } from "../export/exportTable";
 import { buildXlsx } from "../export/xlsx";
@@ -133,6 +134,29 @@ const DEFAULT_WIDTH: Record<string, number> = {
 
 const TYPE_ICON: Record<string, string> = { text: "Aa", number: "#", date: "▦" };
 
+/** Ícones da barra em SVG (iguais em qualquer fonte e sistema). */
+const svg = (d: React.ReactNode): React.ReactNode => (
+    <svg className="mx-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {d}
+    </svg>
+);
+const ICON = {
+    find: svg(
+        <>
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.5 10.5L14 14" />
+        </>
+    ),
+    filter: svg(<path d="M2 3h12l-4.5 5.5V13l-3 1.5V8.5z" />),
+    chart: svg(<path d="M2.5 13.5V8M6.5 13.5V4M10.5 13.5V6.5M14 13.5H1.5" />),
+    fields: svg(
+        <>
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+            <path d="M6 2.5v11M2 6h12" />
+        </>
+    )
+};
+
 export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const { model, config, theme, locale, canEdit } = props;
     // Só depende das colunas personalizadas (mudar título, página etc. não remonta a tabela).
@@ -140,7 +164,12 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const colsById = React.useMemo(() => new Map(data.columns.map(c => [c.id, c])), [data.columns]);
     const modelColIndex = React.useMemo(() => new Map(model.columns.map((c, i) => [c.id, i])), [model.columns]);
     const editor = props.editor;
-    const ui = props.ui ?? DEFAULT_MATRIX_UI;
+    const uiRaw = props.ui ?? DEFAULT_MATRIX_UI;
+    /** Relatório publicado com "Leitores podem personalizar" desligado: só a tabela e Buscar. */
+    const locked = !canEdit && !editor && uiRaw.viewerCustomize === false;
+    const ui: MatrixUi = locked
+        ? { ...uiRaw, tabs: false, find: false, filter: false, totals: false, columns: false, chart: false, gear: false, groupBar: false, colSearch: false }
+        : uiRaw;
 
     // ---- Estado da visualização ----
     const [search, setSearch] = React.useState("");
@@ -154,19 +183,29 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const [insightLocal, setInsightLocal] = React.useState<NonNullable<MatrixConfig["insight"]>>(config.insight ?? {});
     const insightKey = JSON.stringify(config.insight ?? {});
     React.useEffect(() => setInsightLocal(config.insight ?? {}), [insightKey]); // eslint-disable-line
-    const [display, setDisplay] = React.useState<"matrix" | "table">(config.display ?? "matrix");
+    const [display, setDisplay] = React.useState<"matrix" | "table" | "stepped">(config.display ?? "matrix");
     React.useEffect(() => setDisplay(config.display ?? "matrix"), [config.display]);
-    const chartsOn = props.chartsAllowed !== false && config.showCharts !== false && ui.chart;
+    const chartsOn = props.chartsAllowed !== false && config.showCharts !== false && ui.chart && !ui.tableOnly;
     const [sort, setSort] = React.useState<{ id: string; dir: "asc" | "desc" } | null>(null);
     const [filter, setFilter] = React.useState<FilterGroup | undefined>(undefined);
     const [formula, setFormula] = React.useState("");
     const [viewId, setViewId] = React.useState<string>("");
     const [page, setPage] = React.useState(0);
-    const [pageSize, setPageSize] = React.useState(config.pageSize);
+    const [pageSizeSel, setPageSize] = React.useState(config.pageSize);
+    // Sem rodapé (ou "Só a tabela") não há paginação: todas as linhas, com rolagem.
+    const showFoot = !ui.tableOnly && ui.footer !== false && config.paging !== false;
+    const pageSize = showFoot ? pageSizeSel : 0;
     const [density, setDensity] = React.useState<MatrixDensity>(config.density);
     const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
     const [localHidden, setLocalHidden] = React.useState<Record<string, boolean>>({});
     const [colMenu, setColMenu] = React.useState<{ id: string; x: number; y: number } | null>(null);
+    /** Linha de busca embaixo dos cabeçalhos: aparece sob demanda (menu da coluna) ou quando há busca. */
+    const [colSearchOn, setColSearchOn] = React.useState(false);
+    /** Painel "Campos" (Linhas › Colunas › Valores), como a lista de campos da Tabela Dinâmica. */
+    const [fieldsOpen, setFieldsOpen] = React.useState(false);
+    const dragField = React.useRef<{ id: string; zone: "groups" | "dims" | "values" } | null>(null);
+    const [renameText, setRenameText] = React.useState<string | null>(null);
+    const [iconPickOpen, setIconPickOpen] = React.useState(false);
     const [filterOpen, setFilterOpen] = React.useState<{ columnId?: string } | null>(null);
     const [columnsOpen, setColumnsOpen] = React.useState(false);
     const [totalsOpen, setTotalsOpen] = React.useState(false);
@@ -269,10 +308,18 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     // Tabela: linhas soltas, sem grupos.
     const activeGroups = React.useMemo(() => {
         if (display === "table") return [];
+        if (display === "stepped") {
+            // Degraus: todas as colunas de texto visíveis viram níveis, menos a última (fica nas linhas, recuada).
+            const dims = data.columns.filter(c => c.kind !== "number" && !hiddenOf(c)).map(c => c.id);
+            const pos = new Map((colOrder ?? []).map((id, i) => [id, i]));
+            dims.sort((a, b) => (pos.get(a) ?? 1e6) - (pos.get(b) ?? 1e6));
+            return dims.length > 1 ? dims.slice(0, -1) : [];
+        }
         const levelIds = data.columns.filter(c => c.source === "level").map(c => c.id);
         if (groupBy) return groupBy.filter(id => colsById.has(id));
         return levelIds.length > 1 ? levelIds.slice(0, -1) : [];
-    }, [display, groupBy, data.columns, colsById]);
+        // eslint-disable-next-line
+    }, [display, groupBy, data.columns, colsById, localHidden, colOrder]);
     const visibleCols = React.useMemo(() => {
         // Na Matriz, as colunas usadas nos grupos viram os cabeçalhos dos grupos.
         const allZero = (c: TCol): boolean => c.kind === "number" && c.source === "data" && data.rows.every(r => !r.values[c.id]?.num);
@@ -287,6 +334,10 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         return [...vis.filter(c => c.cfg.pinned), ...vis.filter(c => !c.cfg.pinned)];
         // eslint-disable-next-line
     }, [data.columns, data.rows, localHidden, activeGroups, colOrder, config.hideZeros, config.repeatLabels]);
+    // Rótulo do grupo ocupa as colunas de texto do começo; os números mostram o subtotal.
+    // (Calculado aqui, antes da soma da seleção que também usa groupSpan.)
+    const firstNum = visibleCols.findIndex(c => c.kind === "number");
+    const groupSpan = Math.max(1, firstNum < 0 ? visibleCols.length : firstNum);
 
     // ---- Filtros ----
     const formulaFn = React.useMemo<{ fn?: RowPredicate; error?: string }>(() => {
@@ -494,6 +545,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         setCollapsedGroups(new Set());
     };
     const applyGroupBy = (ids: string[] | null): void => {
+        // Em Degraus os níveis são automáticos: escolher níveis volta para a Matriz.
+        if (display !== "matrix") {
+            setDisplay("matrix");
+            props.onConfig({ display: "matrix" });
+        }
         setGroupBy(ids);
         setCollapsedGroups(new Set());
         if (canEdit) props.onConfig({ groupBy: ids });
@@ -1118,7 +1174,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 rowSpan={rowSpan}
                 className={`${pinned ? "mx-sticky" : ""} mx-align-${alignOf(c)}${rowSpan === 1 && hasHeadGroups && c.group ? " mx-th-sub" : ""}${c.model?.scenario ? ` mx-sc-${c.model.scenario}` : ""}${c.model?.derived && ["dpl", "dplp", "dpy", "dpyp"].includes(c.model.derived.type) ? " mx-sc-delta" : ""}`}
                 style={pinned ? { left: stickyLeft[c.id] } : undefined}
-                draggable={!editor}
+                draggable={!editor && !locked}
                 onDragStart={e => {
                     dragCol.current = c.id;
                     e.dataTransfer.effectAllowed = "move";
@@ -1170,6 +1226,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                     ▸{" "}
                                 </span>
                             ) : null}
+                            <HeaderIcon icon={c.cfg.icon} />
                             {isTree
                                 ? ui.firstHeader === "none"
                                     ? ""
@@ -1184,19 +1241,23 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             {sorting2 ? <em>{sorting2 === "asc" ? " ↑" : " ↓"}²</em> : null}
                         </span>
                     </button>
-                    <button
-                        type="button"
-                        className="mx-th-menu"
-                        title="Opções da coluna"
-                        onClick={e => {
-                            e.stopPropagation();
-                            setColMenu({ id: c.id, ...menuPos(e) });
-                        }}
-                    >
-                        ⋮
-                    </button>
+                    {!locked ? (
+                        <button
+                            type="button"
+                            className="mx-th-menu"
+                            title="Opções da coluna: ordenar, filtrar, buscar, agrupar, renomear, esconder"
+                            onClick={e => {
+                                e.stopPropagation();
+                                setRenameText(null);
+                                setIconPickOpen(false);
+                                setColMenu({ id: c.id, ...menuPos(e) });
+                            }}
+                        >
+                            ▾
+                        </button>
+                    ) : null}
                 </div>
-                {!editor ? (
+                {!editor && !locked ? (
                     <span
                         className="mx-resize"
                         title="Arraste para mudar a largura · Shift: todas as colunas de número · duplo clique: ajusta ao conteúdo"
@@ -1293,32 +1354,6 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         });
     };
 
-    // ---- Soma da seleção (barra de status, como no Excel) ----
-    const selStats = React.useMemo(() => {
-        if (!sel) return null;
-        const [r0, r1] = sel.r <= sel.r2 ? [sel.r, sel.r2] : [sel.r2, sel.r];
-        const [c0, c1] = sel.c <= sel.c2 ? [sel.c, sel.c2] : [sel.c2, sel.c];
-        const xs: number[] = [];
-        let cells = 0;
-        for (let ri = r0; ri <= r1; ri++) {
-            const it = pageItems[ri];
-            if (!it) continue;
-            for (let ci = c0; ci <= c1; ci++) {
-                const c = visibleCols[ci];
-                if (!c) continue;
-                cells++;
-                if (c.kind !== "number") continue;
-                let n: number | null | undefined;
-                if (it.kind === "row") n = it.row.values[c.id]?.num;
-                else if (ci >= groupSpan && !(it.kind === "group" && config.subtotalPos === "bottom" && isGroupOpen(it.key))) n = sumOf(c, it.rows);
-                if (typeof n === "number") xs.push(n);
-            }
-        }
-        if (cells < 2 || !xs.length) return null;
-        const sum = xs.reduce((a, b) => a + b, 0);
-        return { cells, count: xs.length, sum, avg: sum / xs.length, min: Math.min(...xs), max: Math.max(...xs) };
-        // eslint-disable-next-line
-    }, [sel, pageItems, visibleCols]);
     const fmtStat = (n: number): string => n.toLocaleString(locale, { maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0 });
 
     // ---- Seleção de células (teclado, Shift, Ctrl+C) ----
@@ -1461,7 +1496,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const [pasteOpen, setPasteOpen] = React.useState(false);
     const [pasteText, setPasteText] = React.useState("");
     const TPL_KEYS: (keyof MatrixConfig)[] = [
-        "display", "groupBy", "density", "pageSize", "numberScale", "topN", "columnOrder", "columns", "showTotalRow", "groupSubtotals",
+        "display", "groupBy", "density", "pageSize", "paging", "borders", "numberScale", "topN", "columnOrder", "columns", "showTotalRow", "groupSubtotals",
         "subtotalAgg", "subtotalPos", "totalPos", "repeatLabels", "hideZeros", "wrapText", "rowNumbers", "columnSearch", "showSubtitle", "charts",
         "chartLayout", "view", "showExport", "expandable", "microCharts", "insight"
     ];
@@ -1536,9 +1571,6 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     };
     const filterCount = countConditions(filter) + (formula.trim() ? 1 : 0) + Object.values(colSearch).filter(t => t.trim()).length;
     const showTable = true;
-    // Rótulo do grupo ocupa as colunas de texto do começo; os números mostram o subtotal.
-    const firstNum = visibleCols.findIndex(c => c.kind === "number");
-    const groupSpan = Math.max(1, firstNum < 0 ? visibleCols.length : firstNum);
     const sumOf = (c: TCol, rows: TRow[]): number | null => {
         // % do total / da coluna somam (as partes somam o todo); os outros % não.
         const pctAdd = (model.showAs === "pctCol" || model.showAs === "pctTotal") && !!c.model?.showAsPercent;
@@ -1556,6 +1588,32 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         if (agg === "max") return Math.max(...nums);
         return agg === "first" ? nums[0] : nums[nums.length - 1];
     };
+    // ---- Soma da seleção (barra de status, como no Excel) ----
+    const selStats = React.useMemo(() => {
+        if (!sel) return null;
+        const [r0, r1] = sel.r <= sel.r2 ? [sel.r, sel.r2] : [sel.r2, sel.r];
+        const [c0, c1] = sel.c <= sel.c2 ? [sel.c, sel.c2] : [sel.c2, sel.c];
+        const xs: number[] = [];
+        let cells = 0;
+        for (let ri = r0; ri <= r1; ri++) {
+            const it = pageItems[ri];
+            if (!it) continue;
+            for (let ci = c0; ci <= c1; ci++) {
+                const c = visibleCols[ci];
+                if (!c) continue;
+                cells++;
+                if (c.kind !== "number") continue;
+                let n: number | null | undefined;
+                if (it.kind === "row") n = it.row.values[c.id]?.num;
+                else if (ci >= groupSpan && !(it.kind === "group" && config.subtotalPos === "bottom" && isGroupOpen(it.key))) n = sumOf(c, it.rows);
+                if (typeof n === "number") xs.push(n);
+            }
+        }
+        if (cells < 2 || !xs.length) return null;
+        const sum = xs.reduce((a, b) => a + b, 0);
+        return { cells, count: xs.length, sum, avg: sum / xs.length, min: Math.min(...xs), max: Math.max(...xs) };
+        // eslint-disable-next-line
+    }, [sel, pageItems, visibleCols]);
     /**
      * AV / AH / YoY de um grupo ou do total: não dá para somar %, então usa o valor
      * já calculado pelo motor para a conta-pai (mesmo caminho de níveis) ou para a linha Total.
@@ -1605,7 +1663,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     return (
         <div
             ref={rootRef}
-            className={`mx-root mx-density-${density} mx-theme-${theme.style}${toast ? " mx-has-toast" : ""}${config.wrapText ? " mx-wrap" : ""}${(["tabs", "search", "find", "filter", "totals", "columns", "chart", "gear"] as const).filter(k => !ui[k]).map(k => ` mx-ui-no-${k}`).join("")}`}
+            className={`mx-root mx-density-${density} mx-theme-${theme.style}${toast ? " mx-has-toast" : ""}${config.wrapText ? " mx-wrap" : ""}${(["tabs", "search", "find", "filter", "totals", "columns", "chart", "gear"] as const).filter(k => !ui[k]).map(k => ` mx-ui-no-${k}`).join("")}${ui.tableOnly ? " mx-table-only" : ""} mx-borders-${config.borders ?? "rows"}${showFoot ? "" : " mx-no-foot"}`}
             style={
                 {
                     "--mx-accent": theme.style === "statement" ? "#05244F" : "#111111",
@@ -1621,33 +1679,16 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             onClick={closeMenus}
         >
             {toast ? <div className="mx-toast">{toast}</div> : null}
-            <div className="mx-head">
-                <div className="mx-head-left">
-                    {config.title ? <div className="mx-title">{config.title}</div> : null}
-                    {config.showSubtitle && ui.subtitle ? <div className="mx-subtitle">{subtitle}</div> : null}
+            {config.title ? (
+                <div className="mx-head">
+                    <div className="mx-head-left">
+                        <div className="mx-title">{config.title}</div>
+                        {config.showSubtitle && ui.subtitle ? <div className="mx-subtitle">{subtitle}</div> : null}
+                    </div>
                 </div>
-                <div className="mx-tabs" role="tablist" aria-label="Formato">
-                    {(["matrix", "table"] as const).map(v => (
-                        <button
-                            key={v}
-                            type="button"
-                            role="tab"
-                            aria-selected={display === v}
-                            className={display === v ? "active" : ""}
-                            title={v === "matrix" ? "Linhas agrupadas pelos níveis, com subtotais" : "Todas as linhas soltas, sem grupos"}
-                            onClick={() => {
-                                setDisplay(v);
-                                setCollapsedGroups(new Set());
-                                props.onConfig({ display: v });
-                            }}
-                        >
-                            {v === "matrix" ? "▤ Matriz" : "☰ Tabela"}
-                        </button>
-                    ))}
-                </div>
-            </div>
+            ) : null}
 
-            <div className={`mx-toolbar ${props.barClass ?? ""}`}>
+            <div className={`mx-toolbar ${props.barClass ?? ""}`} data-cfg="matrixUi">
                 <label className="mx-search">
                     <span className="mx-search-icon">⌕</span>
                     <input value={search} placeholder="Buscar em tudo…" onChange={e => setSearch(e.target.value)} />
@@ -1657,6 +1698,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         </button>
                     ) : null}
                 </label>
+                {!config.title && config.showSubtitle && ui.subtitle ? <span className="mx-subtitle mx-subtitle-inline">{subtitle}</span> : null}
                 <div className="mx-toolbar-right">
                     {props.onDrill && !editor && hasDrill(props.drill?.rows) ? (
                         <DrillControl role="rows" drill={props.drill!.rows!} onDrill={props.onDrill} className="mx-drill" />
@@ -1669,9 +1711,35 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     {props.onDrill && !editor && !props.yearGroup && hasDrill(props.drill?.columns) ? (
                         <DrillControl role="columns" drill={props.drill!.columns!} onDrill={props.onDrill} className="mx-drill" />
                     ) : null}
+                    <div className="mx-tabs mx-seg-mini" role="tablist" aria-label="Formato">
+                        {(["matrix", "stepped", "table"] as const).map(v => (
+                            <button
+                                key={v}
+                                type="button"
+                                role="tab"
+                                aria-selected={display === v}
+                                className={display === v ? "active" : ""}
+                                title={
+                                    v === "matrix"
+                                        ? "Matriz: linhas agrupadas pelos níveis, com subtotais"
+                                        : v === "stepped"
+                                          ? "Degraus: todos os níveis numa coluna só, recuados (economiza largura)"
+                                          : "Tabela: todas as linhas soltas, sem grupos"
+                                }
+                                onClick={() => {
+                                    setDisplay(v);
+                                    setCollapsedGroups(new Set());
+                                    props.onConfig({ display: v });
+                                }}
+                            >
+                                {v === "matrix" ? "▤" : v === "stepped" ? "⊢" : "☰"}
+                                <span className="mx-tab-txt">{v === "matrix" ? " Matriz" : v === "stepped" ? " Degraus" : " Tabela"}</span>
+                            </button>
+                        ))}
+                    </div>
                     <button
                         type="button"
-                        className={`mx-btn${findOpen ? " on" : ""}`}
+                        className={`mx-btn mx-icon${findOpen ? " on" : ""}`}
                         title="Localizar na tabela sem filtrar (Ctrl+F)"
                         data-ui="find"
                         onClick={e => {
@@ -1679,17 +1747,19 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             setFindOpen(o => !o);
                         }}
                     >
-                        ⌕ Localizar
+                        {ICON.find}
                     </button>
                     <button
                         type="button"
-                        className={`mx-btn mx-b-filter${filterCount ? " on" : ""}`}
+                        className={`mx-btn mx-icon mx-b-filter${filterCount ? " on" : ""}`}
+                        title="Filtro avançado (condições E / OU)"
                         onClick={e => {
                             e.stopPropagation();
                             setFilterOpen({});
                         }}
                     >
-                        ⚲ Filtro{filterCount ? <span className="mx-count">{filterCount}</span> : null}
+                        {ICON.filter}
+                        {filterCount ? <span className="mx-count">{filterCount}</span> : null}
                     </button>
                     {filterCount || pick ? (
                         <button
@@ -1706,8 +1776,8 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         </button>
                     ) : null}
                     <span className="mx-popwrap mx-pw-totals" onClick={e => e.stopPropagation()}>
-                        <button type="button" className="mx-btn" onClick={() => setTotalsOpen(o => !o)} title="Linha de total, coluna Total e subtotais">
-                            Σ Totais
+                        <button type="button" className={`mx-btn mx-icon${totalsOpen ? " on" : ""}`} onClick={() => setTotalsOpen(o => !o)} title="Totais: linha de total, coluna Total e subtotais">
+                            Σ
                         </button>
                         {totalsOpen ? (
                             <div className="mx-pop mx-pop-right">
@@ -1804,29 +1874,25 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         ) : null}
                     </span>
                     <span className="mx-popwrap mx-pw-columns" onClick={e => e.stopPropagation()}>
-                        <button type="button" className="mx-btn" onClick={() => setColumnsOpen(o => !o)}>
-                            ▥ Colunas
+                        <button
+                            type="button"
+                            className={`mx-btn mx-b-fields${fieldsOpen ? " on" : ""}`}
+                            title="Campos: agrupar linhas, mostrar, esconder e reordenar colunas"
+                            onClick={() => setFieldsOpen(o => !o)}
+                        >
+                            {ICON.fields}
+                            <span className="mx-btn-txt">Campos</span>
+                            {data.columns.filter(c => hiddenOf(c)).length ? <span className="mx-count" title="Colunas ocultas">{data.columns.filter(c => hiddenOf(c)).length}</span> : null}
                         </button>
-                        {columnsOpen ? (
-                            <div className="mx-pop mx-pop-right">
-                                {data.columns.map(c => (
-                                    <label key={c.id} className="mx-check">
-                                        <input type="checkbox" checked={!hiddenOf(c)} onChange={e => setHidden(c.id, !e.target.checked)} />
-                                        {c.group ? <small>{c.group} · </small> : null}
-                                        {c.label}
-                                    </label>
-                                ))}
-                            </div>
-                        ) : null}
                     </span>
                     {chartsOn ? (
                         <button
                             type="button"
-                            className={`mx-btn mx-b-chart${config.view !== "table" ? " on" : ""}`}
+                            className={`mx-btn mx-icon mx-b-chart${config.view !== "table" ? " on" : ""}`}
                             title="Mostrar ou esconder os gráficos"
                             onClick={() => props.onConfig({ view: config.view === "table" ? "both" : "table" })}
                         >
-                            Gráfico
+                            {ICON.chart}
                         </button>
                     ) : null}
                     <span className="mx-popwrap mx-pw-gear" onClick={e => e.stopPropagation()}>
@@ -1957,6 +2023,22 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         </button>
                                     ))}
                                 </div>
+                                <div className="mx-pop-title">Bordas</div>
+                                <div className="mx-seg mx-seg-block">
+                                    {([
+                                        ["minimal", "Mínimas"],
+                                        ["rows", "Linhas"],
+                                        ["grid", "Grade"]
+                                    ] as ["minimal" | "rows" | "grid", string][]).map(([k, l]) => (
+                                        <button key={k} type="button" className={(config.borders ?? "rows") === k ? "active" : ""} onClick={() => props.onConfig({ borders: k })}>
+                                            {l}
+                                        </button>
+                                    ))}
+                                </div>
+                                <label className="mx-check">
+                                    <input type="checkbox" checked={config.paging !== false} onChange={e => props.onConfig({ paging: e.target.checked })} />
+                                    Paginação (desligada: todas as linhas com rolagem)
+                                </label>
                                 {canEdit ? (
                                     <>
                                         <div className="mx-sep" />
@@ -2023,8 +2105,8 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 </div>
             </div>
 
-            {ui.groupBar && display === "matrix" && levelChoices.length ? (
-                <div className="mx-groupbar">
+            {ui.groupBar && !ui.tableOnly && display !== "table" && activeGroups.length ? (
+                <div className="mx-groupbar" data-cfg="matrixUi">
                     <span className="mx-groupbar-label">Agrupado por</span>
                     {activeGroups.map((id, i) => (
                         <React.Fragment key={id}>
@@ -2054,7 +2136,6 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             padrão
                         </button>
                     ) : null}
-                    {!activeGroups.length ? <span className="mx-insight-hint">Nenhum agrupamento: todas as linhas aparecem soltas.</span> : null}
                     {activeGroups.length ? (
                         <button type="button" className="mx-link" title="Mostrar todas as linhas soltas, sem grupos" onClick={() => applyGroupBy([])}>
                             sem agrupar
@@ -2264,7 +2345,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         {visibleCols.filter(c => c.group).map(c => renderHeadCell(c, 1))}
                                     </tr>
                                 ) : null}
-                                {config.columnSearch !== false && ui.colSearch ? (
+                                {config.columnSearch !== false && ui.colSearch && !ui.tableOnly && (colSearchOn || Object.values(colSearch).some(Boolean)) ? (
                                     <tr className="mx-search-row">
                                         {hasLead ? <th className="mx-sticky" style={{ left: 0 }} /> : null}
                                         {visibleCols.map(c => {
@@ -2273,6 +2354,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                 <th key={c.id} className={pinned ? "mx-sticky" : ""} style={pinned ? { left: stickyLeft[c.id] } : undefined}>
                                                     <input
                                                         className={`mx-colsearch${colSearch[c.id] ? " on" : ""}`}
+                                                        data-colsearch={c.id}
                                                         value={colSearch[c.id] ?? ""}
                                                         placeholder={c.kind === "number" ? ">1000" : "Buscar"}
                                                         title={c.kind === "number" ? "Número: parte do valor ou >, <, >=, <=, = (ex.: >1000, <0)" : "Mostra as linhas que contêm este texto"}
@@ -2284,7 +2366,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                     </tr>
                                 ) : null}
                                 {config.showTotalRow && config.totalPos === "top" && sorted.length ? (
-                                    <tr className="mx-total-top">
+                                    <tr className="mx-total-top" title={editor ? "Clique para as opções de total" : undefined} onClick={editor ? e => { e.stopPropagation(); setTotalsOpen(true); } : undefined}>
                                         {hasLead ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
                                         {visibleCols.map((c, i) => {
                                             const pinned = stickyLeft[c.id] !== undefined;
@@ -2475,7 +2557,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             </tbody>
                             {config.showTotalRow && config.totalPos !== "top" && sorted.length ? (
                                 <tfoot>
-                                    <tr>
+                                    <tr className="mx-total-bottom" title={editor ? "Clique para as opções de total" : undefined} onClick={editor ? e => { e.stopPropagation(); setTotalsOpen(true); } : undefined}>
                                         {hasLead ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
                                         {visibleCols.map((c, i) => {
                                             const pinned = stickyLeft[c.id] !== undefined;
@@ -2496,7 +2578,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             ) : null}
                         </table>
                     </div>
-                    <div className="mx-foot">
+                    <div className="mx-foot" data-cfg="matrixUi">
                         {selStats ? (
                             <span className="mx-selstats" title="Células numéricas selecionadas">
                                 Soma <b>{fmtStat(selStats.sum)}</b> · Média <b>{fmtStat(selStats.avg)}</b> · Contagem <b>{selStats.count}</b> · Mín <b>{fmtStat(selStats.min)}</b> · Máx{" "}
@@ -2560,6 +2642,164 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 ) : null}
             </div>
 
+            {fieldsOpen
+                ? (() => {
+                      const pos = new Map((colOrder ?? []).map((id, i) => [id, i]));
+                      const ordered = data.columns
+                          .map((c, i) => ({ c, i }))
+                          .sort((a, b) => (pos.get(a.c.id) ?? 1e6 + a.i) - (pos.get(b.c.id) ?? 1e6 + b.i))
+                          .map(x => x.c);
+                      const persistOrder = (ids: string[]): void => {
+                          setColOrder(ids);
+                          if (canEdit) props.onConfig({ columnOrder: ids });
+                      };
+                      const moveTo = (from: string, to: string, after: boolean): void => {
+                          const ids = ordered.map(c => c.id).filter(id => id !== from);
+                          const at = ids.indexOf(to);
+                          ids.splice(at < 0 ? ids.length : at + (after ? 1 : 0), 0, from);
+                          persistOrder(ids);
+                      };
+                      const step = (id: string, dir: -1 | 1, list: string[]): void => {
+                          const i = list.indexOf(id);
+                          const j = i + dir;
+                          if (i < 0 || j < 0 || j >= list.length) return;
+                          moveTo(id, list[j], dir > 0);
+                      };
+                      const groups = activeGroups;
+                      const dims = ordered.filter(c => c.kind !== "number" && !groups.includes(c.id));
+                      const vals = ordered.filter(c => c.kind === "number");
+                      const onDropZone = (zone: "groups" | "dims" | "values", targetId?: string, after?: boolean) => (e: React.DragEvent): void => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const d = dragField.current;
+                          dragField.current = null;
+                          if (!d) return;
+                          if (zone === "groups") {
+                              if (!colsById.get(d.id) || colsById.get(d.id)!.kind === "number") return;
+                              const rest = groups.filter(x => x !== d.id);
+                              const at = targetId ? rest.indexOf(targetId) + (after ? 1 : 0) : rest.length;
+                              rest.splice(Math.max(0, at), 0, d.id);
+                              applyGroupBy(rest);
+                              return;
+                          }
+                          if (d.zone === "groups") applyGroupBy(groups.filter(x => x !== d.id));
+                          if (targetId && targetId !== d.id) moveTo(d.id, targetId, !!after);
+                      };
+                      const item = (c: TCol, zone: "groups" | "dims" | "values", list: string[]): React.ReactNode => (
+                          <div
+                              key={c.id}
+                              className={`mx-field-item${hiddenOf(c) && zone !== "groups" ? " off" : ""}`}
+                              draggable
+                              onDragStart={e => {
+                                  dragField.current = { id: c.id, zone };
+                                  e.dataTransfer.effectAllowed = "move";
+                              }}
+                              onDragOver={e => e.preventDefault()}
+                              onDrop={e => {
+                                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                                  onDropZone(zone, c.id, e.clientY > r.top + r.height / 2)(e);
+                              }}
+                          >
+                              <span className="mx-field-grip" aria-hidden="true">⋮⋮</span>
+                              {zone === "groups" ? (
+                                  <span className="mx-field-lvl">{list.indexOf(c.id) + 1}</span>
+                              ) : (
+                                  <input type="checkbox" checked={!hiddenOf(c)} title={hiddenOf(c) ? "Mostrar" : "Esconder"} onChange={e => setHidden(c.id, !e.target.checked)} />
+                              )}
+                              <span className="mx-field-name" title={c.label}>
+                                  {c.group ? <small>{c.group} · </small> : null}
+                                  {c.label}
+                              </span>
+                              <span className="mx-type-icon">{TYPE_ICON[c.kind] ?? ""}</span>
+                              <button type="button" className="mx-field-mv" title="Subir" disabled={list.indexOf(c.id) <= 0} onClick={() => (zone === "groups" ? applyGroupBy(moveIn(list, c.id, -1)) : step(c.id, -1, list))}>
+                                  ↑
+                              </button>
+                              <button
+                                  type="button"
+                                  className="mx-field-mv"
+                                  title="Descer"
+                                  disabled={list.indexOf(c.id) >= list.length - 1}
+                                  onClick={() => (zone === "groups" ? applyGroupBy(moveIn(list, c.id, 1)) : step(c.id, 1, list))}
+                              >
+                                  ↓
+                              </button>
+                              {zone === "groups" ? (
+                                  <button type="button" className="mx-field-mv" title="Tirar do agrupamento" onClick={() => applyGroupBy(groups.filter(x => x !== c.id))}>
+                                      ×
+                                  </button>
+                              ) : null}
+                          </div>
+                      );
+                      return (
+                          <div className="mx-fields" onClick={e => e.stopPropagation()} role="dialog" aria-label="Campos">
+                              <div className="mx-fields-head">
+                                  <b>Campos</b>
+                                  <button type="button" className="mx-fields-x" title="Fechar" onClick={() => setFieldsOpen(false)}>
+                                      ×
+                                  </button>
+                              </div>
+                              <div className="mx-fields-hint">Arraste para mudar a ordem ou leve uma coluna de texto para Linhas para agrupar.</div>
+                              <div className="mx-fields-body">
+                                  <div className="mx-fields-zone mx-zone-groups" onDragOver={e => e.preventDefault()} onDrop={onDropZone("groups")}>
+                                      <div className="mx-fields-title">
+                                          ☷ Linhas <span>(agrupar por)</span>
+                                      </div>
+                                      {display === "table" ? (
+                                          <div className="mx-fields-empty">
+                                              Na Tabela as linhas ficam soltas.{" "}
+                                              <button type="button" className="mx-link" onClick={() => applyGroupBy(groups.length ? groups : null)}>
+                                                  Usar Matriz
+                                              </button>
+                                          </div>
+                                      ) : (
+                                          <>
+                                              {display === "stepped" ? <div className="mx-fields-empty">Em Degraus todas as colunas de texto viram níveis.</div> : null}
+                                              {groups.map(id => (colsById.get(id) ? item(colsById.get(id)!, "groups", groups) : null))}
+                                              {!groups.length ? <div className="mx-fields-empty">Solte aqui uma coluna para agrupar.</div> : null}
+                                              {dims.length && display === "matrix" ? (
+                                                  <select className="mx-gadd" value="" onChange={e => e.target.value && applyGroupBy([...groups, e.target.value])}>
+                                                      <option value="">+ nível</option>
+                                                      {dims.map(c => (
+                                                          <option key={c.id} value={c.id}>
+                                                              {c.label}
+                                                          </option>
+                                                      ))}
+                                                  </select>
+                                              ) : null}
+                                              {groupBy && display === "matrix" ? (
+                                                  <button type="button" className="mx-link" title="Voltar aos níveis do campo Linhas" onClick={() => applyGroupBy(null)}>
+                                                      padrão
+                                                  </button>
+                                              ) : null}
+                                          </>
+                                      )}
+                                  </div>
+                                  <div className="mx-fields-zone" onDragOver={e => e.preventDefault()} onDrop={onDropZone("dims")}>
+                                      <div className="mx-fields-title">
+                                          ▥ Colunas <span>({dims.filter(c => !hiddenOf(c)).length} de {dims.length})</span>
+                                      </div>
+                                      {dims.map(c => item(c, "dims", dims.map(x => x.id)))}
+                                  </div>
+                                  <div className="mx-fields-zone" onDragOver={e => e.preventDefault()} onDrop={onDropZone("values")}>
+                                      <div className="mx-fields-title">
+                                          Σ Valores <span>({vals.filter(c => !hiddenOf(c)).length} de {vals.length})</span>
+                                      </div>
+                                      {vals.map(c => item(c, "values", vals.map(x => x.id)))}
+                                  </div>
+                              </div>
+                              <div className="mx-fields-foot">
+                                  <button type="button" className="mx-link" onClick={() => data.columns.forEach(c => hiddenOf(c) && setHidden(c.id, false))}>
+                                      Mostrar todas
+                                  </button>
+                                  <button type="button" className="mx-link mx-reset" onClick={resetView} title="Larguras, ordem, filtros, ordenação, escala e Top N voltam ao padrão">
+                                      ↺ Restaurar padrão
+                                  </button>
+                              </div>
+                          </div>
+                      );
+                  })()
+                : null}
+
             {colMenu ? (
                 <div className="mx-pop mx-colmenu" style={{ left: colMenu.x, top: colMenu.y }} onClick={e => e.stopPropagation()}>
                     {(() => {
@@ -2567,6 +2807,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                         if (!c) return null;
                         const item = (label: string, fn: () => void): React.ReactNode => (
                             <button
+                                key={label}
                                 type="button"
                                 onClick={() => {
                                     setColMenu(null);
@@ -2581,9 +2822,76 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                 <div className="mx-pop-title">
                                     <span className="mx-type-icon">{TYPE_ICON[c.kind]}</span> {c.label}
                                 </div>
+                                {canEdit ? (
+                                    renameText !== null ? (
+                                        <div className="mx-rename">
+                                            <input
+                                                autoFocus
+                                                className="mx-input"
+                                                value={renameText}
+                                                placeholder={c.model?.label ?? c.label}
+                                                onChange={e => setRenameText(e.target.value)}
+                                                onKeyDown={e => {
+                                                    if (e.key === "Enter") {
+                                                        patchColumn(c.id, { label: renameText.trim() || undefined });
+                                                        setRenameText(null);
+                                                        setColMenu(null);
+                                                    } else if (e.key === "Escape") setRenameText(null);
+                                                }}
+                                            />
+                                            <button
+                                                type="button"
+                                                className="mx-btn"
+                                                onClick={() => {
+                                                    patchColumn(c.id, { label: renameText.trim() || undefined });
+                                                    setRenameText(null);
+                                                    setColMenu(null);
+                                                }}
+                                            >
+                                                OK
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <button type="button" onClick={() => setRenameText(c.cfg.label ?? c.label)}>
+                                            ✎ Renomear
+                                        </button>
+                                    )
+                                ) : null}
+                                {canEdit ? (
+                                    iconPickOpen ? (
+                                        <IconPicker
+                                            value={c.cfg.icon}
+                                            onChange={icon => {
+                                                patchColumn(c.id, { icon });
+                                                setIconPickOpen(false);
+                                                setColMenu(null);
+                                            }}
+                                        />
+                                    ) : (
+                                        <button type="button" onClick={() => setIconPickOpen(true)}>
+                                            ◇ Ícone no cabeçalho{c.cfg.icon ? " (trocar)" : ""}
+                                        </button>
+                                    )
+                                ) : null}
                                 {item("↑ Ordenar crescente", () => setSort({ id: c.id, dir: "asc" }))}
                                 {item("↓ Ordenar decrescente", () => setSort({ id: c.id, dir: "desc" }))}
+                                {sort?.id === c.id ? item("✕ Tirar ordenação", () => { setSort(null); setSort2(null); }) : null}
+                                <div className="mx-sep" />
                                 {item("⚲ Filtrar esta coluna…", () => setFilterOpen({ columnId: c.id }))}
+                                {config.columnSearch !== false && ui.colSearch
+                                    ? item("⌕ Buscar nesta coluna", () => {
+                                          setColSearchOn(true);
+                                          window.setTimeout(() => {
+                                              const el = rootRef.current?.querySelector<HTMLInputElement>(`[data-colsearch="${CSS.escape(c.id)}"]`);
+                                              el?.focus();
+                                          }, 30);
+                                      })
+                                    : null}
+                                {colSearchOn && !Object.values(colSearch).some(Boolean) ? item("⌕ Esconder a busca por coluna", () => setColSearchOn(false)) : null}
+                                {c.kind !== "number" && !activeGroups.includes(c.id)
+                                    ? item("☷ Agrupar por esta coluna", () => applyGroupBy([...activeGroups, c.id]))
+                                    : null}
+                                {activeGroups.includes(c.id) ? item("☷ Tirar do agrupamento", () => applyGroupBy(activeGroups.filter(x => x !== c.id))) : null}
                                 {c.kind === "number" ? item(cfgOf(c).heatmap ? "▦ Tirar mapa de calor" : "▦ Mapa de calor", () => toggleCfg(c.id, "heatmap")) : null}
                                 {c.kind === "number" ? item(cfgOf(c).icons ? "▲ Tirar ícones" : "▲ Ícones ▲ ▼", () => toggleCfg(c.id, "icons")) : null}
                                 {c.kind === "number" ? item(cfgOf(c).outliers ? "◆ Tirar destaque fora do padrão" : "◆ Destacar fora do padrão", () => toggleCfg(c.id, "outliers")) : null}
@@ -2612,6 +2920,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                     : null}
                                 <div className="mx-sep" />
                                 {canEdit ? item(c.cfg.pinned ? "Desafixar" : "Fixar à esquerda", () => patchColumn(c.id, { pinned: c.cfg.pinned ? undefined : true })) : null}
+                                {item("↔ Ajustar largura ao conteúdo", () => {
+                                    const w = fitWidth(c);
+                                    setLocalWidths(prev => ({ ...prev, [c.id]: w }));
+                                    if (canEdit) patchColumn(c.id, { width: w });
+                                })}
                                 {item("Ocultar coluna", () => setHidden(c.id, true))}
                                 {canEdit ? (
                                     <>
@@ -2654,6 +2967,16 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         </div>
     );
 };
+
+/** Move um id uma posição para cima (-1) ou para baixo (1) na lista. */
+function moveIn(list: string[], id: string, dir: -1 | 1): string[] {
+    const i = list.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return list;
+    const out = list.slice();
+    [out[i], out[j]] = [out[j], out[i]];
+    return out;
+}
 
 function pageList(cur: number, total: number): number[] {
     if (total <= 7) return Array.from({ length: total }, (_, i) => i);

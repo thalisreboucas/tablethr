@@ -18,7 +18,7 @@ export interface MatrixViewState {
     groupBy?: string[] | null;
     groupsAllOpen?: boolean;
     collapsedGroups?: string[];
-    display?: "matrix" | "table";
+    display?: "matrix" | "table" | "stepped";
     sort?: { id: string; dir: "asc" | "desc" } | null;
     search?: string;
     hidden?: Record<string, boolean>;

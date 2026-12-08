@@ -179,7 +179,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "1.96";
+const VISUAL_VERSION = "2.2";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null; onHide?: () => void }> = ({ periods, model, drill, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -730,9 +730,13 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         saveKey !== saveDismissed && buttons.save && canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
     const showAdjBtn = buttons.adjustments && model.hasAdjustments;
     const showViews = buttons.views && !studioOpen && !bsSides && !isMatrix;
+    /** "Só a tabela": esconde a barra de cima, o selo e o botão Editar (o Editar do menu continua funcionando). */
+    const bare = !studioOpen && (mxTable ? !!matrixUi?.tableOnly : !!buttons.tableOnly);
     /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
+    /** Relatório publicado com "Leitores podem personalizar" desligado: só a tabela e o filtro de período. */
+    const viewerLocked = !canEdit && !studioOpen && buttons.viewerCustomize === false;
     const topTools =
-        topDrill || (showViews && !isMatrix) || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides);
+        !viewerLocked && (topDrill || (showViews && !isMatrix) || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides));
 
 
     const viewsMenu = showViews ? (
@@ -777,8 +781,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         >
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
             {exportMsg ? <div className="mx-toast fs-export-toast">{exportMsg}</div> : null}
-            {showFilter || topTools ? (
-                <div className={`fs-topline ${barClass}${narrow ? " fs-topline-narrow" : ""}`}>
+            {(showFilter || topTools) && !bare ? (
+                <div className={`fs-topline ${barClass}${narrow ? " fs-topline-narrow" : ""}${viewerLocked ? " fs-viewer-locked" : ""}`}>
                     {showFilter ? (
                         <PeriodFilter
                             periods={periods}
@@ -914,7 +918,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     ) : null}
                 </div>
             ) : null}
-            {studioCapable && !studioOpen && showEditButton ? (
+            {studioCapable && !studioOpen && showEditButton && !bare ? (
                 <button type="button" className="fs-edit-fab" onClick={openStudio} title="Editar estrutura (Studio)">
                     <span className="fs-fx">fx</span> Editar
                 </button>
@@ -1160,7 +1164,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     </div>
                 </div>
             ) : null}
-            {canEdit && !studioOpen && showDataInfo ? <DataInfo periods={periods} model={model} drill={drill} onHide={() => bridge.hideDataInfo()} /> : null}
+            {canEdit && !studioOpen && showDataInfo && !bare ? <DataInfo periods={periods} model={model} drill={drill} onHide={() => bridge.hideDataInfo()} /> : null}
         </div>
     );
 };
