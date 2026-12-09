@@ -7,6 +7,7 @@
 
 import * as React from "react";
 import { PeriodInfo } from "../types/financialTypes";
+import { parsePeriodText } from "../engine/periods";
 
 export interface PeriodSelection {
     /** Anos selecionados. Vazio = todos os anos. */
@@ -19,7 +20,7 @@ export interface PeriodSelection {
     preset?: PresetId;
 }
 
-export type PeriodControl = "buttons" | "dropdown" | "calendar" | "range";
+export type PeriodControl = "buttons" | "dropdown" | "calendar" | "range" | "text";
 export type PeriodButtonStyle =
     | "segmented"
     | "pills"
@@ -511,6 +512,88 @@ const RangePicker: React.FC<{ periods: PeriodInfo[]; selection: PeriodSelection;
     );
 };
 
+/** Resumo curto da seleção para a caixa de texto (ex.: "Jan a Jun/2026", "Nov/2025 a Fev/2026"). */
+export function describeSelection(sel: PeriodSelection, periods: PeriodInfo[]): string {
+    const short = (p?: PeriodInfo): string => (p && p.month !== undefined && p.year !== undefined ? `${MONTH_LABELS[p.month]}/${p.year}` : p?.label ?? "");
+    if (sel.keys?.length) {
+        const ps = sel.keys.map(k => periods.find(p => p.key === k)).filter((p): p is PeriodInfo => !!p);
+        return ps.length === 1 ? short(ps[0]) : `${short(ps[0])} a ${short(ps[ps.length - 1])}`;
+    }
+    if (!sel.years.length && !sel.months.length) return "";
+    const ys = [...sel.years].sort((a, b) => a - b);
+    if (!sel.months.length) return ys.length > 2 && ys[ys.length - 1] - ys[0] === ys.length - 1 ? `${ys[0]} a ${ys[ys.length - 1]}` : ys.join(", ");
+    const ms = [...sel.months].sort((a, b) => a - b);
+    const contiguous = ms.every((m, i) => i === 0 || m === ms[i - 1] + 1);
+    const monthsText = ms.length === 1 ? MONTH_LABELS[ms[0]] : contiguous ? `${MONTH_LABELS[ms[0]]} a ${MONTH_LABELS[ms[ms.length - 1]]}` : ms.map(m => MONTH_LABELS[m]).join(", ");
+    return ys.length ? `${monthsText}/${ys.join(", ")}` : monthsText;
+}
+
+const TEXT_HELP = "Digite o período e Enter. Ex.: 2026 · mar/2026 · jan-jun 2026 · 1T2026 · 2º semestre 2025 · nov/2025 a fev/2026 · 2024 a 2026 · todos";
+
+/** Filtro em texto: o usuário digita o período e o visual entende. */
+const TextPeriodPicker: React.FC<{ periods: PeriodInfo[]; selection: PeriodSelection; onChange: (s: PeriodSelection) => void }> = ({ periods, selection, onChange }) => {
+    const summary = describeSelection(selection, periods);
+    const [text, setText] = React.useState(summary);
+    const [error, setError] = React.useState(false);
+    const [editing, setEditing] = React.useState(false);
+    React.useEffect(() => {
+        if (!editing) setText(summary);
+    }, [summary, editing]);
+    const apply = (input: HTMLInputElement): void => {
+        const r = parsePeriodText(text, periods);
+        if (!r) {
+            setError(true);
+            return;
+        }
+        setError(false);
+        onChange({ years: r.years, months: r.months, ...(r.keys ? { keys: r.keys } : {}) });
+        setEditing(false);
+        input.blur();
+    };
+    return (
+        <div className="fs-period-text" role="group" aria-label="Período digitado">
+            <span className="fs-period-label">Período</span>
+            <input
+                className={`fs-period-input${error ? " is-invalid" : ""}`}
+                value={text}
+                placeholder="Todo o período"
+                title={error ? `Não entendi esse período. ${TEXT_HELP}` : TEXT_HELP}
+                aria-invalid={error}
+                onFocus={e => {
+                    setEditing(true);
+                    e.target.select();
+                }}
+                onChange={e => {
+                    setText(e.target.value);
+                    if (error) setError(false);
+                }}
+                onKeyDown={e => {
+                    if (e.key === "Enter") apply(e.currentTarget);
+                    if (e.key === "Escape") {
+                        setText(summary);
+                        setError(false);
+                        setEditing(false);
+                        e.currentTarget.blur();
+                    }
+                }}
+                onBlur={() => {
+                    // Saiu sem Enter: aplica se entendeu, senão volta ao período atual.
+                    const r = text !== summary ? parsePeriodText(text, periods) : null;
+                    if (r) onChange({ years: r.years, months: r.months, ...(r.keys ? { keys: r.keys } : {}) });
+                    else setText(summary);
+                    setError(false);
+                    setEditing(false);
+                }}
+            />
+            {summary ? (
+                <button type="button" className="fs-period-clear" title="Todo o período" aria-label="Limpar período" onClick={() => onChange({ years: [], months: [] })}>
+                    ×
+                </button>
+            ) : null}
+        </div>
+    );
+};
+
 export const PeriodFilter: React.FC<PeriodFilterProps> = ({ periods, selection, onChange, ui = DEFAULT_PERIOD_UI }) => {
     const years = Array.from(new Set(periods.map(p => p.year).filter((y): y is number => y !== undefined))).sort((a, b) => b - a);
     const hasMonths = periods.some(p => p.month !== undefined);
@@ -639,6 +722,8 @@ export const PeriodFilter: React.FC<PeriodFilterProps> = ({ periods, selection, 
                 years.length ? <CalendarPicker periods={periods} selection={selection} onChange={onChange} /> : null
             ) : ui.control === "range" ? (
                 <RangePicker periods={periods} selection={selection} onChange={onChange} />
+            ) : ui.control === "text" ? (
+                <TextPeriodPicker periods={periods} selection={selection} onChange={onChange} />
             ) : (
                 <>
                     {years.length && ui.years !== false ? yearsBlock : null}

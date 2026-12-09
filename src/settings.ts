@@ -87,7 +87,8 @@ const PCONTROL_ITEMS: powerbi.IEnumMember[] = [
     { value: "buttons", displayName: "Botões" },
     { value: "dropdown", displayName: "Lista suspensa" },
     { value: "calendar", displayName: "Calendário" },
-    { value: "range", displayName: "Intervalo (De … até)" }
+    { value: "range", displayName: "Intervalo (De … até)" },
+    { value: "text", displayName: "Texto (digitar o período)" }
 ];
 
 const PSTYLE_ITEMS: powerbi.IEnumMember[] = [

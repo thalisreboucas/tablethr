@@ -180,3 +180,134 @@ export function formatMonthLabel(label: string, opts: MonthLabelOptions | undefi
             return cap(MONTH_NAMES[m]);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Período digitado no filtro (formato "Texto")
+// ---------------------------------------------------------------------------
+
+/** Período disponível nos dados, como o filtro conhece (chave da coluna, ano e mês). */
+export interface TypedPeriod {
+    key: string;
+    year?: number;
+    month?: number;
+}
+
+/** Resultado no mesmo formato da seleção do filtro: anos, meses ou períodos exatos. */
+export interface TypedSelection {
+    years: number[];
+    months: number[];
+    keys?: string[];
+}
+
+const fullYear = (y: number): number => (y < 100 ? 2000 + y : y);
+
+/** Um ponto do período: ano, mês, trimestre ou semestre (ano pode faltar). */
+interface Point {
+    year?: number;
+    months?: number[];
+}
+
+function parsePoint(raw: string): Point | null {
+    const t = raw.trim().replace(/\s+de\s+/g, " ");
+    if (!t) return null;
+    let m: RegExpExecArray | null;
+    // Ano sozinho: 2026 ou 26
+    if ((m = /^(\d{4})$/.exec(t))) return { year: +m[1] };
+    // Trimestre: 1t2026, t1 2026, 1 tri 2026, q1/26, 1º trimestre 2026
+    if ((m = /^(?:([1-4])\s*[ºo°]?\s*(?:t|tri|trim|trimestre)|(?:t|q)\s*([1-4]))\s*[/ ]?\s*(\d{2}|\d{4})?$/.exec(t))) {
+        const q = +(m[1] ?? m[2]);
+        return { year: m[3] ? fullYear(+m[3]) : undefined, months: [0, 1, 2].map(k => (q - 1) * 3 + k) };
+    }
+    // Semestre: 1s2026, s1 2026, 2º semestre 2026
+    if ((m = /^(?:([12])\s*[ºo°]?\s*(?:s|sem|semestre)|s\s*([12]))\s*[/ ]?\s*(\d{2}|\d{4})?$/.exec(t))) {
+        const s = +(m[1] ?? m[2]);
+        return { year: m[3] ? fullYear(+m[3]) : undefined, months: [0, 1, 2, 3, 4, 5].map(k => (s - 1) * 6 + k) };
+    }
+    // Mês por número: 03/2026, 3/26, 2026-03, 2026/03
+    if ((m = /^(\d{1,2})\s*[/.-]\s*(\d{4}|\d{2})$/.exec(t)) && +m[1] >= 1 && +m[1] <= 12) return { year: fullYear(+m[2]), months: [+m[1] - 1] };
+    if ((m = /^(\d{4})\s*[/.-]\s*(\d{1,2})$/.exec(t)) && +m[2] >= 1 && +m[2] <= 12) return { year: +m[1], months: [+m[2] - 1] };
+    // Mês por nome: mar, março, mar/2026, mar 26, mar-26
+    if ((m = /^([a-z]{3,})\.?\s*(?:[/ .-]\s*(\d{4}|\d{2}))?$/.exec(t))) {
+        const mo = monthFromText(m[1]);
+        if (mo !== undefined) return { year: m[2] ? fullYear(+m[2]) : undefined, months: [mo] };
+    }
+    return null;
+}
+
+/**
+ * Lê o período digitado no filtro. Aceita, entre outros:
+ * "2026" · "2025, 2026" · "2024 a 2026" · "mar/2026" · "03/2026" · "jan-jun 2026" · "jan, mar 2026"
+ * · "1T2026" · "2º semestre 2026" · "nov/2025 a fev/2026" · "todos" (ou vazio).
+ * Sem ano, usa o último ano dos dados. Devolve null quando não entende.
+ */
+export function parsePeriodText(text: string, periods: TypedPeriod[]): TypedSelection | null {
+    const r = readPeriodText(text, periods);
+    if (!r || r.keys) return r;
+    // Anos que não existem nos dados ficam de fora; se não sobrar nenhum, não entendeu.
+    const have = new Set(periods.map(p => p.year));
+    const ys = r.years.filter(y => have.has(y));
+    if (r.years.length && !ys.length) return null;
+    return { ...r, years: ys };
+}
+
+function readPeriodText(text: string, periods: TypedPeriod[]): TypedSelection | null {
+    const t = stripAccents(text.toLowerCase()).trim();
+    if (!t || /^(todos|tudo|todo o periodo|all)$/.test(t)) return { years: [], months: [] };
+    const years = periods.map(p => p.year).filter((y): y is number => y !== undefined);
+    if (!years.length) return null;
+    const lastYear = Math.max(...years);
+    // Ano no fim vale para os meses sem ano: "jan, mar 2026", "jan a jun 2026".
+    const tail = /(?:^|[\s/,-])(\d{4})$/.exec(t);
+    const tailYear = tail ? +tail[1] : undefined;
+
+    // Intervalo: "a", "ate", "até" ou hífen entre dois pontos.
+    const rangeParts = t.split(/\s+(?:a|ate)\s+|\s+-\s+|(?<=[a-z])-(?=[a-z])|(?<=\d{4})-(?=\d{4}$)/);
+    if (rangeParts.length === 2) {
+        let a = parsePoint(rangeParts[0]);
+        const b = parsePoint(rangeParts[1]);
+        if (!a && b && tailYear !== undefined) a = parsePoint(`${rangeParts[0]} ${tailYear}`);
+        if (a && b) {
+            const by = b.year ?? tailYear ?? lastYear;
+            const ay = a.year ?? (a.months && b.months && a.months[0] > b.months[b.months.length - 1] ? by - 1 : by);
+            // Só anos: 2024 a 2026
+            if (!a.months && !b.months) {
+                const [lo, hi] = ay <= by ? [ay, by] : [by, ay];
+                const ys = years.filter((y, i, arr) => y >= lo && y <= hi && arr.indexOf(y) === i).sort((x, y) => y - x);
+                return ys.length ? { years: ys, months: [] } : null;
+            }
+            const from = ay * 12 + (a.months ? a.months[0] : 0);
+            const to = by * 12 + (b.months ? b.months[b.months.length - 1] : 11);
+            if (from > to) return null;
+            if (ay === by) {
+                const ms: number[] = [];
+                for (let k = from % 12; k <= to - by * 12; k++) ms.push(k);
+                return { years: [by], months: ms };
+            }
+            const keys = periods.filter(p => p.year !== undefined && p.month !== undefined && p.year * 12 + p.month >= from && p.year * 12 + p.month <= to).map(p => p.key);
+            return keys.length ? { years: [], months: [], keys } : null;
+        }
+    }
+
+    // Lista: "2025, 2026" ou "jan, mar, jun 2026"
+    const items = t.split(/\s*[,;]\s*|\s+e\s+/).filter(Boolean);
+    const points: Point[] = [];
+    for (const it of items) {
+        const p = parsePoint(it) ?? (tailYear !== undefined ? parsePoint(`${it} ${tailYear}`) : null);
+        if (!p) return null;
+        points.push(p);
+    }
+    if (!points.length) return null;
+    if (points.every(p => !p.months)) {
+        const ys = [...new Set(points.map(p => p.year as number))].sort((x, y) => y - x);
+        return { years: ys, months: [] };
+    }
+    const withYears = points.map(p => ({ year: p.year ?? tailYear ?? lastYear, months: p.months ?? [] }));
+    const ys = [...new Set(withYears.map(p => p.year))];
+    if (ys.length === 1) {
+        const ms = [...new Set(withYears.flatMap(p => p.months))].sort((x, y) => x - y);
+        return { years: ys, months: ms };
+    }
+    const wanted = new Set(withYears.flatMap(p => (p.months.length ? p.months : [...Array(12).keys()]).map(mo => p.year * 12 + mo)));
+    const keys = periods.filter(p => p.year !== undefined && p.month !== undefined && wanted.has(p.year * 12 + p.month)).map(p => p.key);
+    return keys.length ? { years: [], months: [], keys } : null;
+}

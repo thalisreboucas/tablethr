@@ -4,7 +4,7 @@
 
 # tablethr: Financial Studio e Matrix Grid
 
-> **⬇ [Baixar a última versão (v<!-- versao -->2.8<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
+> **⬇ [Baixar a última versão (v<!-- versao -->2.9<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
 
 Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes com cara de relatório financeiro (padrão IBCS). Linhas calculadas com fórmulas estilo Excel, provisões e simulações direto na célula, análises vertical e horizontal, gráficos e exportação para Excel e PDF. Tudo configurado dentro do visual, sem uma medida DAX para cada linha.
 
@@ -19,7 +19,7 @@ Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes 
 | **Fórmulas** | Referência às linhas pelo nome (`[Receita Bruta] + [Deduções]`), em inglês ou no padrão brasileiro (`SE(...; ...; ...)`, `1,5`) |
 | **Provisões e simulação** | Trocar valor, provisionar, ajustar em % ou dividir um total entre meses. Os totais abaixo recalculam em cascata e as células ajustadas ficam marcadas com * |
 | **Análises** | AV %, AH % contra o período anterior, YoY %, acumulado no ano e média móvel |
-| **Períodos** | Filtro de ano e mês na barra, colunas por mês ou por ano, Total e Média por ano ou geral |
+| **Períodos** | Filtro de ano e mês na barra em cinco formatos (botões, lista suspensa, calendário, intervalo ou texto), que pode ser minimizado. Colunas por mês ou por ano, Total e Média por ano ou geral |
 | **Dica de ferramenta** | Conta, período e valor, variação contra o mês anterior, acumulado do ano e peso sobre a receita |
 | **Editor** | Clique para editar a linha, botão direito para inserir, temas, fontes, moeda e casas decimais. Busca de opções e desfazer (Ctrl+Z) |
 | **Modo Matriz** | Tabela independente com agrupamento, busca, filtros por coluna, totais, colunas calculadas e painel de gráficos |
@@ -29,6 +29,22 @@ Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes 
 | **Publicação** | "Só a tabela", bordas Mínimas / Linhas / Grade, paginação opcional e "Leitores podem personalizar" para travar o relatório |
 | **Spec JSON** | A configuração inteira vira um JSON que pode ser copiado entre relatórios |
 | **Exportação** | Excel (.xlsx) e PDF direto do visual |
+
+## Filtro de período
+
+O formato do filtro fica em **Formatar → Layout → Filtro: formato** (ou na aba de opções do editor):
+
+| Formato | Como funciona |
+|---|---|
+| Botões | Um botão por ano e por mês. Ctrl marca vários, Shift marca um intervalo |
+| Lista suspensa | Uma lista de anos e outra de meses, com marcação múltipla |
+| Calendário | Grade de meses por ano, compacta para visuais estreitos |
+| Intervalo | Dois seletores: de um mês até outro |
+| Texto | Você digita o período e Enter |
+
+No formato Texto valem, por exemplo: `2026`, `2025, 2026`, `2024 a 2026`, `mar/2026`, `março de 2026`, `03/2026`, `jan-jun 2026`, `jan, mar 2026`, `1T2026`, `2º semestre 2025`, `nov/2025 a fev/2026` e `todos`. Sem ano, vale o último ano dos dados. Um período que o visual não entende, ou um ano que não existe nos dados, deixa a caixa vermelha e mantém o filtro anterior.
+
+A setinha ▾ à esquerda do filtro minimiza a barra: fica só um resumo do período escolhido, que abre de novo com um clique.
 
 ## Provisões e valores ajustados
 
@@ -188,7 +204,7 @@ SWITCH (
 
 ### Visual pronto
 
-Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->2.8<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
+Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->2.9<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
 
 ### Compilar a partir do código
 
@@ -228,6 +244,8 @@ tests/                     # testes do motor e de usabilidade
 ```
 
 ## Histórico
+
+**2.9** · Filtro de período no formato Texto (digitar `jan-jun 2026`, `1T2026`, `nov/2025 a fev/2026`...) e botão para minimizar os filtros.
 
 **2.8** · Conta criada dentro de outra (macro ou linha): aparece como filha e o valor soma na conta mãe, nos níveis acima e nos totais "(=)".
 

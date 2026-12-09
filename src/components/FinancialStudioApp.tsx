@@ -28,7 +28,7 @@ import {
 import { cloneSpec, serializeSpec } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
 import { StudioEditor } from "./StudioEditor";
-import { DEFAULT_PERIOD_UI, PeriodFilter, PeriodSelection, PeriodUi, defaultSelection, hasDatePeriods, visibleKeys } from "./PeriodPicker";
+import { DEFAULT_PERIOD_UI, PeriodFilter, PeriodSelection, PeriodUi, defaultSelection, describeSelection, hasDatePeriods, visibleKeys } from "./PeriodPicker";
 import { ColumnMenu, MatrixToolbar } from "./MatrixControls";
 import { MatrixChart } from "./MatrixChart";
 import { BalanceSheetView } from "./BalanceSheetView";
@@ -181,7 +181,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "2.8";
+const VISUAL_VERSION = "2.9";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; onHide?: () => void }> = ({ periods, model, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -690,6 +690,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     }, [openEditorRequested, studioCapable]);
 
     const showFilter = periodPicker && hasDatePeriods(periods) && selection !== null;
+    /** Filtros recolhidos: fica só um resumo do período, que abre de novo com um clique. */
+    const [filtersMin, setFiltersMin] = React.useState(false);
 
     /** Botões rápidos (Σ Total, Média, posição, AV/AH/YoY): mesmos no Financeiro e na Matriz. */
     const quickProps: QuickBarProps = {
@@ -810,13 +812,24 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             {exportMsg ? <div className="mx-toast fs-export-toast">{exportMsg}</div> : null}
             {(showFilter || topTools) && !bare ? (
                 <div className={`fs-topline ${barClass}${narrow ? " fs-topline-narrow" : ""}${viewerLocked ? " fs-viewer-locked" : ""}`}>
-                    {showFilter ? (
-                        <PeriodFilter
-                            periods={periods}
-                            selection={selection!}
-                            onChange={pickSelection}
-                            ui={narrow ? { ...(periodUi ?? DEFAULT_PERIOD_UI), control: "calendar" } : periodUi}
-                        />
+                    {showFilter && filtersMin ? (
+                        <div className="fs-period fs-period-min">
+                            <button type="button" className="fs-filter-min" title="Mostrar os filtros" aria-expanded={false} onClick={() => setFiltersMin(false)}>
+                                <span className="fs-filter-caret">▸</span> Período: <b>{describeSelection(selection!, periods) || "todo o período"}</b>
+                            </button>
+                        </div>
+                    ) : showFilter ? (
+                        <>
+                            <button type="button" className="fs-filter-toggle" title="Minimizar os filtros" aria-expanded={true} aria-label="Minimizar os filtros" onClick={() => setFiltersMin(true)}>
+                                ▾
+                            </button>
+                            <PeriodFilter
+                                periods={periods}
+                                selection={selection!}
+                                onChange={pickSelection}
+                                ui={narrow && periodUi?.control !== "text" ? { ...(periodUi ?? DEFAULT_PERIOD_UI), control: "calendar" } : periodUi}
+                            />
+                        </>
                     ) : (
                         <div className="fs-period" />
                     )}

@@ -548,3 +548,22 @@ test("Conta criada dentro de outra: aparece como filha e soma na mãe, na macro 
     assert.deepEqual(t["4 - SAÍDAS"], [-161, -172, -183]);
     assert.deepEqual(t["(=) SALDO DE CAIXA"], [839, 828, 817]);
 });
+
+test("Filtro de período digitado: anos, meses, trimestre, semestre e intervalo entre anos", () => {
+    const { parsePeriodText } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "periods.js"));
+    const P = [];
+    for (const y of [2024, 2025, 2026]) for (let m = 0; m < 12; m++) if (!(y === 2026 && m > 5)) P.push({ key: `${y} › ${m}`, year: y, month: m });
+    const r = t => parsePeriodText(t, P);
+    assert.deepEqual(r("2026"), { years: [2026], months: [] });
+    assert.deepEqual(r("2024 a 2026"), { years: [2026, 2025, 2024], months: [] });
+    assert.deepEqual(r("março de 2026"), { years: [2026], months: [2] });
+    assert.deepEqual(r("03/2026"), { years: [2026], months: [2] });
+    assert.deepEqual(r("jan-jun 2026"), { years: [2026], months: [0, 1, 2, 3, 4, 5] });
+    assert.deepEqual(r("jan, mar 2026"), { years: [2026], months: [0, 2] });
+    assert.deepEqual(r("1T2026"), { years: [2026], months: [0, 1, 2] });
+    assert.deepEqual(r("2º semestre 2025"), { years: [2025], months: [6, 7, 8, 9, 10, 11] });
+    assert.deepEqual(r("nov/2025 a fev/2026").keys, ["2025 › 10", "2025 › 11", "2026 › 0", "2026 › 1"]);
+    assert.deepEqual(r("todos"), { years: [], months: [] });
+    assert.equal(r("xyz"), null);
+    assert.equal(r("mar/2027"), null);
+});
