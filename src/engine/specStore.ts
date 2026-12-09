@@ -88,6 +88,7 @@ export function normalizeSpec(input: unknown): SpecValidation {
             if (raw.hidden === true) def.hidden = true;
             if (raw.hideChildren === true) def.hideChildren = true;
             if (raw.informative === true) def.informative = true;
+            if (kind === "calculated" && typeof raw.parentId === "string" && raw.parentId) def.parentId = raw.parentId;
             if (raw.bsSide === "asset" || raw.bsSide === "liability" || raw.bsSide === "equity" || raw.bsSide === "none") def.bsSide = raw.bsSide;
             if (isObject(raw.style)) {
                 const s = raw.style;

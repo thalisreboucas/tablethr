@@ -132,6 +132,11 @@ export interface RowDefinition {
      * Quem precisar dela ainda pode citá-la direto pelo código ou nome.
      */
     informative?: boolean;
+    /**
+     * Linha criada dentro de uma conta (macro ou linha): aparece como filha dela e, sem fórmula,
+     * o valor digitado soma na conta mãe, nos níveis acima e nos totais "(=)".
+     */
+    parentId?: string;
     style?: RowStyle;
     /** Balanço lado a lado: em qual bloco a conta aparece (vazio = pelo nome). */
     bsSide?: BalanceSide | "none";

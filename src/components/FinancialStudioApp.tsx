@@ -181,7 +181,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "2.7";
+const VISUAL_VERSION = "2.8";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; onHide?: () => void }> = ({ periods, model, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];

@@ -769,7 +769,18 @@ export function processMatrix(
         const adjustedRowIds = new Set(adjustments.map(a => a.rowId));
         for (const def of Object.values(spec.rows)) {
             if (def.kind !== "calculated" || (def.formula ?? "").trim() || !adjustedRowIds.has(def.id) || byIdN.has(def.id)) continue;
-            const m: NativeRow = { id: def.id, label: def.label ?? "", depth: 0, hasChildren: false, values: new Array<number | null>(dataCols.length).fill(null), hasValues: false, manual: true };
+            // Criada dentro de uma conta: vira filha dela (o valor sobe pela hierarquia, como uma conta do Power BI).
+            const parent = def.parentId ? byIdN.get(def.parentId) : undefined;
+            const m: NativeRow = {
+                id: def.id,
+                label: def.label ?? "",
+                depth: parent ? parent.depth + 1 : 0,
+                ...(parent ? { parentId: parent.id } : {}),
+                hasChildren: false,
+                values: new Array<number | null>(dataCols.length).fill(null),
+                hasValues: false,
+                manual: true
+            };
             natives.push(m);
             byIdN.set(m.id, m);
         }
@@ -790,8 +801,10 @@ export function processMatrix(
             row.hasValues = true;
             mark(row.id, ci);
             // Linha manual: o valor sobe para o próximo total "(=)" logo abaixo (mais adiante).
-            if (row.manual) {
-                const total = spec.rows[row.id]?.informative ? undefined : byIdN.get(TOTAL_ROW_ID);
+            // Só informativa: aparece com o valor, mas não mexe em nenhuma outra linha.
+            if (row.manual && spec.rows[row.id]?.informative) continue;
+            if (row.manual && !row.parentId) {
+                const total = byIdN.get(TOTAL_ROW_ID);
                 if (total) {
                     total.values[ci] = (total.values[ci] ?? 0) + delta;
                     mark(TOTAL_ROW_ID, ci);
@@ -837,7 +850,8 @@ export function processMatrix(
             const totIds = new Set(tots.map(t => t.id));
             const ord = mergeOrder(natives.filter(n => !n.manual).map(n => n.id), spec);
             natives.forEach(n => {
-                if (!n.manual || spec.rows[n.id]?.informative) return;
+                // Filhas de uma conta já sobem pela hierarquia; aqui só as soltas entre as contas.
+                if (!n.manual || n.parentId || spec.rows[n.id]?.informative) return;
                 const at = ord.indexOf(n.id);
                 if (at < 0) return;
                 const hit = ord.slice(at + 1).find(id => totIds.has(id));
@@ -1816,8 +1830,15 @@ export function processMatrix(
         });
     }
 
+    // Contas que receberam linhas criadas dentro delas (ganham a setinha de abrir/fechar).
+    const createdChildParents = new Set(
+        Object.values(spec.rows)
+            .filter(d => d.kind === "calculated" && d.parentId && nativeById.has(d.parentId))
+            .map(d => d.parentId as string)
+    );
     const rows: ProcessedRow[] = engineRows.map((er, ri) => {
         const { def, native } = rowMeta[ri];
+        const childParent = !native && def?.kind === "calculated" && def.parentId ? nativeById.get(def.parentId) : undefined;
         const datasetPreset = native?.datasetPreset;
         const userStyle = def?.style;
         const preset: RowStylePreset = isMatrix
@@ -1944,9 +1965,9 @@ export function processMatrix(
             code: er.code,
             label: def?.label || native?.label || (er.kind === "separator" ? "" : "Nova linha"),
             nativeLabel: native?.label,
-            depth: native?.depth ?? 0,
-            parentId: native?.parentId,
-            hasChildren: native?.hasChildren ?? false,
+            depth: native?.depth ?? (childParent ? childParent.depth + 1 : 0),
+            parentId: native?.parentId ?? childParent?.id,
+            hasChildren: (native?.hasChildren ?? false) || (!!native && createdChildParents.has(native.id)),
             hidden: def?.hidden === true,
             formula: er.formula,
             style,
@@ -1967,7 +1988,8 @@ export function processMatrix(
     const removed = new Set<string>();
     const byIdRow = new Map(rows.map(r => [r.id, r]));
     for (const r of rows) {
-        if (r.kind !== "native") continue;
+        // Linhas criadas dentro de uma conta seguem as regras das contas (nível e sub-contas ocultas).
+        if (r.kind !== "native" && !r.parentId) continue;
         if (maxLevel > 0 && r.depth >= maxLevel) {
             removed.add(r.id);
             continue;

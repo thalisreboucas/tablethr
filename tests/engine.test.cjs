@@ -526,3 +526,25 @@ test("Fórmulas no padrão brasileiro: vírgula decimal, ';' e funções em port
     const { validateFormula } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "formulaParser.js"));
     assert.match(validateFormula('"texto"'), /aspas/);
 });
+
+test("Conta criada dentro de outra: aparece como filha e soma na mãe, na macro e no total", () => {
+    const L = [["1 - ENTRADAS", [1000, 1000, 1000]], ["4 - SAÍDAS", null], ["4.1 - IMPOSTOS", [-100, -100, -100]], ["4.2 - DESPESAS FINANCEIRAS", null],
+        ["4.2.01 - Tarifas", [-10, -20, -30]], ["4.2.02 - IOF", [-1, -2, -3]], ["(=) SALDO DE CAIXA", [889, 878, 867]]];
+    const m = build({ years: [2026], months: 3, rows: L.map(([l, a]) => [l, (y, mi) => (a ? a[mi] : null)]) });
+    const opts = { codeHierarchy: true };
+    const base = run(m, opts);
+    const mae = base.rows.find(r => r.label.startsWith("4.2 -"));
+    const order = base.rows.map(r => r.id);
+    order.splice(order.indexOf(base.rows.find(r => r.label.startsWith("4.2.02")).id) + 1, 0, "c1");
+    const rows = { c1: { id: "c1", kind: "calculated", label: "4.2.03 - Juros", formula: "", parentId: mae.id } };
+    const vazio = run(m, opts, { order, rows }).rows.find(r => r.id === "c1");
+    assert.equal(vazio.parentId, mae.id);
+    assert.equal(vazio.depth, mae.depth + 1);
+    const adjustments = base.columns.filter(c => c.kind === "data").map((c, i) => ({ id: "a" + i, rowId: "c1", columnId: c.id, kind: "add", value: -50 }));
+    const out = run(m, opts, { order, rows, adjustments });
+    const t = table(out).rows;
+    assert.ok(out.rows.find(r => r.id === mae.id).hasChildren);
+    assert.deepEqual(t["4.2 - DESPESAS FINANCEIRAS"], [-61, -72, -83]);
+    assert.deepEqual(t["4 - SAÍDAS"], [-161, -172, -183]);
+    assert.deepEqual(t["(=) SALDO DE CAIXA"], [839, 828, 817]);
+});

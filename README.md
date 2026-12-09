@@ -4,7 +4,7 @@
 
 # tablethr: Financial Studio e Matrix Grid
 
-> **⬇ [Baixar a última versão (v<!-- versao -->2.7<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
+> **⬇ [Baixar a última versão (v<!-- versao -->2.8<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
 
 Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes com cara de relatório financeiro (padrão IBCS). Linhas calculadas com fórmulas estilo Excel, provisões e simulações direto na célula, análises vertical e horizontal, gráficos e exportação para Excel e PDF. Tudo configurado dentro do visual, sem uma medida DAX para cada linha.
 
@@ -43,7 +43,9 @@ No editor, clique numa célula de valor. O painel à direita oferece quatro aç�
 
 O ajuste vale para o mês clicado, para os próximos N meses, deste mês em diante ou para todos os meses visíveis. Atalho: com a célula selecionada, digite o número e Enter. Del zera.
 
-Uma **linha criada sem fórmula** funciona como conta manual: aceita valor digitado, provisão e divisão, e entra no primeiro total "(=)" abaixo dela. Marcada como "Só informativa", aparece na tabela mas não mexe nos totais.
+Uma **linha criada sem fórmula** funciona como conta manual: aceita valor digitado, provisão e divisão. Solta entre as contas, ela entra no primeiro total "(=)" abaixo dela. Marcada como "Só informativa", aparece na tabela mas não mexe nos totais.
+
+Para criar uma conta **dentro de outra** (uma 4.2.03 dentro de "4.2 - Despesas Financeiras", por exemplo), clique com o botão direito na conta mãe e escolha **Inserir conta dentro desta (soma nela)**, ou use o botão **＋ Nova conta dentro desta** no painel da conta. A linha aparece como filha, abre e fecha junto com a mãe, e o valor dela soma na conta mãe, nos níveis acima (a macro) e nos totais "(=)". Funciona dentro de uma macro ou de uma linha final. Com fórmula, a linha continua aparecendo dentro da conta, mas não soma nela. O botão **Tirar de dentro da conta** devolve a linha ao primeiro nível.
 
 Os ajustes sobem para a conta pai e para os totais "(=)" seguintes (Receita Líquida → Lucro Bruto → EBITDA). Esses totais são reconhecidos pelos números. Quando só uma linha bate com o total, ou quando há um período só na tela, o visual exige também um nome de total ("(=)", Total, Resultado, Lucro, Líquida, Margem, EBITDA, Saldo).
 
@@ -186,7 +188,7 @@ SWITCH (
 
 ### Visual pronto
 
-Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->2.7<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
+Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->2.8<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
 
 ### Compilar a partir do código
 
@@ -226,6 +228,8 @@ tests/                     # testes do motor e de usabilidade
 ```
 
 ## Histórico
+
+**2.8** · Conta criada dentro de outra (macro ou linha): aparece como filha e o valor soma na conta mãe, nos níveis acima e nos totais "(=)".
 
 **2.7** · Fórmulas no padrão brasileiro: vírgula decimal, `;` entre argumentos e funções em português. Mensagem clara para texto entre aspas.
 

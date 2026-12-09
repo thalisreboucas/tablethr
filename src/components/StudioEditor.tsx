@@ -650,6 +650,39 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         else if (kind === "header") requestAnimationFrame(() => nameRef.current?.select());
     };
 
+    /**
+     * Nova conta dentro de uma conta (macro ou linha): entra depois das filhas dela e, sem fórmula,
+     * o valor digitado soma na conta mãe, nos níveis acima e nos totais "(=)".
+     */
+    const insertChildRow = (parent: ProcessedRow): void => {
+        const id = newId("calc");
+        const at = model.rows.findIndex(r => r.id === parent.id);
+        let last = parent.id;
+        for (let i = at + 1; i < model.rows.length && model.rows[i].depth > parent.depth; i++) last = model.rows[i].id;
+        update(s => {
+            const order = withOrder(s);
+            s.rows[id] = {
+                id,
+                kind: "calculated",
+                label: "Nova conta",
+                formula: "",
+                code: nextCode("F", Object.values(s.rows).map(r => r.code ?? "")),
+                parentId: parent.id
+            };
+            const pos = order.indexOf(last);
+            order.splice(pos >= 0 ? pos + 1 : order.length, 0, id);
+        });
+        // Mostra a conta mãe aberta para a linha nova aparecer.
+        setCollapsed(prev => {
+            if (!prev.has(parent.id)) return prev;
+            const next = new Set(prev);
+            next.delete(parent.id);
+            return next;
+        });
+        setSelection({ type: "row", id });
+        requestAnimationFrame(() => nameRef.current?.select());
+    };
+
     const insertColumn = (template: "blank" | "variance" | "variancePct" | "vertical", afterId?: string): void => {
         const id = newId("col");
         const dataCols = model.allColumns.filter(c => c.kind === "data" && !c.derived);
@@ -856,6 +889,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         const items: MenuItem[] = [
             { label: "Inserir linha calculada acima", action: () => insertRowAt("calculated", row.id, "above") },
             { label: "Inserir linha calculada abaixo", action: () => insertRowAt("calculated", row.id, "below") },
+            ...(row.kind === "native" ? [{ label: "Inserir conta dentro desta (soma nela)", action: () => insertChildRow(row) }] : []),
             { label: "Inserir título de seção acima", action: () => insertRowAt("header", row.id, "above") },
             { label: "Inserir separador abaixo", action: () => insertRowAt("separator", row.id, "below") },
             { label: "", separator: true },
@@ -964,8 +998,34 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                 {row.kind === "calculated" ? (
                     <div className="fs-hint">
                         A fórmula fica na barra <b>fx</b> acima da tabela. Clique nas linhas para montá-la.
-                        {isManualRow(row) ? <> Sem fórmula, a linha aceita valores: clique numa célula e digite, provisione ou divida um valor entre os meses. Ela entra no próximo total abaixo.</> : null}
+                        {isManualRow(row) ? (
+                            def?.parentId ? (
+                                <> Sem fórmula, a linha aceita valores: clique numa célula e digite, provisione ou divida. O valor soma em <b>{rowsById.get(def.parentId)?.label ?? "conta mãe"}</b>, nos níveis acima e nos totais.</>
+                            ) : (
+                                <> Sem fórmula, a linha aceita valores: clique numa célula e digite, provisione ou divida um valor entre os meses. Ela entra no próximo total abaixo.</>
+                            )
+                        ) : def?.parentId ? (
+                            <> Com fórmula, ela aparece dentro de <b>{rowsById.get(def.parentId)?.label ?? "conta mãe"}</b>, mas não soma nela.</>
+                        ) : null}
                     </div>
+                ) : null}
+                {row.kind === "calculated" && def?.parentId ? (
+                    <button
+                        type="button"
+                        className="fs-btn"
+                        onClick={() =>
+                            update(s => {
+                                if (s.rows[row.id]) delete s.rows[row.id].parentId;
+                            })
+                        }
+                    >
+                        Tirar de dentro da conta
+                    </button>
+                ) : null}
+                {row.kind === "native" ? (
+                    <button type="button" className="fs-btn" title="A linha nova soma nesta conta, nos níveis acima e nos totais" onClick={() => insertChildRow(row)}>
+                        ＋ Nova conta dentro desta
+                    </button>
                 ) : null}
                 {row.kind === "calculated" || row.kind === "native" ? (
                     <Prop label="Contas de baixo">
@@ -1682,9 +1742,9 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     /** Contas pai + totalizadores "(=)" que recebem o ajuste desta linha. */
     const affectedBy = (row: ProcessedRow): string[] => {
         const out: string[] = [];
-        if (isManualRow(row)) {
-            // Linha manual: entra no primeiro total "(=)" abaixo dela (e nos que partem dele).
-            if (draft.rows[row.id]?.informative) return out;
+        if (isManualRow(row) && draft.rows[row.id]?.informative) return out;
+        if (isManualRow(row) && !row.parentId) {
+            // Linha manual solta: entra no primeiro total "(=)" abaixo dela (e nos que partem dele).
             const totIds = new Set((model.totalizers ?? []).map(t => t.id));
             const at = model.rows.findIndex(r => r.id === row.id);
             const first = model.rows.slice(at + 1).find(r => totIds.has(r.id));
