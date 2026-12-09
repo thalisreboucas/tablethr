@@ -162,6 +162,8 @@ export interface FinancialStudioAppProps {
     showEditButton?: boolean;
     /** Selo "Dados recebidos" no modo de edição. */
     showDataInfo?: boolean;
+    /** O modelo salvo não pôde ser lido (o editor avisa antes de salvar por cima). */
+    specError?: string;
     /** Chave "Abrir tela de edição" do painel de formatação. */
     openEditorRequested?: boolean;
     /** O Power BI ainda está enviando dados (fetchMoreData). */
@@ -179,9 +181,9 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "2.2";
+const VISUAL_VERSION = "2.7";
 
-const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; drill?: DrillInfo | null; onHide?: () => void }> = ({ periods, model, drill, onHide }) => {
+const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; onHide?: () => void }> = ({ periods, model, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const label = (p: PeriodInfo | undefined): string =>
         !p ? "—" : p.month !== undefined && p.year !== undefined ? `${months[p.month]}/${p.year}` : p.label;
@@ -239,6 +241,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     matrixUi,
     showEditButton = false,
     showDataInfo = true,
+    specError,
     openEditorRequested = false,
     loadingMore,
     settingsKey,
@@ -290,6 +293,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     React.useEffect(() => {
         if (advancedEdit && !prevAdvanced.current && studioCapable) setStudioOpen(true);
         if (!advancedEdit && prevAdvanced.current) {
+            // Saiu do "Editar" pelo Power BI (clicou fora): guarda o que não foi salvo em vez de perder.
+            if (dirty && draft) bridge.save(draft);
             setStudioOpen(false);
             setDraft(null);
             if (openEditorRequested) bridge.setOpenEditor(false);
@@ -300,6 +305,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     // Saiu do modo edição do relatório: fecha o Studio.
     React.useEffect(() => {
         if (!studioCapable && studioOpen) {
+            if (dirty && draft) bridge.save(draft);
             setStudioOpen(false);
             setDraft(null);
         }
@@ -360,19 +366,40 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
 
     // Ver com ou sem provisões / valores modificados (só na visualização).
     const [showAdjustments, setShowAdjustments] = React.useState(true);
-    const model = React.useMemo(
-        () =>
-            bridge.process(effectiveSpec, visiblePeriods, statementType === "matrix" ? NO_ANALYSIS : studioOpen ? null : analysisOverride, {
-                adjustments: studioOpen || showAdjustments,
-                groupYears: !studioOpen && groupYears,
-                // A Matriz é independente do demonstrativo: sem AV/AH/YoY nem "Mostrar como".
-                showAs: studioOpen || statementType === "matrix" ? "value" : effShowAs,
-                collapsedYears: studioOpen || groupYears || !collapsedYears.length ? undefined : collapsedYears,
-                ...(studioOpen || !totalsOverride ? {} : { totalColumn: effTotal, averageColumn: effAverage, totalsPosition: effPosition })
-            }),
-        // eslint-disable-next-line
-        [effectiveSpec, bridge, dataVersion, visiblePeriods, settingsKey, analysisOverride, studioOpen, showAdjustments, totalsOverride, groupYears, effShowAs, collapsedYears]
-    );
+    const flagsNow = {
+        adjustments: studioOpen || showAdjustments,
+        groupYears: !studioOpen && groupYears,
+        // A Matriz é independente do demonstrativo: sem AV/AH/YoY nem "Mostrar como".
+        showAs: (studioOpen || statementType === "matrix" ? "value" : effShowAs) as ShowAs,
+        collapsedYears: studioOpen || groupYears || !collapsedYears.length ? undefined : collapsedYears,
+        ...(studioOpen || !totalsOverride ? {} : { totalColumn: effTotal, averageColumn: effAverage, totalsPosition: effPosition })
+    };
+    const analysisNow = statementType === "matrix" ? NO_ANALYSIS : studioOpen ? null : analysisOverride;
+    /**
+     * Cache do cálculo. Na 1ª carga o período ainda não foi escolhido: em vez de desenhar
+     * todos os períodos e trocar logo depois (valores "pulando"), já escolhe o período padrão
+     * aqui e desenha uma vez só. O render seguinte, com o mesmo período, reaproveita o cálculo.
+     */
+    const modelCache = React.useRef<{ deps: unknown[]; vpKey: string; model: ProcessedModel } | null>(null);
+    const model = ((): ProcessedModel => {
+        const deps: unknown[] = [effectiveSpec, bridge, dataVersion, settingsKey, analysisOverride, studioOpen, showAdjustments, totalsOverride, groupYears, effShowAs, collapsedYears, periodPicker];
+        const keyOf = (vp: string[] | null): string => (vp ? vp.join("\u0001") : "*");
+        const c = modelCache.current;
+        const same = !!c && c.deps.length === deps.length && c.deps.every((d, i) => d === deps[i]);
+        const waitingFirstPick = periodPicker && selection === null;
+        if (same && c && (waitingFirstPick || c.vpKey === keyOf(visiblePeriods))) return c.model;
+        let vp = visiblePeriods;
+        let m: ProcessedModel;
+        if (waitingFirstPick) {
+            const probe = bridge.process(effectiveSpec, null, analysisNow, flagsNow);
+            vp = visibleKeys(probe.periods, defaultSelection(probe.periods));
+            m = vp ? bridge.process(effectiveSpec, vp, analysisNow, flagsNow) : probe;
+        } else {
+            m = bridge.process(effectiveSpec, vp, analysisNow, flagsNow);
+        }
+        modelCache.current = { deps, vpKey: keyOf(vp), model: m };
+        return m;
+    })();
     const yoyMissing = effAnalysis.yoy && model.warnings.some(w => w.startsWith("YoY"));
 
     const periodsKey = model.periods.map(p => p.key).join("|");
@@ -403,7 +430,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             if (prev && !prev.keys && prev.years.every(y => years.has(y))) return prev;
             return defaultSelection(model.periods);
         });
-        // eslint-disable-next-line
+         
     }, [periodsKey]);
 
     const dirty = !!draft && serializeSpec(draft) !== savedText;
@@ -422,7 +449,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             statementType === "matrix" && visiblePeriods && !studioOpen && mConfig.view !== "table"
                 ? bridge.process(effectiveSpec, null, NO_ANALYSIS, { adjustments: showAdjustments, groupYears: false, showAs: "value", totalColumn: false, averageColumn: false })
                 : null,
-        // eslint-disable-next-line
+         
         [effectiveSpec, bridge, dataVersion, settingsKey, statementType, !!visiblePeriods, studioOpen, showAdjustments, mConfig.view]
     );
     const emptySet = React.useMemo(() => new Set<string>(), []);
@@ -432,7 +459,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     // A Matriz sempre usa a tabela nova (o formato antigo em grade foi aposentado).
     const mxTable = statementType === "matrix";
     const matrixKey = JSON.stringify(matrixConfig);
-    React.useEffect(() => setMConfig(matrixConfig), [matrixKey]); // eslint-disable-line
+    React.useEffect(() => setMConfig(matrixConfig), [matrixKey]);  
     const rootRef = React.useRef<HTMLDivElement>(null);
     // Fundo transparente/arredondado: tira o branco do contêiner por trás do visual.
     React.useEffect(() => {
@@ -448,7 +475,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         return () => {
             alive = false;
         };
-        // eslint-disable-next-line
+         
     }, []);
 
     // ---- Modo compacto (visual estreito): filtro vira Calendário e o resto vai para "Opções" ----
@@ -486,7 +513,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         ro.observe(el);
         return () => ro.disconnect();
         // Recria só quando a caixa do gráfico aparece ou some.
-        // eslint-disable-next-line
+         
     }, [statementType, matrixConfig.layout, mConfig.view]);
 
     const updateMatrix = (patch: Partial<MatrixConfig>): void => {
@@ -535,7 +562,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             return;
         }
         setCollapsed(new Set(model.rows.filter(r => r.hasChildren && r.depth >= expandLevel - 1).map(r => r.id)));
-        // eslint-disable-next-line
+         
     }, [structureKey, expandLevel]);
 
     const hasTree = model.rows.some(r => r.hasChildren);
@@ -629,7 +656,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         if (!dv || !model.rows.length) return;
         defaultSettingsApplied.current = true;
         applyView(dv);
-        // eslint-disable-next-line
+         
     }, [views, model.rows.length]);
 
     const toggleSet = (setter: React.Dispatch<React.SetStateAction<Set<string>>>) => (id: string): void =>
@@ -659,7 +686,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             setStudioOpen(true);
             bridge.setFocusMode(true);
         }
-        // eslint-disable-next-line
+         
     }, [openEditorRequested, studioCapable]);
 
     const showFilter = periodPicker && hasDatePeriods(periods) && selection !== null;
@@ -719,7 +746,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     // para as colunas não voltarem agrupadas sem o usuário pedir quando descer de novo.
     React.useEffect(() => {
         if (!model.yearGroup && (groupYears || collapsedYears.length) && !studioOpen) changeGroupYears(false);
-        // eslint-disable-next-line
+         
     }, [model.yearGroup]);
     // Na Matriz os controles ficam na barra da própria tabela.
     const topDrill = !mxTable && !bsSides && !!(rowDrill || colDrill || showYearGroup || showRowExpand);
@@ -1103,6 +1130,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             draft={draft}
                             model={model}
                             dirty={dirty}
+                            specError={specError}
                             statementType={statementType}
                             onStatementTypeChange={bridge.setStatementType}
                             columnOrder={columnOrder}
@@ -1164,7 +1192,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     </div>
                 </div>
             ) : null}
-            {canEdit && !studioOpen && showDataInfo && !bare ? <DataInfo periods={periods} model={model} drill={drill} onHide={() => bridge.hideDataInfo()} /> : null}
+            {canEdit && !studioOpen && showDataInfo && !bare ? <DataInfo periods={periods} model={model} onHide={() => bridge.hideDataInfo()} /> : null}
         </div>
     );
 };

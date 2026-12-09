@@ -557,25 +557,3 @@ export function relativeTime(d: Date, now = new Date()): string {
     if (s < 86400 * 365) return fmt(Math.round(s / (86400 * 30)), Math.round(s / (86400 * 30)) === 1 ? "mês" : "meses");
     return fmt(Math.round(s / (86400 * 365)), Math.round(s / (86400 * 365)) === 1 ? "ano" : "anos");
 }
-
-// ---------------------------------------------------------------------------
-// CSV
-// ---------------------------------------------------------------------------
-
-export function toCsv(columns: TCol[], rows: TRow[]): string {
-    const esc = (s: string): string => (/[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-    const head = columns.map(c => esc(c.group ? `${c.group} - ${c.label}` : c.label)).join(";");
-    const body = rows.map(r =>
-        columns
-            .map(c => {
-                const v = r.values[c.id];
-                if (!v) return "";
-                if (v.num !== null) return String(v.num).replace(".", ",");
-                if (v.date) return v.date.toLocaleDateString("pt-BR");
-                return esc(v.text);
-            })
-            .join(";")
-    );
-    return "﻿" + [head, ...body].join("\r\n");
-}
-

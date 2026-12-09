@@ -7,7 +7,7 @@
 
 import powerbi from "powerbi-visuals-api";
 import { BarButtons, MatrixUi } from "./types/barButtons";
-import { BarColor, BarShape, PeriodButtonStyle, PeriodControl, legacyBarStyle } from "./components/PeriodPicker";
+import { BarColor, BarShape, PeriodButtonStyle, PeriodControl } from "./components/PeriodPicker";
 import { formattingSettings } from "powerbi-visuals-utils-formattingmodel";
 import {
     AnalysisOptions,
@@ -612,7 +612,7 @@ class ButtonsCardSettings extends FormattingSettingsCard {
     showAs = new formattingSettings.ToggleSwitch({ name: "showAs", displayName: "Valor / Acumulado", value: true });
     exportBtn = new formattingSettings.ToggleSwitch({ name: "exportBtn", displayName: "⤓ Excel (exportar)", value: true });
     adjustments = new formattingSettings.ToggleSwitch({ name: "adjustments", displayName: "✱ Com / Sem ajustes", value: true });
-    save = new formattingSettings.ToggleSwitch({ name: "save", displayName: "✓ Salvar como padrão", value: true });
+    save = new formattingSettings.ToggleSwitch({ name: "save", displayName: "✓ Botão \"Salvar como padrão\" (desligado = não aparece)", value: false });
     name: string = "buttons";
     displayName: string = "Botões da barra";
     slices: Array<FormattingSettingsSlice> = [this.tableOnly, this.viewerCustomize, this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.save];
@@ -725,7 +725,8 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
             showAs: on(b.showAs),
             exportBtn: on(b.exportBtn),
             adjustments: on(b.adjustments),
-            save: on(b.save),
+            // Desligado por padrão: só aparece se for ligado no painel.
+            save: b.save.value === true,
         };
     }
 

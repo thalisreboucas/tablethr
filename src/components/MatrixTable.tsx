@@ -160,7 +160,7 @@ const ICON = {
 export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const { model, config, theme, locale, canEdit } = props;
     // Só depende das colunas personalizadas (mudar título, página etc. não remonta a tabela).
-    const data = React.useMemo(() => buildTable(model, config, locale), [model, config.columns, locale]); // eslint-disable-line
+    const data = React.useMemo(() => buildTable(model, config, locale), [model, config.columns, locale]);  
     const colsById = React.useMemo(() => new Map(data.columns.map(c => [c.id, c])), [data.columns]);
     const modelColIndex = React.useMemo(() => new Map(model.columns.map((c, i) => [c.id, i])), [model.columns]);
     const editor = props.editor;
@@ -182,7 +182,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const [pick, setPick] = React.useState<{ colId: string; value: string } | null>(null);
     const [insightLocal, setInsightLocal] = React.useState<NonNullable<MatrixConfig["insight"]>>(config.insight ?? {});
     const insightKey = JSON.stringify(config.insight ?? {});
-    React.useEffect(() => setInsightLocal(config.insight ?? {}), [insightKey]); // eslint-disable-line
+    React.useEffect(() => setInsightLocal(config.insight ?? {}), [insightKey]);  
     const [display, setDisplay] = React.useState<"matrix" | "table" | "stepped">(config.display ?? "matrix");
     React.useEffect(() => setDisplay(config.display ?? "matrix"), [config.display]);
     const chartsOn = props.chartsAllowed !== false && config.showCharts !== false && ui.chart && !ui.tableOnly;
@@ -207,7 +207,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const [renameText, setRenameText] = React.useState<string | null>(null);
     const [iconPickOpen, setIconPickOpen] = React.useState(false);
     const [filterOpen, setFilterOpen] = React.useState<{ columnId?: string } | null>(null);
-    const [columnsOpen, setColumnsOpen] = React.useState(false);
+    const [, setColumnsOpen] = React.useState(false);
     const [totalsOpen, setTotalsOpen] = React.useState(false);
     const [gearOpen, setGearOpen] = React.useState(false);
     const [settingsCol, setSettingsCol] = React.useState<string | null>(null);
@@ -217,7 +217,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const [localWidths, setLocalWidths] = React.useState<Record<string, number>>({});
     const [colOrder, setColOrder] = React.useState<string[] | null>(config.columnOrder ?? null);
     const orderKey = (config.columnOrder ?? []).join("|");
-    React.useEffect(() => setColOrder(config.columnOrder ?? null), [orderKey]); // eslint-disable-line
+    React.useEffect(() => setColOrder(config.columnOrder ?? null), [orderKey]);  
     const [scale, setScale] = React.useState<"none" | "thousands" | "millions">(config.numberScale ?? "none");
     React.useEffect(() => setScale(config.numberScale ?? "none"), [config.numberScale]);
     const [topN, setTopN] = React.useState<number>(config.topN ?? 0);
@@ -261,7 +261,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
 
     React.useEffect(() => setPageSize(config.pageSize), [config.pageSize]);
     const groupKey = config.groupBy ? config.groupBy.join("|") || "∅" : "auto";
-    React.useEffect(() => setGroupBy(config.groupBy ?? null), [groupKey]); // eslint-disable-line
+    React.useEffect(() => setGroupBy(config.groupBy ?? null), [groupKey]);  
     React.useEffect(() => setDensity(config.density), [config.density]);
     React.useEffect(() => {
         let alive = true;
@@ -272,7 +272,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         return () => {
             alive = false;
         };
-        // eslint-disable-next-line
+         
     }, []);
 
     const hiddenOf = (c: TCol): boolean => localHidden[c.id] ?? !!c.cfg.hidden;
@@ -318,7 +318,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         const levelIds = data.columns.filter(c => c.source === "level").map(c => c.id);
         if (groupBy) return groupBy.filter(id => colsById.has(id));
         return levelIds.length > 1 ? levelIds.slice(0, -1) : [];
-        // eslint-disable-next-line
+         
     }, [display, groupBy, data.columns, colsById, localHidden, colOrder]);
     const visibleCols = React.useMemo(() => {
         // Na Matriz, as colunas usadas nos grupos viram os cabeçalhos dos grupos.
@@ -332,7 +332,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                 .map(x => x.c);
         }
         return [...vis.filter(c => c.cfg.pinned), ...vis.filter(c => !c.cfg.pinned)];
-        // eslint-disable-next-line
+         
     }, [data.columns, data.rows, localHidden, activeGroups, colOrder, config.hideZeros, config.repeatLabels]);
     // Rótulo do grupo ocupa as colunas de texto do começo; os números mostram o subtotal.
     // (Calculado aqui, antes da soma da seleção que também usa groupSpan.)
@@ -450,7 +450,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             }
         }
         return out;
-        // eslint-disable-next-line
+         
     }, [sortedRaw, data.columns, localCfg, activeGroups, locale, theme.negativeStyle]);
 
     /** Soma de uma coluna num grupo de linhas (para ordenar grupos e o Top N). */
@@ -479,7 +479,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             }
             return list;
         },
-        // eslint-disable-next-line
+         
         [sort, colsById, topN, rankColId]
     );
 
@@ -527,7 +527,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         };
         walk(sorted, 0, "");
         return out;
-        // eslint-disable-next-line
+         
     }, [sorted, activeGroups, collapsedGroups, groupsAllOpen, colsById, arrangeBuckets, topN, rankColId, visibleCols, config.subtotalPos, config.groupSubtotals]);
     /** Grupos do 1º nível (para as contagens do topo e do rodapé). */
     const topGroups = activeGroups.length ? items.filter(i => i.kind === "group" && i.depth === 0).length : 0;
@@ -780,7 +780,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             m.set(c.id, { min, max });
         });
         return m;
-        // eslint-disable-next-line
+         
     }, [data.columns, sorted, localCfg]);
     const heatColor = (c: TCol, n: number | null | undefined): string | undefined => {
         const st = heatStats.get(c.id);
@@ -998,7 +998,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             parts.push(`${formatTotal(totalCol, sum)} em ${name}`);
         }
         return parts.join(" · ");
-        // eslint-disable-next-line
+         
     }, [filtered, firstNumeric, locale, data.columns, scale, topN, topGroups]);
 
     // ---- Gráfico de análise ----
@@ -1006,7 +1006,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const dimCols = data.columns.filter(c => c.kind !== "number");
     const levelChoices = dimCols;
     // Dados completos (sem o filtro de período) para os cartões compararem com o ano anterior.
-    const fullData = React.useMemo(() => (props.fullModel ? buildTable(props.fullModel, config, locale) : data), [props.fullModel, data, config.columns, locale]); // eslint-disable-line
+    const fullData = React.useMemo(() => (props.fullModel ? buildTable(props.fullModel, config, locale) : data), [props.fullModel, data, config.columns, locale]);  
     const fullSeries = React.useMemo(() => {
         if (fullData === data) return null;
         const byId = new Map(fullData.columns.map(c => [c.id, c]));
@@ -1020,7 +1020,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             out.push({ name: props.fullModel?.measureNames?.[c.model.valueSourceIndex] || c.label, cols: c.series.map(id => byId.get(id)!).filter(Boolean) });
         });
         return out;
-        // eslint-disable-next-line
+         
     }, [fullData, data]);
     const trendSeries = React.useMemo(() => {
         const seen = new Set<string>();
@@ -1065,13 +1065,6 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         const ids = new Set(rows.map(r => r.id));
         return fullData.rows.filter(r => ids.has(r.id));
     };
-    const setInsight = (patch: Partial<NonNullable<MatrixConfig["insight"]>>): void => {
-        const next = { ...insightLocal, ...patch };
-        setInsightLocal(next);
-        setPick(null);
-        if (canEdit) props.onConfig({ insight: next });
-    };
-
     const menuPos = (e: React.MouseEvent, w = 220): { x: number; y: number } => {
         const rect = rootRef.current?.getBoundingClientRect();
         const W = rect?.width ?? 800;
@@ -1332,7 +1325,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             } else if ((it.value?.display ?? "").toLowerCase().includes(q)) out.push({ ii, ci: 0 });
         });
         return out;
-        // eslint-disable-next-line
+         
     }, [findText, items, visibleCols]);
     const findSet = React.useMemo(() => new Set(findMatches.map(m => `${m.ii}:${m.ci}`)), [findMatches]);
     const findCur = findMatches.length ? findMatches[Math.min(findIdx, findMatches.length - 1)] : null;
@@ -1612,7 +1605,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         if (cells < 2 || !xs.length) return null;
         const sum = xs.reduce((a, b) => a + b, 0);
         return { cells, count: xs.length, sum, avg: sum / xs.length, min: Math.min(...xs), max: Math.max(...xs) };
-        // eslint-disable-next-line
+         
     }, [sel, pageItems, visibleCols]);
     /**
      * AV / AH / YoY de um grupo ou do total: não dá para somar %, então usa o valor
@@ -2045,7 +2038,14 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         <div className="mx-pop-title">Opções da tabela (salvas no relatório)</div>
                                         <label className="mx-field">
                                             <span>Título</span>
-                                            <input value={config.title} placeholder="ex.: Faturas" onChange={e => props.onConfig({ title: e.target.value })} />
+                                            <input
+                                                key={config.title ?? ""}
+                                                defaultValue={config.title}
+                                                placeholder="ex.: Faturas"
+                                                // Grava ao sair do campo (gravar a cada tecla recarrega o visual e trava a digitação).
+                                                onBlur={e => e.target.value !== (config.title ?? "") && props.onConfig({ title: e.target.value })}
+                                                onKeyDown={e => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                                            />
                                         </label>
                                         <label className="mx-field">
                                             <span>Linhas por página</span>

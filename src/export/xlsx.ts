@@ -15,7 +15,7 @@ const esc = (s: string): string =>
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         // Caracteres de controle não são válidos em XML.
-        // eslint-disable-next-line no-control-regex
+         
         .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
 
 /** A, B, …, Z, AA, AB… */

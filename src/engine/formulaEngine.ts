@@ -28,7 +28,7 @@ export interface EngineRow {
     kind: "native" | "calculated" | "separator" | "header";
     formula?: string;
     signFlip: SignFlipMode;
-    /** Valores base (somente linhas nativas), por coluna de dados. */
+    /** Valores base (linhas nativas e linhas manuais sem fórmula), por coluna de dados. */
     base: (number | null)[];
     /** Linha informativa: fica fora dos intervalos (SUM(R1:R20)); referência direta funciona. */
     informative?: boolean;
@@ -115,7 +115,11 @@ export class GridEvaluator {
             if (!col.formula || !col.formula.trim()) return { value: null };
             res = this.toResult(evaluateFormula(col.formula, this.columnContext(rowIdx, colIdx)));
         } else if (row.kind === "calculated") {
-            if (!row.formula || !row.formula.trim()) return { value: null };
+            // Linha sem fórmula: usa os valores digitados (provisões), se houver.
+            if (!row.formula || !row.formula.trim()) {
+                const v = col.valueSourceIndex >= 0 ? row.base[colIdx] : null;
+                return { value: v === undefined ? null : v };
+            }
             res = this.toResult(evaluateFormula(row.formula, this.rowContext(rowIdx, colIdx)));
         } else {
             const dataIdx = col.valueSourceIndex >= 0 ? colIdx : -1;

@@ -40,7 +40,7 @@ export const ALL_BUTTONS: BarButtons = {
     showAs: true,
     exportBtn: true,
     adjustments: true,
-    save: true,
+    save: false,
 };
 
 /** Matriz: o que aparece na barra e no cabeçalho (painel "Matriz: barra e cabeçalho"). */

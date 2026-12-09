@@ -1,42 +1,90 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="tablethr — Financial Studio & Matrix Grid" width="100%">
+  <img src="docs/images/banner.png" alt="tablethr: Financial Studio e Matrix Grid" width="100%">
 </p>
 
-# tablethr — Financial Studio & Matrix Grid
+# tablethr: Financial Studio e Matrix Grid
 
-> **⬇ [Baixar a última versão (v<!-- versao -->2.2<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · importe no Power BI em **… → Importar um visual de um arquivo**
+> **⬇ [Baixar a última versão (v<!-- versao -->2.7<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
 
-Visual personalizado do Power BI para montar **DRE, DFC, Balanço Patrimonial** e **matrizes** com cara de relatório financeiro (padrão IBCS): subtotais, linhas calculadas com fórmulas estilo Excel, análises vertical e horizontal, gráficos e exportação para Excel e PDF. Tudo configurado dentro do próprio visual, sem DAX extra para cada linha.
+Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes com cara de relatório financeiro (padrão IBCS). Linhas calculadas com fórmulas estilo Excel, provisões e simulações direto na célula, análises vertical e horizontal, gráficos e exportação para Excel e PDF. Tudo configurado dentro do visual, sem uma medida DAX para cada linha.
 
 ![DRE expandida](docs/images/dre-expandida.png)
 
-## Principais recursos
+## Recursos
 
 | Área | O que faz |
 |---|---|
-| **Financeiro (DRE / DFC)** | Grupos e contas com expandir/recolher, linhas calculadas (`Receita Líquida`, `EBITDA`...), estilos de subtotal, KPI e total, negativos entre parênteses |
+| **Financeiro (DRE / DFC)** | Grupos e contas com expandir e recolher, linhas calculadas, estilos de subtotal, KPI e total, negativos entre parênteses |
 | **Balanço Patrimonial** | Ativo, Passivo e PL lado a lado, com indicadores |
-| **Fórmulas** | Motor estilo Excel referenciando linhas pelo nome: `[Receita Bruta] + [Deduções]` |
-| **Análises** | AV %, AH % (vs. período anterior), YoY %, acumulado (YTD), média móvel |
-| **Períodos** | Filtro de ano e mês na própria barra, colunas por mês ou ano, Total e Média por ano ou geral |
-| **Studio (editor)** | Tela de edição tipo Deneb: clique para editar linha, botão direito para inserir, temas, fontes, moeda e casas decimais. Busca de opções no painel e clique na prévia que abre a aba certa |
-| **Modo Matriz** | Tabela independente com agrupamento, busca, filtros por coluna, totais, colunas calculadas e painel de gráficos (barras, linha, área, rosca, KPI, cartões) |
-| **Matriz · Degraus · Tabela** | Três formatos num clique. Em Degraus todos os níveis ficam numa coluna só, recuados |
-| **Painel Campos** | Linhas › Colunas › Valores, como a lista de campos da Tabela Dinâmica: arraste para agrupar, reordenar, mostrar ou esconder |
-| **Cabeçalho** | Menu ▾ em cada coluna (renomear, ícone, ordenar, buscar, agrupar, ajustar largura) e 24 ícones prontos ou emoji no cabeçalho |
-| **Visual limpo** | "Só a tabela", bordas Mínimas / Linhas / Grade, paginação opcional e "Leitores podem personalizar" para travar o relatório publicado |
-| **Spec JSON** | Toda a configuração vira um JSON que dá para copiar e colar entre relatórios |
+| **Fórmulas** | Referência às linhas pelo nome (`[Receita Bruta] + [Deduções]`), em inglês ou no padrão brasileiro (`SE(...; ...; ...)`, `1,5`) |
+| **Provisões e simulação** | Trocar valor, provisionar, ajustar em % ou dividir um total entre meses. Os totais abaixo recalculam em cascata e as células ajustadas ficam marcadas com * |
+| **Análises** | AV %, AH % contra o período anterior, YoY %, acumulado no ano e média móvel |
+| **Períodos** | Filtro de ano e mês na barra, colunas por mês ou por ano, Total e Média por ano ou geral |
+| **Dica de ferramenta** | Conta, período e valor, variação contra o mês anterior, acumulado do ano e peso sobre a receita |
+| **Editor** | Clique para editar a linha, botão direito para inserir, temas, fontes, moeda e casas decimais. Busca de opções e desfazer (Ctrl+Z) |
+| **Modo Matriz** | Tabela independente com agrupamento, busca, filtros por coluna, totais, colunas calculadas e painel de gráficos |
+| **Matriz · Degraus · Tabela** | Três formatos num clique. Em Degraus os níveis ficam numa coluna só, recuados |
+| **Painel Campos** | Linhas › Colunas › Valores, como na Tabela Dinâmica: arraste para agrupar, reordenar, mostrar ou esconder |
+| **Visões salvas** | Guarda Total, Média, análises, período e contas abertas com um nome, para trocar de leitura num clique |
+| **Publicação** | "Só a tabela", bordas Mínimas / Linhas / Grade, paginação opcional e "Leitores podem personalizar" para travar o relatório |
+| **Spec JSON** | A configuração inteira vira um JSON que pode ser copiado entre relatórios |
 | **Exportação** | Excel (.xlsx) e PDF direto do visual |
 
-## Novidades da 2.2
+## Provisões e valores ajustados
 
-- **Barra compacta**: uma linha só, com ícones e contadores. A faixa "Agrupado por" só aparece quando há agrupamento.
-- **Degraus** e **painel Campos** na Matriz.
-- **Menu ▾ no cabeçalho** com renomear, ícone, buscar na coluna e agrupar.
-- **Ícones no cabeçalho**, **bordas** Mínimas / Linhas / Grade e **paginação opcional** (⚙).
-- **Só a tabela** e **Leitores podem personalizar**, nos painéis "Botões da barra" e "Matriz: barra".
-- **Editor** com visual novo, busca de opções e gaveta "Personalizar coluna" reorganizada.
-- **Sem limite de campos** em Linhas, Valores e Colunas.
+No editor, clique numa célula de valor. O painel à direita oferece quatro ações:
+
+| Ação | Efeito |
+|---|---|
+| Provisionar (+) | Soma o valor ao que veio dos dados |
+| Trocar valor | Substitui o valor da célula |
+| Ajustar % | Aplica um percentual sobre o valor atual |
+| Dividir (÷) | Divide um total em partes iguais entre os meses escolhidos. Os centavos que sobram vão para o último mês |
+
+O ajuste vale para o mês clicado, para os próximos N meses, deste mês em diante ou para todos os meses visíveis. Atalho: com a célula selecionada, digite o número e Enter. Del zera.
+
+Uma **linha criada sem fórmula** funciona como conta manual: aceita valor digitado, provisão e divisão, e entra no primeiro total "(=)" abaixo dela. Marcada como "Só informativa", aparece na tabela mas não mexe nos totais.
+
+Os ajustes sobem para a conta pai e para os totais "(=)" seguintes (Receita Líquida → Lucro Bruto → EBITDA). Esses totais são reconhecidos pelos números. Quando só uma linha bate com o total, ou quando há um período só na tela, o visual exige também um nome de total ("(=)", Total, Resultado, Lucro, Líquida, Margem, EBITDA, Saldo).
+
+O botão **✱ Com / Sem ajustes** na barra alterna entre os valores ajustados e os originais. Excluir uma linha ou coluna remove junto as provisões, observações e cores dela.
+
+## Fórmulas
+
+Linhas calculadas são avaliadas em cada coluna; colunas calculadas, em cada linha.
+
+| Escreva | Significa |
+|---|---|
+| `[Receita Bruta]`, `[R3]`, `[F1]` | Valor da linha na coluna atual (pelo nome ou pelo código) |
+| `$[Receita Bruta]$` | Linha fixa, útil em colunas calculadas |
+| `[R1]:[R5]` | Intervalo de linhas na ordem da tabela |
+| `+ - * / ^`, `10%`, `> < >= <= = <>` | Operadores e comparações |
+
+| Português | Inglês | Uso |
+|---|---|---|
+| SOMA | SUM | `SOMA([R1]:[R5])` |
+| MÉDIA | AVERAGE | média dos argumentos |
+| MÍNIMO / MÁXIMO | MIN / MAX | menor e maior valor |
+| ARRED | ROUND | `ARRED([Margem]; 2)` |
+| ABS | ABS | valor absoluto |
+| SE | IF | `SE([Receita] > 0; [Lucro] / [Receita]; 0)` |
+| SEERRO | IFERROR | valor alternativo quando a conta dá erro |
+| DIVIDIR | DIVIDE | divisão com valor padrão para divisor zero |
+| E / OU / NÃO | AND / OR / NOT | condições |
+| ANTERIOR | PREV | valor da mesma linha no período anterior |
+
+Os nomes funcionam com ou sem acento, e o autocompletar da barra fx sugere os dois idiomas.
+
+Separadores: com `;` entre os argumentos, a vírgula vira decimal (`SE([A] > 0; 1,5; 0)`). Com `,` entre os argumentos, use ponto para decimal (`IF([A] > 0, 1.5, 0)`). Fora de parênteses a vírgula é sempre decimal (`[Receita] * 1,5`).
+
+| Erro na célula | Causa |
+|---|---|
+| `#REF!` | A linha ou coluna citada não existe |
+| `#DIV/0!` | Divisão por zero (use DIVIDIR ou SEERRO) |
+| `#CIRC!` | A fórmula depende dela mesma |
+| `#ERROR!` | Fórmula mal escrita. A barra fx mostra o motivo |
+
+Texto entre aspas não é aceito: as fórmulas trabalham só com números e [contas].
 
 ## Telas
 
@@ -46,8 +94,8 @@ Visual personalizado do Power BI para montar **DRE, DFC, Balanço Patrimonial** 
 ### Análise vertical (AV %)
 ![Análise vertical](docs/images/analise-vertical.png)
 
-### Studio: tela de edição
-![Studio editor](docs/images/studio-editor.png)
+### Editor
+![Editor](docs/images/studio-editor.png)
 
 ### Modo Matriz
 ![Modo Matriz](docs/images/modo-matriz.png)
@@ -67,19 +115,17 @@ Visual personalizado do Power BI para montar **DRE, DFC, Balanço Patrimonial** 
 ### Matriz com painel de gráficos
 ![Matriz com gráficos](docs/images/matriz-graficos.png)
 
-> As imagens foram geradas com o visual real rodando sobre os dados de exemplo desta pasta (`examples/`).
+As imagens foram geradas com o visual rodando sobre os dados de [`examples/`](examples).
 
 ## Exemplo rápido
 
-A pasta [`examples/`](examples) tem tudo para reproduzir as telas acima:
+A pasta [`examples/`](examples) tem os dados das telas acima:
 
-- **`dados-dre-exemplo.csv`**: 24 meses (2025–2026) de uma empresa fictícia, 11 contas em 5 grupos. Separador `;`.
-- **`spec-dre-exemplo.json`**: configuração com as linhas calculadas da DRE.
+- **`dados-dre-exemplo.csv`**: 24 meses (2025 e 2026) de uma empresa fictícia, 11 contas em 5 grupos, separador `;`.
+- **`spec-dre-exemplo.json`**: as linhas calculadas da DRE.
 
-### Passo a passo
-
-1. No Power BI Desktop, **Obter dados → Texto/CSV** e carregue `dados-dre-exemplo.csv` (confirme `Data` como tipo Data).
-2. Importe o visual: no painel de visualizações, **… → Importar um visual de um arquivo** e escolha o `.pbiviz` (veja [Instalação](#instalação)).
+1. No Power BI Desktop, **Obter dados → Texto/CSV**, carregue `dados-dre-exemplo.csv` e confirme `Data` como tipo Data.
+2. Importe o visual (**… → Importar um visual de um arquivo**).
 3. Monte os campos:
 
    | Campo do visual | Coluna |
@@ -88,7 +134,7 @@ A pasta [`examples/`](examples) tem tudo para reproduzir as telas acima:
    | Data (Ano › Mês) / Colunas | `Data` (hierarquia Ano › Mês) |
    | Valores | `Soma de Valor` |
 
-4. Abra a edição (**Formatar → Editar tabela → Abrir tela de edição**), vá em **Outras opções**, cole o conteúdo de `spec-dre-exemplo.json` e clique em **Importar** e depois **Salvar**.
+4. Abra o editor (**Formatar → Editar tabela → Abrir tela de edição**), vá em **Outras opções**, cole o conteúdo de `spec-dre-exemplo.json`, clique em **Importar** e depois em **Salvar**.
 
 O spec de exemplo cria estas linhas:
 
@@ -97,23 +143,23 @@ O spec de exemplo cria estas linhas:
   "order": ["n:Receita Bruta", "n:Deduções", "rl", "n:Custos", "lb",
             "n:Despesas Operacionais", "ebitda", "n:Resultado Financeiro", "ll", "mg"],
   "rows": {
-    "rl":     { "kind": "calculated", "label": "Receita Líquida",   "formula": "[Receita Bruta] + [Deduções]",             "style": { "preset": "subtotal" } },
-    "lb":     { "kind": "calculated", "label": "Lucro Bruto",       "formula": "[Receita Líquida] + [Custos]",              "style": { "preset": "subtotal" } },
-    "ebitda": { "kind": "calculated", "label": "EBITDA",            "formula": "[Lucro Bruto] + [Despesas Operacionais]",   "style": { "preset": "kpi" } },
-    "ll":     { "kind": "calculated", "label": "Resultado Líquido", "formula": "[EBITDA] + [Resultado Financeiro]",         "style": { "preset": "total" } },
+    "rl":     { "kind": "calculated", "label": "Receita Líquida",   "formula": "[Receita Bruta] + [Deduções]",           "style": { "preset": "subtotal" } },
+    "lb":     { "kind": "calculated", "label": "Lucro Bruto",       "formula": "[Receita Líquida] + [Custos]",            "style": { "preset": "subtotal" } },
+    "ebitda": { "kind": "calculated", "label": "EBITDA",            "formula": "[Lucro Bruto] + [Despesas Operacionais]", "style": { "preset": "kpi" } },
+    "ll":     { "kind": "calculated", "label": "Resultado Líquido", "formula": "[EBITDA] + [Resultado Financeiro]",       "style": { "preset": "total" } },
     "mg":     { "kind": "calculated", "label": "Margem líquida %",  "formula": "[Resultado Líquido] / [Receita Líquida]",
                 "style": { "preset": "normal", "italic": true, "format": { "type": "percent", "decimals": 1, "negative": "minus" } } }
   }
 }
 ```
 
-- Linhas que vêm dos dados usam o id `n:<nome do grupo>` (ou `n:<grupo> › <conta>` em níveis abaixo).
-- Linhas criadas são `"kind": "calculated"` e referenciam outras pelo nome entre colchetes.
-- Estilos disponíveis: `normal`, `subtotal`, `kpi`, `total`, `section`.
+Linhas que vêm dos dados usam o id `n:<grupo>` (ou `n:<grupo> › <conta>` nos níveis abaixo). Linhas criadas são `"kind": "calculated"`; sem `formula`, viram linhas de valores digitados. Estilos: `normal`, `subtotal`, `kpi`, `total` e `section`.
+
+Nas colunas de Total, Média e Ano, linhas de percentual como a margem são recalculadas sobre os totais, e não somadas mês a mês.
 
 ### Estilo da linha vindo do modelo (opcional)
 
-Em vez de definir o estilo no spec, dá para mandar uma medida de texto no campo **Estilo da linha**:
+Em vez de definir o estilo no spec, mande uma medida de texto no campo **Estilo da linha**:
 
 ```dax
 Estilo Linha =
@@ -126,46 +172,51 @@ SWITCH (
 )
 ```
 
+## Campos do visual
+
+| Campo | Tipo | Uso |
+|---|---|---|
+| Linhas | Agrupamento, sem limite de níveis | Grupo › Subgrupo › Conta |
+| Colunas de detalhe | Agrupamento, sem limite | Lista de lançamentos (documento, histórico, data) |
+| Data (Ano › Mês) / Colunas | Agrupamento, até 30.000 valores | Período ou outra categoria |
+| Valores | Medida, sem limite | Valores da tabela |
+| Estilo da linha | Medida de texto | `normal`, `subtotal`, `kpi`, `total` ou `section` |
+
 ## Instalação
 
-### Usar o visual pronto
-Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->2.2<!-- /versao -->) e importe no Power BI (**… → Importar um visual de um arquivo**).
+### Visual pronto
 
-O link aponta sempre para `dist/tablethr-latest.pbiviz`, que o `npm run package` atualiza a cada versão. A pasta `dist/` também guarda os dois pacotes anteriores com o número da versão no nome.
+Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->2.7<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
 
 ### Compilar a partir do código
 
-Pré-requisitos: Node.js 18+ e `powerbi-visuals-tools`.
+Pré-requisitos: Node.js 18 ou mais novo. O empacotador `powerbi-visuals-tools` 7.x vem nas dependências do projeto; versões antigas (1.x) recusam a API do visual com "Invalid API Version".
 
 ```bash
 git clone https://github.com/thalisreboucas/tablethr.git
 cd tablethr
-npm install
+npm ci              # instala exatamente as versões do package-lock.json
 npm run package     # gera dist/*.pbiviz e atualiza dist/tablethr-latest.pbiviz
-```
-
-Para desenvolver com o Power BI Service em modo desenvolvedor:
-
-```bash
-npm start           # pbiviz start (https://localhost:8080)
+npm start           # modo desenvolvedor no Power BI Service (https://localhost:8080)
 ```
 
 ### Testes
 
 ```bash
-npm test            # testes do motor (fórmulas, períodos, totais, exportação)
+npm test            # motor: fórmulas, períodos, totais, provisões, spec e exportação
+npm run lint
 ```
 
-Há também uma suíte de usabilidade que roda o visual num Chrome sem tela com um Power BI simulado: veja [`tests/usabilidade/LEIAME.md`](tests/usabilidade/LEIAME.md).
+A suíte de usabilidade roda o visual num Chrome sem tela com um Power BI simulado: veja [`tests/usabilidade/LEIAME.md`](tests/usabilidade/LEIAME.md).
 
 ## Estrutura do projeto
 
 ```
 src/
-├── visual.ts              # ponto de entrada do visual (Power BI)
+├── visual.ts              # ponto de entrada (Power BI): dados, carregamento, dica, persistência
 ├── settings.ts            # painel de formatação
-├── components/            # React: grade financeira, Studio, Matriz, gráficos, exportação
-├── engine/                # motor: fórmulas, períodos, totais, spec, modelo da tabela
+├── components/            # React: grade financeira, editor, Matriz, gráficos, exportação
+├── engine/                # motor: fórmulas, períodos, totais, provisões, spec
 ├── export/                # Excel (.xlsx), PDF e zip
 └── types/                 # tipos do spec e do modelo
 style/visual.less          # estilos
@@ -174,19 +225,23 @@ examples/                  # dados e spec de exemplo
 tests/                     # testes do motor e de usabilidade
 ```
 
-## Campos do visual
+## Histórico
 
-| Campo | Tipo | Uso |
-|---|---|---|
-| Linhas | Agrupamento (sem limite de níveis) | Grupo › Subgrupo › Conta |
-| Colunas de detalhe | Agrupamento (sem limite) | Lista de lançamentos (documento, histórico, data) |
-| Data (Ano › Mês) / Colunas | Agrupamento (sem limite de níveis; até 30.000 valores) | Período ou outra categoria |
-| Valores | Medida (sem limite) | Valores da tabela |
-| Estilo da linha | Medida de texto | `normal`, `subtotal`, `kpi`, `total` ou `section` |
+**2.7** · Fórmulas no padrão brasileiro: vírgula decimal, `;` entre argumentos e funções em português. Mensagem clara para texto entre aspas.
+
+**2.6** · Sair do editor pelo Power BI salva o rascunho. Excluir linha ou coluna limpa provisões, observações e cores dela. Contas com números iguais não viram "total" uma da outra e a cascata funciona com um período só. Título da Matriz e seletor de cor gravam sem travar a digitação.
+
+**2.5** · Período padrão escolhido antes do primeiro desenho, sem trocar valores na abertura. Modelo ilegível ganha cópia de segurança (`specBackup`) antes de ser substituído. Esqueleto desiste em 15 s, exportação para PDF espera a tabela e leitores veem erro sem detalhe técnico. Limpeza de código, CSS e dependências.
+
+**2.4** · Esqueleto de carregamento ao abrir ou trocar de página, sem valores parciais. Botão "Salvar como padrão" escondido por padrão (ligue em **Botões da barra**). Dica de ferramenta com variação, acumulado do ano e peso sobre a receita.
+
+**2.3** · Linha nova sem fórmula aceita valores e provisões. Totais "(=)" recalculam em cascata, inclusive com dedução positiva. Opção Dividir (÷).
+
+**2.2** · Barra compacta, Degraus, painel Campos, menu ▾ no cabeçalho com ícones, bordas e paginação opcional, "Só a tabela", "Leitores podem personalizar" e editor redesenhado.
 
 ## Autor
 
-**Thalis Rebouças** — [thalisreboucasdeoliveira@gmail.com](mailto:thalisreboucasdeoliveira@gmail.com)
+**Thalis Rebouças** · [thalisreboucasdeoliveira@gmail.com](mailto:thalisreboucasdeoliveira@gmail.com)
 
 ## Licença
 

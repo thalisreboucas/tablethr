@@ -348,7 +348,7 @@ function statOf(rows: TRow[], cols: TCol[], basis: NonNullable<MatrixChartDef["b
     }
     if (basis === "ytd") {
         const y = yr(lc);
-        const idx = cols.map((c, i) => i).filter(i => i <= last && (y === null || yr(cols[i]) === y));
+        const idx = cols.map((_, i) => i).filter(i => i <= last && (y === null || yr(cols[i]) === y));
         const cur = idx.reduce((a, i) => a + (sums[i] ?? 0), 0);
         const pyIdx = idx.map(i => findPy(cols[i]));
         const py = pyIdx.every(i => i >= 0) && pyIdx.some(i => sums[i] !== null) ? pyIdx.reduce((a, i) => a + (sums[i] ?? 0), 0) : null;
@@ -464,7 +464,7 @@ const CardsView: React.FC<{ def: MatrixChartDef; p: MatrixChartsProps; fmt: (n: 
 };
 
 const PRESETS: [string, string, (p: MatrixChartsProps) => MatrixChartDef[]][] = [
-    ["Resumo", "KPI + rosca + barras", p => [
+    ["Resumo", "KPI + rosca + barras", () => [
         { id: newId() + "a", type: "kpi", title: "Total" },
         { id: newId() + "b", type: "donut", title: "Composição", top: 6 },
         { id: newId() + "c", type: "bar", title: "Ranking", top: 10 }

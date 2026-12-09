@@ -273,7 +273,7 @@ const CalendarPicker: React.FC<{
     }, [open]);
     React.useEffect(() => {
         if (viewYear === undefined || !years.includes(viewYear)) setViewYear(selection.years[0] ?? years[0]);
-        // eslint-disable-next-line
+         
     }, [years.join(",")]);
 
     const available = new Set(periods.filter(p => p.year === viewYear && p.month !== undefined).map(p => p.month as number));

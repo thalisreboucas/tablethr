@@ -39,7 +39,7 @@ import {
     TotalsPatch
 } from "../types/financialTypes";
 import { FORMAT_OPTIONS, formatKey } from "../engine/formatter";
-import { SUPPORTED_FUNCTIONS, collectReferences, validateFormula } from "../engine/formulaParser";
+import { PT_FUNCTION_NAMES, SUPPORTED_FUNCTIONS, collectReferences, validateFormula } from "../engine/formulaParser";
 import { cloneSpec, newId, nextCode, normalizeBar, normalizeFrame, normalizeSpec, serializeSpec } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
 import { barClassName, withTransparency } from "../engine/appearance";
@@ -63,6 +63,8 @@ export interface StudioEditorProps {
     draft: FinancialSpec;
     model: ProcessedModel;
     dirty: boolean;
+    /** O modelo salvo não pôde ser lido. */
+    specError?: string;
     statementType: StatementType;
     onStatementTypeChange: (type: StatementType) => void;
     columnOrder: ColumnOrder;
@@ -301,10 +303,14 @@ const BAR_SHAPE_CHOICES: [BarAppearance["shape"], string][] = [
     ["text", "Só texto"]
 ];
 
+/** Linha criada sem fórmula: aceita valores digitados e provisões, como uma conta. */
+const isManualRow = (row?: ProcessedRow): boolean => !!row && row.kind === "calculated" && !(row.formula ?? "").trim();
+
 export const StudioEditor: React.FC<StudioEditorProps> = ({
     draft,
     model,
     dirty,
+    specError,
     statementType,
     onStatementTypeChange,
     columnOrder,
@@ -575,10 +581,17 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                 if (c.label.toLowerCase().includes(q) || c.code.toLowerCase().startsWith(q)) list.push({ label: c.label, insert: wrap(refNameForColumn(c)), hint: `coluna ${c.code}`, replaceFrom: from });
             }
         } else {
-            const m = /([A-Za-z]+)$/.exec(before);
+            const m = /([A-Za-z\u00C0-\u017F]+)$/.exec(before);
             if (m) {
                 const q = m[1].toUpperCase();
                 for (const f of SUPPORTED_FUNCTIONS) if (f.startsWith(q)) list.push({ label: f, insert: `${f}(`, hint: FUNCTION_HINTS[f], replaceFrom: caret - m[1].length });
+                // Nomes em português (SOMA, SE, MÉDIA...): a fórmula aceita os dois.
+                const qn = q.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+                for (const [pt, en] of PT_FUNCTION_NAMES) {
+                    if (pt.normalize("NFD").replace(/[\u0300-\u036f]/g, "").startsWith(qn) && !list.some(x => x.label === pt)) {
+                        list.push({ label: pt, insert: `${pt}(`, hint: FUNCTION_HINTS[en], replaceFrom: caret - m[1].length });
+                    }
+                }
             }
         }
         setSuggestions(list.slice(0, 10));
@@ -742,6 +755,10 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     delete s.rows[row.id];
                     s.order = s.order.filter(id => id !== row.id);
                     s.masterDetail.rowIds = s.masterDetail.rowIds.filter(id => id !== row.id);
+                    // Provisões, observações e cores da linha saem junto (não ficam órfãs no modelo).
+                    s.adjustments = s.adjustments.filter(a => a.rowId !== row.id);
+                    s.notes = s.notes.filter(n => n.rowId !== row.id);
+                    if (s.cellStyles) s.cellStyles = s.cellStyles.filter(c => c.rowId !== row.id);
                 });
                 setSelection(null);
             }
@@ -759,6 +776,8 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     s.calculatedColumns = s.calculatedColumns.filter(c => c.id !== colId);
                     delete s.columnStyles[colId];
                     s.microCharts = s.microCharts.filter(m => m.columnId !== colId);
+                    s.notes = s.notes.filter(n => n.columnId !== colId);
+                    if (s.cellStyles) s.cellStyles = s.cellStyles.filter(c => c.columnId !== colId);
                 });
                 setSelection(null);
             }
@@ -834,7 +853,6 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         e.preventDefault();
         if (!(multi?.type === "row" && multi.ids.includes(row.id))) setMulti(null);
         setSelection({ type: "row", id: row.id });
-        const def = draft.rows[row.id];
         const items: MenuItem[] = [
             { label: "Inserir linha calculada acima", action: () => insertRowAt("calculated", row.id, "above") },
             { label: "Inserir linha calculada abaixo", action: () => insertRowAt("calculated", row.id, "below") },
@@ -943,7 +961,12 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                         />
                     </Prop>
                 ) : null}
-                {row.kind === "calculated" ? <div className="fs-hint">A fórmula fica na barra <b>fx</b> acima da tabela. Clique nas linhas para montá-la.</div> : null}
+                {row.kind === "calculated" ? (
+                    <div className="fs-hint">
+                        A fórmula fica na barra <b>fx</b> acima da tabela. Clique nas linhas para montá-la.
+                        {isManualRow(row) ? <> Sem fórmula, a linha aceita valores: clique numa célula e digite, provisione ou divida um valor entre os meses. Ela entra no próximo total abaixo.</> : null}
+                    </div>
+                ) : null}
                 {row.kind === "calculated" || row.kind === "native" ? (
                     <Prop label="Contas de baixo">
                         <select
@@ -1338,9 +1361,11 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     };
 
     // ---- Provisão / modificação de valor ----
-    const [adjKind, setAdjKind] = React.useState<AdjustmentKind>("set");
+    /** split = dividir um valor total igualmente entre os meses escolhidos (vira provisão em cada mês). */
+    const [adjKind, setAdjKind] = React.useState<AdjustmentKind | "split">("set");
     const [adjValue, setAdjValue] = React.useState("");
-    const [adjScope, setAdjScope] = React.useState<"one" | "forward" | "visible">("one");
+    const [adjScope, setAdjScope] = React.useState<"one" | "forward" | "visible" | "next">("one");
+    const [adjMonths, setAdjMonths] = React.useState("12");
     const [adjNote, setAdjNote] = React.useState("");
 
     const parseNumber = (t: string): number | undefined => {
@@ -1356,28 +1381,42 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         return isFinite(n) ? n : undefined;
     };
 
+    /** Meses que recebem o ajuste, a partir da célula clicada. */
+    const adjTargets = (col: ColumnModel): string[] => {
+        const sameMeasure = (c: ColumnModel): boolean => c.kind === "data" && !c.derived && !c.isSubtotal && c.valueSourceIndex === col.valueSourceIndex;
+        if (adjScope === "visible") return model.columns.filter(sameMeasure).map(c => c.id);
+        if (adjScope === "forward" || adjScope === "next") {
+            const chrono = model.allColumns.filter(sameMeasure);
+            const at = Math.max(0, chrono.findIndex(c => c.id === col.id));
+            const n = adjScope === "next" ? Math.max(1, Math.floor(parseNumber(adjMonths) ?? 1)) : chrono.length;
+            return chrono.slice(at, at + n).map(c => c.id);
+        }
+        return [col.id];
+    };
+
     const applyAdjustment = (row: ProcessedRow, col: ColumnModel): void => {
         let v = parseNumber(adjValue);
         if (v === undefined) return;
         // O usuário digita no sinal que vê; com "inverter só na exibição" voltamos ao sinal do dado.
         if (adjKind !== "pct" && row.style.signFlip === "display") v = -v;
-        const sameMeasure = (c: ColumnModel): boolean => c.kind === "data" && !c.derived && !c.isSubtotal && c.valueSourceIndex === col.valueSourceIndex;
-        let targets: string[] = [col.id];
-        if (adjScope === "visible") targets = model.columns.filter(sameMeasure).map(c => c.id);
-        else if (adjScope === "forward") {
-            const chrono = model.allColumns.filter(sameMeasure);
-            const at = chrono.findIndex(c => c.id === col.id);
-            targets = chrono.slice(Math.max(0, at)).map(c => c.id);
+        const targets = adjTargets(col);
+        if (!targets.length) return;
+        // Dividir: valor total em partes iguais (centavos que sobram vão para o último mês).
+        const values: number[] = targets.map(() => v as number);
+        if (adjKind === "split") {
+            const part = Math.round(((v as number) / targets.length) * 100) / 100;
+            values.fill(part);
+            values[values.length - 1] = Math.round(((v as number) - part * (targets.length - 1)) * 100) / 100;
         }
         update(s => {
             const others = s.adjustments.filter(a => !(a.rowId === row.id && targets.includes(a.columnId)));
-            const added: Adjustment[] = targets.map(t => ({
+            const added: Adjustment[] = targets.map((t, i) => ({
                 id: newId("adj"),
                 rowId: row.id,
                 columnId: t,
-                kind: adjKind,
-                value: v as number,
-                ...(adjNote.trim() ? { note: adjNote.trim() } : {})
+                kind: adjKind === "split" ? "add" : adjKind,
+                value: values[i],
+                ...(adjNote.trim() ? { note: adjNote.trim() } : adjKind === "split" ? { note: `dividido em ${targets.length}` } : {})
             }));
             s.adjustments = [...others, ...added];
         });
@@ -1401,7 +1440,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     editRef.current = editCell;
 
     const isEditableCell = (row?: ProcessedRow, col?: ColumnModel): boolean =>
-        !!row && !!col && row.kind === "native" && col.kind === "data" && !col.derived && !col.isSubtotal;
+        !!row && !!col && (row.kind === "native" || isManualRow(row)) && col.kind === "data" && !col.derived && !col.isSubtotal;
 
     /** Troca o valor de uma célula (o usuário digita no sinal que vê). */
     const setCellValue = (row: ProcessedRow, col: ColumnModel, value: number): void => {
@@ -1643,8 +1682,16 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     /** Contas pai + totalizadores "(=)" que recebem o ajuste desta linha. */
     const affectedBy = (row: ProcessedRow): string[] => {
         const out: string[] = [];
+        if (isManualRow(row)) {
+            // Linha manual: entra no primeiro total "(=)" abaixo dela (e nos que partem dele).
+            if (draft.rows[row.id]?.informative) return out;
+            const totIds = new Set((model.totalizers ?? []).map(t => t.id));
+            const at = model.rows.findIndex(r => r.id === row.id);
+            const first = model.rows.slice(at + 1).find(r => totIds.has(r.id));
+            if (first) out.push(first.id);
+        }
         let p = row.parentId;
-        let top = row.id;
+        let top = out[0] ?? row.id;
         while (p) {
             out.push(p);
             top = p;
@@ -1714,9 +1761,10 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     </div>
                 </Prop>
                 <div className="fs-sep-line" />
-                {row.kind !== "native" ? (
+                {row.kind !== "native" && !isManualRow(row) ? (
                     <div className="fs-hint">
                         Linha calculada: o valor vem da fórmula. Ajuste as contas que ela usa e ela recalcula sozinha.
+                        Para digitar valores nesta linha, apague a fórmula na barra <b>fx</b>.
                     </div>
                 ) : (
                     <>
@@ -1734,9 +1782,20 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 <button type="button" className={adjKind === "pct" ? "active" : ""} onClick={() => setAdjKind("pct")}>
                                     Ajustar %
                                 </button>
+                                <button
+                                    type="button"
+                                    className={adjKind === "split" ? "active" : ""}
+                                    title="Divide um valor total em partes iguais entre os meses escolhidos (ex.: 13º de 120.000 em 12 meses)"
+                                    onClick={() => {
+                                        setAdjKind("split");
+                                        if (adjScope === "one") setAdjScope("next");
+                                    }}
+                                >
+                                    Dividir (÷)
+                                </button>
                             </div>
                         </Prop>
-                        <Prop label={adjKind === "pct" ? "Percentual (ex.: 10 ou -5)" : adjKind === "set" ? "Novo valor" : "Valor da provisão (ex.: 15000 ou -2000)"}>
+                        <Prop label={adjKind === "pct" ? "Percentual (ex.: 10 ou -5)" : adjKind === "set" ? "Novo valor" : adjKind === "split" ? "Valor total a dividir (ex.: 120000)" : "Valor da provisão (ex.: 15000 ou -2000)"}>
                             <input
                                 className="fs-input"
                                 value={adjValue}
@@ -1746,12 +1805,27 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             />
                         </Prop>
                         <Prop label="Aplicar em">
-                            <select className="fs-input" value={adjScope} onChange={e => setAdjScope(e.target.value as "one" | "forward" | "visible")}>
+                            <select className="fs-input" value={adjScope} onChange={e => setAdjScope(e.target.value as "one" | "forward" | "visible" | "next")}>
                                 <option value="one">Só este mês</option>
+                                <option value="next">Os próximos N meses (a partir deste)</option>
                                 <option value="forward">Este mês em diante</option>
                                 <option value="visible">Todos os meses visíveis</option>
                             </select>
                         </Prop>
+                        {adjScope === "next" ? (
+                            <Prop label="Quantos meses">
+                                <input className="fs-input" value={adjMonths} placeholder="12" onChange={e => setAdjMonths(e.target.value)} />
+                            </Prop>
+                        ) : null}
+                        {adjKind === "split" && parseNumber(adjValue) !== undefined ? (
+                            <div className="fs-hint" style={{ marginBottom: 8 }}>
+                                {(() => {
+                                    const n = adjTargets(col).length;
+                                    const part = (parseNumber(adjValue) as number) / Math.max(1, n);
+                                    return `${part.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} por mês em ${n} ${n === 1 ? "mês" : "meses"} (somado ao valor de cada mês).`;
+                                })()}
+                            </div>
+                        ) : null}
                         <Prop label="Observação (opcional)">
                             <input className="fs-input" value={adjNote} placeholder="ex.: provisão 13º" onChange={e => setAdjNote(e.target.value)} />
                         </Prop>
@@ -1797,8 +1871,14 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     const bar: BarAppearance = draft.theme.bar ?? {};
     const frame: FrameAppearance = draft.theme.frame ?? {};
     /** Uma opção do painel de formatação, com o controle certo para o tipo. */
+    const settingTimer = React.useRef<number | undefined>(undefined);
     const renderSetting = (card: SettingCard, sl: SettingSlice): React.ReactNode => {
         const set = (v: string | number | boolean): void => onSetting?.(card.name, sl.name, sl.kind, v);
+        // Seletor de cor dispara a cada movimento do arraste: grava só quando para (cada gravação recarrega o visual).
+        const setSoon = (v: string): void => {
+            window.clearTimeout(settingTimer.current);
+            settingTimer.current = window.setTimeout(() => set(v), 250);
+        };
         switch (sl.kind) {
             case "toggle":
                 return (
@@ -1824,7 +1904,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             case "color":
                 return (
                     <Prop key={sl.name} label={sl.displayName}>
-                        <SwatchPicker title={sl.displayName} value={String(sl.value)} fallback={String(sl.value)} onChange={v => v && set(v)} />
+                        <SwatchPicker title={sl.displayName} value={String(sl.value)} fallback={String(sl.value)} onChange={v => v && setSoon(v)} />
                     </Prop>
                 );
             case "number":
@@ -2397,6 +2477,12 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
 
     return (
         <div className="fs-studio fs-studio-light" ref={rootRef} onClick={() => menu && setMenu(null)}>
+            {specError ? (
+                <div className="fs-spec-error" role="alert" title={specError}>
+                    <b>O modelo salvo neste visual não pôde ser lido</b> e a tabela abriu sem linhas criadas, fórmulas e provisões.
+                    Se salvar agora, o texto original fica guardado como cópia de segurança (propriedade <code>specBackup</code>) para recuperação.
+                </div>
+            ) : null}
             {/* Cabeçalho */}
             <div className="fs-sh">
                 <div className="fs-sh-title">

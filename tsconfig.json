@@ -16,7 +16,8 @@
         "strict": true,
         "esModuleInterop": true,
         "skipLibCheck": true,
-        "noImplicitAny": true
+        "noImplicitAny": true,
+        "noUnusedLocals": true
     },
     "files": [
         "./src/visual.ts"

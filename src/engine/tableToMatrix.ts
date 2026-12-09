@@ -66,7 +66,7 @@ export function tableToMatrix(dv: DataView): DataView {
             colPaths.push(path);
         }
     }
-    const colOrder = colPaths.map((p, i) => i).sort((a, b) => {
+    const colOrder = colPaths.map((_, i) => i).sort((a, b) => {
         for (let l = 0; l < colCols.length; l++) {
             const d = compareValues(colPaths[a][l], colPaths[b][l]);
             if (d) return d;

@@ -86,7 +86,6 @@ html, body { margin: 0; padding: 0; }
     &.active, &.active:hover { background: @black; color: @white; }
     &:disabled { color: @g30; cursor: default; }
 }
-.fs-period-quick { display: inline-flex; gap: 4px; }
 .fs-chip {
     padding: 2px 10px;
     border: 1px solid @g30;
@@ -148,38 +147,12 @@ html, body { margin: 0; padding: 0; }
     overflow: hidden;
     box-shadow: 0 12px 40px fade(@black, 35%);
 }
-.fs-type-select {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-right: 8px;
-    font-size: 11px;
-    color: fade(@white, 75%);
-    select {
-        padding: 2px 6px;
-        border: 1px solid fade(@white, 50%);
-        border-radius: @radius;
-        background: @black;
-        color: @white;
-        font-family: @font;
-        font-size: 11.5px;
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Barra superior (modo edição do relatório)
 // ---------------------------------------------------------------------------
 
-.fs-topbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
-    border-bottom: 1px solid @g30;
-    flex: 0 0 auto;
-}
 
-.fs-open-studio .fs-fx { margin-right: 4px; }
 
 // ---------------------------------------------------------------------------
 // GRADE
@@ -338,7 +311,6 @@ html, body { margin: 0; padding: 0; }
     vertical-align: middle;
 }
 
-.fs-code-head { border-color: fade(@white, 50%); color: inherit; background: transparent; }
 
 .fs-fx {
     display: inline-block;
@@ -544,34 +516,7 @@ html, body { margin: 0; padding: 0; }
     background: @white;
 }
 
-.fs-studio-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 10px;
-    background: @black;
-    color: @white;
-    flex: 0 0 auto;
-}
-.fs-root .fs-studio-header {
-    .btn-outline-secondary { background: transparent; color: @white; border-color: fade(@white, 50%); &:hover:not(:disabled) { background: @white; color: @black; } }
-    .btn-primary { background: @white; color: @black; border-color: @white; &:hover:not(:disabled) { background: @g20; } }
-}
 
-.fs-studio-title { display: flex; align-items: center; font-weight: 700; font-size: 13px; }
-.fs-logo {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    margin-right: 8px;
-    border: 2px solid @white;
-    border-radius: 50%;
-    font-size: 9px;
-}
-.fs-studio-actions { display: flex; gap: 6px; }
-.fs-studio-alert { margin: 0; border-radius: 0; padding: 4px 10px; }
 
 .fs-split {
     flex: 1 1 auto;
@@ -588,73 +533,18 @@ html, body { margin: 0; padding: 0; }
     position: relative;
 }
 
-.fs-preview-label {
-    flex: 0 0 auto;
-    padding: 4px 8px;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-    color: @g60;
-    border-bottom: 1px solid @g30;
-}
 
 .fs-split-left .fs-grid { position: relative; }
 
-.fs-split-right {
-    flex: 0 0 42%;
-    min-width: 320px;
-    max-width: 560px;
-    display: flex;
-    flex-direction: column;
-    background: @g05;
-}
-
-.fs-tab-body {
-    flex: 1 1 auto;
-    overflow-y: auto;
-    padding: 10px;
-}
 
 
 
-.fs-func-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 
-.fs-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 
-.fs-card { margin-bottom: 10px; }
 
-.fs-section-title {
-    margin: 12px 0 6px;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-    color: @g80;
-    border-bottom: 1px solid @g30;
-    padding-bottom: 3px;
-}
 
-.fs-outline {
-    border: 1px solid @g30;
-    border-radius: @radius;
-    background: @white;
-    max-height: 320px;
-    overflow-y: auto;
-}
 
-.fs-outline-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 6px;
-    border-bottom: 1px solid @g10;
-    cursor: pointer;
-    font-size: 12px;
-    &:hover { background: @g05; }
-    &.active { background: @black; color: @white; .fs-code { background: @white; color: @black; } }
-    &.is-hidden { opacity: .45; }
-    &.dragging { opacity: .3; }
-}
+
 
 .fs-section-row { display: flex; justify-content: space-between; align-items: center; .btn-link { font-size: 10px; text-transform: none; letter-spacing: 0; } }
 .fs-remove {
@@ -671,27 +561,16 @@ html, body { margin: 0; padding: 0; }
     cursor: pointer;
     &:hover { background: @black; color: @white; }
 }
-.fs-outline-item.active .fs-remove { color: @white; &:hover { background: @white; color: @black; } }
 .fs-drag { cursor: grab; color: @g50; font-size: 10px; letter-spacing: -2px; }
-.fs-outline-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fs-eye { color: inherit !important; text-decoration: none; }
 
-.fs-help { ul { padding-left: 16px; margin: 0; line-height: 1.7; } code { font-family: @mono; background: @g10; padding: 0 3px; } }
 
-.fs-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .fs-root .btn.fs-preset-btn {
     border: 1px solid @g30;
     background: @white;
     color: @black;
     &.active { outline: 2px solid @black; outline-offset: 1px; }
 }
-.fs-root .btn.fs-preset-demo-subtotal { font-weight: 600; border-top: 2px solid @black; }
-.fs-root .btn.fs-preset-demo-kpi { font-weight: 700; background: #EDEDED; border-top: 2px solid @black; border-bottom: 2px solid @black; }
-.fs-root .btn.fs-preset-demo-total { font-weight: 700; border-bottom: 4px double @black; }
-.fs-root .btn.fs-preset-demo-section { font-weight: 700; text-transform: uppercase; font-size: 10px; }
 
-.fs-chart-types { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.fs-checklist { max-height: 160px; overflow-y: auto; border: 1px solid @g30; border-radius: @radius; padding: 4px 8px; background: @white; }
 
 .fs-json { display: flex; flex-direction: column; height: 100%; }
 .fs-json-editor {
@@ -1466,7 +1345,6 @@ html, body { margin: 0; padding: 0; }
 
 // ---- Filtro de período: estilos e lista suspensa ----
 .fs-period-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: @g60; }
-.fs-period-quick { flex-wrap: wrap; }
 
 // Lista suspensa
 .fs-dd { position: relative; display: inline-flex; align-items: center; gap: 6px; }
@@ -1518,7 +1396,6 @@ html, body { margin: 0; padding: 0; }
 }
 .fs-dd-all { border-bottom: 1px solid @g20; margin-bottom: 2px; font-weight: 600; }
 
-.fs-dd-select.active { border-color: @black; background: @black; color: @white; }
 .fs-period { flex-wrap: wrap; row-gap: 6px; }
 
 // Atalhos de período: mesmo visual dos grupos de ano/mês
@@ -2771,7 +2648,6 @@ body.mx-resizing, body.mx-resizing * { cursor: col-resize !important; user-selec
 }
 // Fundo personalizado do visual: as faixas da barra não pintam branco por cima.
 .fs-root.fs-frame-custom .fs-topline { background: var(--b-bar); }
-.fs-seg.fs-seg-wrap { flex-wrap: wrap; }
 
 // ---------------------------------------------------------------------------
 // Editar › 🎨 Aparência: miniaturas, amostras de cor e prévia
@@ -2939,7 +2815,6 @@ body.mx-resizing, body.mx-resizing * { cursor: col-resize !important; user-selec
 .fs-search-hidden { display: none !important; }
 .fs-search-results .fs-search-card { margin: 10px 0 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #8A8C93; }
 .fs-search-none { padding: 12px 4px; color: #8A8C93; font-size: 12px; }
-.fs-search-hit { background: #FFF1E8; border-radius: 3px; }
 .mx-svg { display: block; flex: none; }
 .mx-b-fields { gap: 5px; }
 @media (max-width: 760px) {
@@ -3111,4 +2986,63 @@ body.mx-resizing, body.mx-resizing * { cursor: col-resize !important; user-selec
     .fs-props-search { position: sticky; top: 0; margin: 0 -14px 12px; padding: 12px 14px 10px; }
     .fs-ap-btn.active, .fs-ap-btn.active:hover:not(:disabled) { background: #111111; border-color: #111111; color: #FFFFFF; }
     .fs-props.fs-props-ap { flex-basis: 380px; max-width: 400px; }
+}
+
+/* ---- Carregamento: esqueleto (troca de página) e barrinha de atualização ---- */
+.fs-skel {
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 12px;
+    background: #FFFFFF;
+    overflow: hidden;
+    pointer-events: none;
+    transition: opacity .2s ease;
+    &.fs-skel-out { opacity: 0; }
+}
+.fs-skel-bar { display: flex; gap: 6px; margin-bottom: 6px; }
+.fs-skel-pill { height: 22px; border-radius: 999px; }
+.fs-skel-row { display: flex; gap: 14px; align-items: center; height: 18px; }
+.fs-skel-head { height: 22px; margin-bottom: 2px; }
+.fs-skel-cell { flex: 1; height: 10px; border-radius: 4px; }
+.fs-skel-label { flex: 0 0 auto; width: 28%; }
+.fs-skel-head .fs-skel-cell { height: 12px; }
+.fs-skel-total .fs-skel-cell { height: 12px; }
+.fs-skel-pill, .fs-skel-cell {
+    background: linear-gradient(90deg, #EEF0F3 0%, #F7F8FA 40%, #EEF0F3 80%);
+    background-size: 300% 100%;
+    animation: fsSkelShine 1.3s ease-in-out infinite;
+}
+.fs-skel-head .fs-skel-cell, .fs-skel-total .fs-skel-cell {
+    background: linear-gradient(90deg, #E2E5EA 0%, #EEF0F3 40%, #E2E5EA 80%);
+    background-size: 300% 100%;
+}
+@keyframes fsSkelShine { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .fs-skel-pill, .fs-skel-cell, .fs-refresh-bar { animation: none; } }
+
+.fs-refresh-bar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    z-index: 60;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, #3C58B4, transparent);
+    background-size: 40% 100%;
+    background-repeat: no-repeat;
+    animation: fsLoadBar 1.1s ease-in-out infinite;
+}
+
+.fs-spec-error {
+    margin: 8px 12px 0;
+    padding: 8px 12px;
+    border-left: 3px solid #FF5B00;
+    border-radius: 4px;
+    background: #FFF1E8;
+    color: #05244F;
+    font-size: 12px;
+    line-height: 1.45;
+    code { font-size: 11px; }
 }

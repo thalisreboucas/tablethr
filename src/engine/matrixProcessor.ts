@@ -476,7 +476,7 @@ export function applyCodeHierarchy(
 
 export function mergeOrder(nativeIds: string[], spec: FinancialSpec): string[] {
     const nativeSet = new Set(nativeIds);
-    const result = spec.order.filter(id => nativeSet.has(id) || (spec.rows[id] && spec.rows[id].kind !== "native"));
+    const result = [...new Set(spec.order)].filter(id => nativeSet.has(id) || (spec.rows[id] && spec.rows[id].kind !== "native"));
     const present = new Set(result);
     // Nenhuma nativa posicionada ainda (caso comum, ex.: listas grandes): ficam em bloco, na ordem.
     const noneYet = !nativeIds.some(id => present.has(id));
@@ -569,6 +569,8 @@ export interface Totalizer {
     /** sum: soma das linhas de origem · running: anterior + origem (acumulado). */
     kind: "sum" | "running";
     sources: string[];
+    /** Sinal de cada origem na soma (+1/-1). Vazio = todas somam. */
+    signs?: number[];
 }
 
 /**
@@ -577,7 +579,7 @@ export interface Totalizer {
  * Só aceita a relação se ela bater em todos os meses com valor.
  */
 export function inferTotalizers(natives: NativeRow[], dataCols: DataColumnInfo[]): Totalizer[] {
-    const top = natives.filter(n => n.depth === 0 && n.id !== TOTAL_ROW_ID && n.hasValues);
+    const top = natives.filter(n => n.depth === 0 && n.id !== TOTAL_ROW_ID && n.hasValues && !n.manual);
     const nCols = dataCols.length;
     const groups = new Map<number, number[]>();
     dataCols.forEach((dc, i) => {
@@ -587,19 +589,43 @@ export function inferTotalizers(natives: NativeRow[], dataCols: DataColumnInfo[]
         groups.set(dc.valueSourceIndex, g);
     });
     const near = (a: number, b: number): boolean => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.002);
+    // Com uma origem só (B = A) ou um período só, os números sozinhos enganam: aí o nome precisa
+    // parecer de total ("(=)", Total, Resultado, Lucro, Margem, EBITDA, Saldo, Líquido...).
+    const periodCols = dataCols.filter(dc => !dc.isSubtotal).length;
+    const looksTotal = (t: NativeRow): boolean =>
+        /^\s*(\(\s*=\s*\)|=)|total|resultado|lucro|preju|margem|ebitda|\bebit\b|saldo|l[ií]quid|gera[cç][aã]o de caixa|fluxo/i.test(t.label);
     const v = (n: NativeRow, c: number): number => n.values[c] ?? 0;
 
-    const matchSum = (t: NativeRow, src: NativeRow[]): boolean => {
-        if (!src.length) return false;
+    const matchSigned = (t: NativeRow, src: NativeRow[], signs: number[]): boolean => {
+        const weak = src.length === 1 || periodCols < 2;
+        if (weak && !looksTotal(t)) return false;
+        const need = Math.min(2, periodCols);
         let checked = 0;
         for (let c = 0; c < nCols; c++) {
             if (dataCols[c].isSubtotal) continue;
             const target = v(t, c);
-            const sum = src.reduce((acc, r) => acc + v(r, c), 0);
+            let sum = 0;
+            src.forEach((r, k) => (sum += signs[k] * v(r, c)));
             if (!near(sum, target)) return false;
             if (target !== 0) checked++;
         }
-        return checked >= 2;
+        return checked >= need && checked > 0;
+    };
+    const matchSum = (t: NativeRow, src: NativeRow[]): boolean => !!src.length && matchSigned(t, src, src.map(() => 1));
+    /**
+     * Soma com sinais: aceita totais do tipo A − B (ex.: Receita Líquida = Receita Bruta − Deduções
+     * quando as deduções vêm positivas). Tenta primeiro tudo somando; o 1º termo sempre soma.
+     */
+    const matchSignedAny = (t: NativeRow, src: NativeRow[]): number[] | null => {
+        if (!src.length) return null;
+        const all = src.map(() => 1);
+        if (matchSigned(t, src, all)) return all;
+        if (src.length > 12) return null;
+        for (let mask = 1; mask < 1 << (src.length - 1); mask++) {
+            const signs = src.map((_, k) => (k > 0 && mask & (1 << (k - 1)) ? -1 : 1));
+            if (matchSigned(t, src, signs)) return signs;
+        }
+        return null;
     };
     const matchRunning = (t: NativeRow, x: NativeRow): boolean => {
         let checked = 0;
@@ -619,14 +645,28 @@ export function inferTotalizers(natives: NativeRow[], dataCols: DataColumnInfo[]
     top.forEach((t, i) => {
         // 1) Soma do bloco de linhas acima (desde o último totalizador).
         const block = top.slice(blockStart, i).filter(r => !isTot.has(r.id));
-        if (block.length && matchSum(t, block)) {
-            result.push({ id: t.id, kind: "sum", sources: block.map(r => r.id) });
+        const blockSigns = matchSignedAny(t, block);
+        if (blockSigns) {
+            result.push({ id: t.id, kind: "sum", sources: block.map(r => r.id), signs: blockSigns });
             isTot.add(t.id);
             blockStart = i + 1;
             return;
         }
-        // 2) Soma dos últimos totalizadores (ex.: Resultado = Operação + Investimento + Financiamento).
         const prevTots = top.slice(0, i).filter(r => isTot.has(r.id));
+        // 1b) Último totalizador ± linhas do bloco (ex.: Lucro Bruto = Receita Líquida − CMV;
+        //     EBITDA = Lucro Bruto − Despesas). É o caso comum da DRE em cascata.
+        const lastTot = prevTots[prevTots.length - 1];
+        if (lastTot && block.length) {
+            const src = [lastTot, ...block];
+            const signs = matchSignedAny(t, src);
+            if (signs) {
+                result.push({ id: t.id, kind: "sum", sources: src.map(r => r.id), signs });
+                isTot.add(t.id);
+                blockStart = i + 1;
+                return;
+            }
+        }
+        // 2) Soma dos últimos totalizadores (ex.: Resultado = Operação + Investimento + Financiamento).
         for (let k = prevTots.length; k >= 2; k--) {
             const src = prevTots.slice(prevTots.length - k);
             if (matchSum(t, src)) {
@@ -724,6 +764,15 @@ export function processMatrix(
         const colIdx = new Map(ids.map((id, i) => [id, i]));
         natives = natives.map(n => ({ ...n, values: n.values.slice() }));
         const byIdN = new Map(natives.map(n => [n.id, n]));
+        // Linhas criadas sem fórmula ("Nova linha"): recebem os valores digitados/provisionados.
+        // Entram como linhas auxiliares (manual) só para passar pelas mesmas etapas das colunas.
+        const adjustedRowIds = new Set(adjustments.map(a => a.rowId));
+        for (const def of Object.values(spec.rows)) {
+            if (def.kind !== "calculated" || (def.formula ?? "").trim() || !adjustedRowIds.has(def.id) || byIdN.has(def.id)) continue;
+            const m: NativeRow = { id: def.id, label: def.label ?? "", depth: 0, hasChildren: false, values: new Array<number | null>(dataCols.length).fill(null), hasValues: false, manual: true };
+            natives.push(m);
+            byIdN.set(m.id, m);
+        }
         natives.forEach(n => originals.set(n.id, n.values.slice()));
         const mark = (rowId: string, ci: number): void => {
             const set = adjustedCells.get(rowId) ?? new Set<number>();
@@ -740,6 +789,15 @@ export function processMatrix(
             row.values[ci] = after;
             row.hasValues = true;
             mark(row.id, ci);
+            // Linha manual: o valor sobe para o próximo total "(=)" logo abaixo (mais adiante).
+            if (row.manual) {
+                const total = spec.rows[row.id]?.informative ? undefined : byIdN.get(TOTAL_ROW_ID);
+                if (total) {
+                    total.values[ci] = (total.values[ci] ?? 0) + delta;
+                    mark(TOTAL_ROW_ID, ci);
+                }
+                continue;
+            }
             // Contas totalizadoras: pais e total geral recebem a mesma diferença.
             let p = row.parentId;
             while (p) {
@@ -771,12 +829,32 @@ export function processMatrix(
             g.push(i);
             colGroups.set(dc.valueSourceIndex, g);
         });
-        for (const tot of inferTotalizers(origNatives, dataCols)) {
+        const tots = inferTotalizers(origNatives, dataCols);
+        // Cada linha manual entra no primeiro total "(=)" que aparece abaixo dela na tabela;
+        // os totais seguintes, que partem dele, recebem a diferença em cascata.
+        const manualInto = new Map<string, string[]>();
+        {
+            const totIds = new Set(tots.map(t => t.id));
+            const ord = mergeOrder(natives.filter(n => !n.manual).map(n => n.id), spec);
+            natives.forEach(n => {
+                if (!n.manual || spec.rows[n.id]?.informative) return;
+                const at = ord.indexOf(n.id);
+                if (at < 0) return;
+                const hit = ord.slice(at + 1).find(id => totIds.has(id));
+                if (!hit) return;
+                manualInto.set(hit, [...(manualInto.get(hit) ?? []), n.id]);
+            });
+        }
+        for (const tot of tots) {
             const t = byIdN.get(tot.id);
             if (!t) continue;
             const d = new Array<number>(dataCols.length).fill(0);
+            (manualInto.get(tot.id) ?? []).forEach(mid => deltaOf(mid).forEach((x, c) => (d[c] += x)));
             if (tot.kind === "sum") {
-                tot.sources.forEach(src => deltaOf(src).forEach((x, c) => (d[c] += x)));
+                tot.sources.forEach((src, k) => {
+                    const sg = tot.signs?.[k] ?? 1;
+                    deltaOf(src).forEach((x, c) => (d[c] += sg * x));
+                });
             } else {
                 const dx = deltaOf(tot.sources[0]);
                 for (const idx of colGroups.values()) {
@@ -907,7 +985,7 @@ export function processMatrix(
 
     // Matriz simples: se o Power BI não mandar a linha Total (subtotais desligados), soma as contas do 1º nível.
     if (isMatrix && options.showGrandTotal !== false && !natives.some(n => n.id === TOTAL_ROW_ID)) {
-        const top = natives.filter(n => n.depth === 0 && n.hasValues);
+        const top = natives.filter(n => n.depth === 0 && n.hasValues && !n.manual);
         if (top.length) {
             const values = dataCols.map((_, c) => {
                 let sum = 0;
@@ -925,13 +1003,9 @@ export function processMatrix(
         }
     }
     if (options.showGrandTotal === false) natives = natives.filter(n => n.id !== TOTAL_ROW_ID);
-    const runningIds = new Set(
-        isMatrix
-            ? []
-            : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols)
-                  .filter(t => t.kind === "running")
-                  .map(t => t.id)
-    );
+    // Totais "(=)" descobertos pelos números originais: calculados uma vez e reaproveitados abaixo.
+    const finalTotalizers = isMatrix ? [] : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols);
+    const runningIds = new Set(finalTotalizers.filter(t => t.kind === "running").map(t => t.id));
     monthlyRunning.forEach(id => runningIds.add(id));
 
     // ---- Mês anterior para a AH (medida opcional) ----
@@ -994,6 +1068,9 @@ export function processMatrix(
         }
     }
 
+    // Linhas manuais saem da lista de contas: viram linhas criadas com valores próprios.
+    const manualById = new Map(natives.filter(n => n.manual).map(n => [n.id, n]));
+    natives = natives.filter(n => !n.manual);
     const nativeById = new Map(natives.map(n => [n.id, n]));
 
     // ---- Colunas de dados ----
@@ -1213,7 +1290,7 @@ export function processMatrix(
     );
 
     const engineRows: EngineRow[] = [];
-    const rowMeta: { def?: RowDefinition; native?: NativeRow; id: string }[] = [];
+    const rowMeta: { def?: RowDefinition; native?: NativeRow; manual?: NativeRow; id: string }[] = [];
     let nativeCounter = 0;
     const nativeCodes = new Map<string, string>();
     natives.forEach(n => nativeCodes.set(n.id, `R${++nativeCounter}`));
@@ -1221,18 +1298,20 @@ export function processMatrix(
     for (const id of order) {
         const def = spec.rows[id];
         const native = nativeById.get(id);
+        const manual = native ? undefined : manualById.get(id);
         if (!native && (!def || def.kind === "native")) continue;
         const kind = native ? "native" : def!.kind;
         const labels: string[] = [];
         if (def?.label) labels.push(def.label);
         if (native) labels.push(native.label);
         let base: (number | null)[] = [];
-        if (native) {
-            base = native.values.slice();
+        const baseRow = native ?? manual;
+        if (baseRow) {
+            base = baseRow.values.slice();
             // Acumulados (ex.: Fluxo de Caixa Acumulado) fecham no último período, como saldo.
             const rowMode = def?.style?.totalMode ?? (totalMode === "last" || runningIds.has(id) ? "last" : "sum");
             totalSources.forEach((src, ti) => {
-                const vals = src.map(ci => native.values[ci] ?? null);
+                const vals = src.map(ci => baseRow.values[ci] ?? null);
                 const bal = balanceSums.get(id);
                 const pct = columns[ti].measureFormat?.type === "percent";
                 if (pct && (rowMode === "sum" || averageCols.has(ti))) {
@@ -1256,7 +1335,7 @@ export function processMatrix(
             base,
             informative: def?.informative === true
         });
-        rowMeta.push({ def, native, id });
+        rowMeta.push({ def, native, manual, id });
     }
 
     const evaluator = new GridEvaluator(engineRows, columns);
@@ -1627,9 +1706,7 @@ export function processMatrix(
     const showAs = options.showAs && options.showAs !== "value" ? options.showAs : null;
     const showAsPct = showAs === "pctTotal" || showAs === "pctRow" || showAs === "pctCol" || showAs === "pctParent";
     const totalRowIndex = engineRows.findIndex((_, i) => rowMeta[i].native?.id === TOTAL_ROW_ID);
-    const sumTotalizers = new Set(
-        isMatrix ? [] : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols).map(t => t.id)
-    );
+    const sumTotalizers = new Set(finalTotalizers.map(t => t.id));
     const indexByRowId = new Map(engineRows.map((er, i) => [er.id, i]));
     const measureColsCache = new Map<number, number[]>();
     const measureCols = (vsi: number): number[] => {
@@ -1830,11 +1907,12 @@ export function processMatrix(
                 if (paint.bold) cell.bold = true;
             }
             // Marca * nas células provisionadas/modificadas (e nos totais afetados).
-            if (native && col.kind === "data" && !col.derived) {
+            const adjSrc = native ?? rowMeta[ri].manual;
+            if (adjSrc && col.kind === "data" && !col.derived) {
                 const di = dataColIndex.get(col.id);
-                if (di !== undefined && adjustedCells.get(native.id)?.has(di)) {
+                if (di !== undefined && adjustedCells.get(adjSrc.id)?.has(di)) {
                     cell.adjusted = true;
-                    const orig = originals.get(native.id)?.[di] ?? null;
+                    const orig = originals.get(adjSrc.id)?.[di] ?? null;
                     cell.original = orig === null ? null : style.signFlip === "display" ? -orig : orig;
                 }
             }
@@ -1942,7 +2020,7 @@ export function processMatrix(
         showAs: options.showAs && options.showAs !== "value" ? options.showAs : undefined,
         stacked,
         hasAdjustments: adjustments.length > 0,
-        totalizers: isMatrix ? [] : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols),
+        totalizers: finalTotalizers,
         stackedCount: stacked && analysis ? [analysis.vertical, analysis.horizontal, analysis.yoy].filter(Boolean).length : 0,
         levelCount: natives.reduce((m, n) => (n.id === TOTAL_ROW_ID ? m : Math.max(m, n.depth + 1)), 0)
     };

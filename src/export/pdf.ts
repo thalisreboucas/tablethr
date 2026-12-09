@@ -77,7 +77,7 @@ export function buildPdf(t: ExportTable): Uint8Array {
     for (const block of blocks) {
         const xs: number[] = [];
         let x = MARGIN;
-        block.forEach((ci, k) => {
+        block.forEach((_, k) => {
             xs.push(x);
             x += k === 0 ? firstW : otherW;
         });

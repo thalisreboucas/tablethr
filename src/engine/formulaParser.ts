@@ -8,6 +8,9 @@
  *   =IF([Actual] > [Budget], 1, 0)
  *   =DIVIDE([Actual] - [Budget], ABS([Budget]), 0)
  * Separador de argumentos: vírgula ou ponto e vírgula.
+ * Padrão brasileiro também vale: =SE([Receita] > 0; [Lucro] / [Receita]; 0) e 1,5 como decimal
+ * (a vírgula é decimal quando a fórmula usa ";" ou fora de parênteses).
+ * Funções em português: SOMA, MÉDIA, MÍNIMO, MÁXIMO, ARRED, SE, SEERRO, E, OU, NÃO, DIVIDIR, ANTERIOR.
  */
 
 import { FormulaErrorCode } from "../types/financialTypes";
@@ -21,7 +24,6 @@ export interface FormulaError {
 }
 
 export type ScalarValue = number | boolean | null | FormulaError;
-export type EvalValue = ScalarValue | ScalarValue[];
 
 export function isError(v: unknown): v is FormulaError {
     return typeof v === "object" && v !== null && !Array.isArray(v) && "error" in (v as object);
@@ -61,10 +63,36 @@ export class FormulaSyntaxError extends Error {
 
 const OPERATORS = ["<=", ">=", "<>", "+", "-", "*", "/", "^", "=", "<", ">", "&"];
 
+/** Nomes em português (como no Excel em pt-BR) → nome interno. Chave sem acento. */
+const PT_FUNCTIONS: Record<string, string> = {
+    SOMA: "SUM",
+    MEDIA: "AVERAGE",
+    MINIMO: "MIN",
+    MAXIMO: "MAX",
+    ARRED: "ROUND",
+    ARREDONDAR: "ROUND",
+    SE: "IF",
+    SEERRO: "IFERROR",
+    E: "AND",
+    OU: "OR",
+    NAO: "NOT",
+    DIVIDIR: "DIVIDE",
+    ANTERIOR: "PREV"
+};
+/** Nomes em português para o autocompletar (como aparecem para o usuário) → nome interno. */
+export const PT_FUNCTION_NAMES: [string, string][] = [
+    ["SOMA", "SUM"], ["MÉDIA", "AVERAGE"], ["MÍNIMO", "MIN"], ["MÁXIMO", "MAX"], ["ARRED", "ROUND"], ["SE", "IF"],
+    ["SEERRO", "IFERROR"], ["E", "AND"], ["OU", "OR"], ["NÃO", "NOT"], ["DIVIDIR", "DIVIDE"], ["ANTERIOR", "PREV"]
+];
+const stripAccents = (s: string): string => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
 export function tokenize(input: string): Token[] {
     const tokens: Token[] = [];
     let i = 0;
     const src = input;
+    // Com ";" separando argumentos, a vírgula só pode ser decimal (padrão brasileiro).
+    const semicolonArgs = src.includes(";");
+    let depth = 0;
     // "=" inicial é opcional (estilo Excel)
     while (i < src.length && /\s/.test(src[i])) i++;
     if (src[i] === "=") i++;
@@ -78,12 +106,20 @@ export function tokenize(input: string): Token[] {
         if (/[0-9.]/.test(ch)) {
             const start = i;
             while (i < src.length && /[0-9.]/.test(src[i])) i++;
+            // Vírgula decimal (1,5): quando a fórmula usa ";" ou o número está fora de parênteses.
+            let decimalComma = false;
+            if (src[i] === "," && /[0-9]/.test(src[i + 1] ?? "") && !src.slice(start, i).includes(".") && (semicolonArgs || depth === 0)) {
+                decimalComma = true;
+                i++;
+                while (i < src.length && /[0-9]/.test(src[i])) i++;
+            }
             if (i < src.length && /[eE]/.test(src[i])) {
                 i++;
                 if (src[i] === "+" || src[i] === "-") i++;
                 while (i < src.length && /[0-9]/.test(src[i])) i++;
             }
             let text = src.slice(start, i);
+            if (decimalComma) text = text.replace(",", ".");
             let isPercent = false;
             if (src[i] === "%") {
                 isPercent = true;
@@ -114,19 +150,25 @@ export function tokenize(input: string): Token[] {
             i = close + 1;
             continue;
         }
-        if (/[A-Za-z_]/.test(ch)) {
+        if (/[A-Za-z_\u00C0-\u017F]/.test(ch)) {
             const start = i;
-            while (i < src.length && /[A-Za-z0-9_.]/.test(src[i])) i++;
-            tokens.push({ type: "ident", value: src.slice(start, i).toUpperCase(), pos: start });
+            while (i < src.length && /[A-Za-z0-9_.\u00C0-\u017F]/.test(src[i])) i++;
+            const name = stripAccents(src.slice(start, i).toUpperCase());
+            tokens.push({ type: "ident", value: PT_FUNCTIONS[name] ?? name, pos: start });
             continue;
         }
         if (ch === "(") {
+            depth++;
             tokens.push({ type: "lparen", value: ch, pos: i++ });
             continue;
         }
         if (ch === ")") {
+            depth = Math.max(0, depth - 1);
             tokens.push({ type: "rparen", value: ch, pos: i++ });
             continue;
+        }
+        if (ch === '"' || ch === "'") {
+            throw new FormulaSyntaxError("Texto entre aspas não é aceito: as fórmulas trabalham só com números e [contas]", i);
         }
         if (ch === "," || ch === ";") {
             tokens.push({ type: "comma", value: ch, pos: i++ });

@@ -29,6 +29,8 @@ export interface NativeRow {
     texts?: (string | null)[];
     /** Grupo sem subtotal do Power BI: valores somados das filhas pelo visual. */
     rolledUp?: boolean;
+    /** Linha criada no Studio sem fórmula, com valores digitados (provisões). Não vem do Power BI. */
+    manual?: boolean;
 }
 
 export interface DataColumnInfo {

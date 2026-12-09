@@ -6,3 +6,7 @@ backups/
 
 # arquivos grandes locais
 thr.zip
+
+# entregas e pacotes gerados fora do fluxo de release
+Claude outputs/
+dist/package.json

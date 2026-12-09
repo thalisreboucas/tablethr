@@ -18,7 +18,7 @@ import "./../style/visual.less";
 
 import { VisualFormattingSettingsModel } from "./settings";
 import { OnObjectFormatting } from "./onObject";
-import { ColumnModel, DEFAULT_MATRIX_CONFIG, FinancialSpec, MatrixConfig, ProcessedRow, createEmptySpec } from "./types/financialTypes";
+import { CellValue, ColumnModel, DEFAULT_MATRIX_CONFIG, FinancialSpec, MatrixConfig, ProcessedModel, ProcessedRow, createEmptySpec } from "./types/financialTypes";
 import { parseSpecText, serializeSpec } from "./engine/specStore";
 import { processMatrix } from "./engine/matrixProcessor";
 import { FinancialStudioApp, HostBridge } from "./components/FinancialStudioApp";
@@ -32,10 +32,42 @@ const NO_SELECTION_BUILDER = {
     withMeasure: () => NO_SELECTION_BUILDER,
     createSelectionId: (): undefined => undefined
 };
+/** Chama onReady depois que a tabela foi desenhada (para tirar o esqueleto de carregamento). */
+const ReadySignal: React.FC<{ onReady: () => void; children?: React.ReactNode }> = ({ onReady, children }) => {
+    React.useEffect(() => onReady());
+    return React.createElement(React.Fragment, null, children);
+};
+
+/** Esqueleto de carregamento: barra e linhas cinzas com brilho, montado só com DOM. */
+function buildSkeleton(): HTMLDivElement {
+    const el = (cls: string, parent: HTMLElement): HTMLDivElement => {
+        const d = document.createElement("div");
+        d.className = cls;
+        parent.appendChild(d);
+        return d;
+    };
+    const root = document.createElement("div");
+    root.className = "fs-skel";
+    root.setAttribute("aria-busy", "true");
+    root.setAttribute("aria-label", "Carregando");
+    const bar = el("fs-skel-bar", root);
+    [70, 46, 46, 46, 90].forEach(w => (el("fs-skel-pill", bar).style.width = `${w}px`));
+    const head = el("fs-skel-row fs-skel-head", root);
+    el("fs-skel-cell fs-skel-label", head);
+    for (let c = 0; c < 6; c++) el("fs-skel-cell", head);
+    const widths = [62, 48, 54, 40, 70, 44, 58, 36, 66, 50, 46, 60];
+    widths.forEach((w, i) => {
+        const row = el(`fs-skel-row${i % 4 === 3 ? " fs-skel-total" : ""}`, root);
+        el("fs-skel-cell fs-skel-label", row).style.width = `${w * 0.35}%`;
+        for (let c = 0; c < 6; c++) el("fs-skel-cell", row);
+    });
+    return root;
+}
+
 const NO_SELECTION_HOST = { createSelectionIdBuilder: () => NO_SELECTION_BUILDER } as unknown as powerbi.extensibility.visual.IVisualHost;
 
 /** Mostra o erro na tela em vez de deixar o visual em branco. */
-class ErrorBoundary extends React.Component<{ children?: React.ReactNode; resetKey: number }, { error: string | null }> {
+class ErrorBoundary extends React.Component<{ children?: React.ReactNode; resetKey: number; details: boolean }, { error: string | null }> {
     state = { error: null as string | null };
     static getDerivedStateFromError(e: unknown): { error: string } {
         return { error: e instanceof Error ? `${e.message}\n${(e.stack || "").split("\n").slice(0, 4).join("\n")}` : String(e) };
@@ -48,8 +80,11 @@ class ErrorBoundary extends React.Component<{ children?: React.ReactNode; resetK
             return React.createElement(
                 "div",
                 { className: "fs-crash" },
-                React.createElement("strong", null, "Financial Studio: erro ao desenhar a tabela"),
-                React.createElement("pre", null, this.state.error)
+                React.createElement("strong", null, "Não foi possível desenhar a tabela."),
+                // Detalhe técnico só para quem edita o relatório.
+                this.props.details
+                    ? React.createElement("pre", null, this.state.error)
+                    : React.createElement("div", null, "Tente atualizar a página. Se continuar, avise quem mantém o relatório.")
             );
         }
         return this.props.children;
@@ -87,7 +122,6 @@ export class Visual implements IVisual {
     private formattingSettings: VisualFormattingSettingsModel = new VisualFormattingSettingsModel();
     private dataView: DataView | undefined;
     private spec: FinancialSpec = createEmptySpec();
-    private readonly matrixSpec: FinancialSpec = createEmptySpec();
     private matrixConfig: MatrixConfig = { ...DEFAULT_MATRIX_CONFIG };
     private matrixText = "";
     private viewsText = "";
@@ -101,11 +135,37 @@ export class Visual implements IVisual {
     private specViewCache: FinancialSpec | undefined;
     private cellIdCache = new Map<string, ISelectionId[]>();
     private tooltipKey = "";
+    /** Modelo de onde veio cada linha (a dica calcula mês anterior, acumulado e AV). */
+    private rowModel = new WeakMap<ProcessedRow, ProcessedModel>();
     private readonly onVisibility = (): void => {
         if (document.visibilityState === "visible") this.render();
     };
     private loadingMore = false;
+    /** Esqueleto mostrado até a primeira tabela completa aparecer. */
+    private skeleton: HTMLDivElement | undefined;
+    /** Barrinha "atualizando" enquanto chegam as partes de uma nova consulta (a tabela antiga fica). */
+    private refreshBar: HTMLDivElement | undefined;
+    private hasRendered = false;
+    /** Já chegou o 1º update do Power BI (antes disso não há o que desenhar). */
+    private gotUpdate = false;
+    /** Update esperando a tabela aparecer para avisar o Power BI (exportar PDF/PowerPoint espera esse aviso). */
+    private pendingRender: VisualUpdateOptions | undefined;
+    /** Limite para esperar as partes dos dados: depois disso mostra o que já chegou. */
+    private loadTimer: number | undefined;
+    private readonly onReady = (): void => {
+        this.hasRendered = true;
+        // Tabela na tela: o esqueleto sai. Barrinha e limite de tempo só quando os dados completaram.
+        this.hideSkeleton(!this.loadingMore);
+        if (this.pendingRender) {
+            const opts = this.pendingRender;
+            this.pendingRender = undefined;
+            this.events.renderingFinished(opts);
+        }
+    };
     private specText = "";
+    /** O modelo salvo não pôde ser lido: guarda o texto original para não perdê-lo ao salvar. */
+    private specError: string | undefined;
+    private corruptSpecText = "";
     private dataVersion = 0;
     private canEdit = false;
     private advancedEdit = false;
@@ -126,6 +186,9 @@ export class Visual implements IVisual {
         this.container.className = "fs-host";
         options.element.appendChild(this.container);
         this.root = createRoot(this.container);
+        // Aparece na hora, enquanto o Power BI ainda busca os dados (troca de página).
+        this.skeleton = buildSkeleton();
+        options.element.appendChild(this.skeleton);
         this.onObject = new OnObjectFormatting(options.host, options.element, () => this.formattingSettings.statementType === "matrix");
         this.visualOnObjectFormatting = this.onObject;
 
@@ -134,9 +197,11 @@ export class Visual implements IVisual {
             this.resizeObserver = new ResizeObserver(() => {
                 const size = `${this.element.clientWidth}x${this.element.clientHeight}`;
                 if (size === this.lastSize) return;
-                const wasHidden = this.lastSize === "" || this.lastSize.startsWith("0x") || this.lastSize.endsWith("x0");
+                const first = this.lastSize === "";
+                const wasHidden = first || this.lastSize.startsWith("0x") || this.lastSize.endsWith("x0");
                 this.lastSize = size;
-                if (wasHidden && this.element.clientWidth > 0 && this.element.clientHeight > 0) {
+                // 1ª medida (abrir a página): não recalcula, o update já vai desenhar.
+                if (wasHidden && !first && this.hasRendered && this.element.clientWidth > 0 && this.element.clientHeight > 0) {
                     this.dataVersion++;
                     this.render();
                 }
@@ -198,6 +263,7 @@ export class Visual implements IVisual {
                 this.cellIdCache.clear();
                 model.rows.forEach(r => {
                     if (r.selectionId) this.rowIdBySelectionKey.set(r.selectionId.getKey(), r.id);
+                    this.rowModel.set(r, model);
                 });
                 return model;
             },
@@ -398,7 +464,7 @@ export class Visual implements IVisual {
             showTooltip: (row, col, cell, x, y) => {
                 // Dica moderna: levar conta + mês permite "Drill-through" direto na dica.
                 const ident = col ? this.cellSelectionIds(row, col)[0] ?? row.selectionId : row.selectionId;
-                this.showTooltip(row, col?.label ?? null, cell?.text ?? null, x, y, col?.formula, cell?.note, cell?.adjusted ? cell.original : undefined, ident);
+                this.showTooltip(row, col, cell, x, y, ident);
             },
             hideTooltip: () => {
                 if (!this.tooltipKey) return;
@@ -439,6 +505,7 @@ export class Visual implements IVisual {
 
     public update(options: VisualUpdateOptions): void {
         this.events.renderingStarted(options);
+        this.gotUpdate = true;
         try {
             // Updates de redimensionar / troca de aba podem vir sem dados:
             // mantém os últimos dados bons em vez de apagar a tabela.
@@ -511,6 +578,8 @@ export class Visual implements IVisual {
                 this.specText = text;
                 const parsed = parseSpecText(text);
                 this.spec = parsed.spec;
+                this.specError = parsed.errors.length && text.trim() ? parsed.errors.join("\n") : undefined;
+                if (this.specError) this.corruptSpecText = text;
                 if (parsed.errors.length) {
                     this.host.displayWarningIcon(
                         "Spec do Financial Studio inválida",
@@ -525,16 +594,30 @@ export class Visual implements IVisual {
             // Só redimensionar (Resize = 4, ResizeEnd = 32) não muda os dados: não recalcula a tabela.
             const type = Number(options.type ?? 62);
             const resizeOnly = type !== 0 && (type & ~(4 | 32)) === 0;
+            // Só redimensionar durante a 1ª carga também espera (senão desenharia valores parciais).
+            if (this.loadingMore && (!resizeOnly || !this.hasRendered)) {
+                // Partes ainda chegando: não mostra valores parciais (pulariam a cada parte).
+                // 1ª carga: esqueleto. Depois: a tabela anterior fica, com uma barrinha de "atualizando".
+                this.showLoading();
+                this.events.renderingFinished(options);
+                return;
+            }
             if (!resizeOnly) this.dataVersion++;
+            // O aviso de "terminei" vai quando a tabela já estiver na tela (onReady).
+            if (this.pendingRender) this.events.renderingFinished(this.pendingRender);
+            this.pendingRender = options;
             this.render();
-            this.events.renderingFinished(options);
         } catch (error) {
+            this.hideSkeleton();
+            this.pendingRender = undefined;
             this.root.render(
                 React.createElement(
                     "div",
                     { className: "fs-crash" },
-                    React.createElement("strong", null, "Financial Studio: erro ao ler os dados"),
-                    React.createElement("pre", null, error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error))
+                    React.createElement("strong", null, "Não foi possível ler os dados deste visual."),
+                    this.canEdit
+                        ? React.createElement("pre", null, error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error))
+                        : React.createElement("div", null, "Tente atualizar a página. Se continuar, avise quem mantém o relatório.")
                 )
             );
             this.events.renderingFailed(options, String(error));
@@ -613,6 +696,10 @@ export class Visual implements IVisual {
             const d = info[role];
             if (!d || !d.canDown) continue;
             const levels = (role === "rows" ? matrix?.rows?.levels : matrix?.columns?.levels) ?? [];
+            // Sem resposta do Power BI (palpite) e colunas já em Ano › Mês: não pede outra consulta
+            // a cada abertura de página só para confirmar que está no fim.
+            const dataLevels = levels.filter(l => (l.sources ?? []).some(s => !s.isMeasure));
+            if (d.inferred && role === "columns" && dataLevels.length >= 2) continue;
             const key = levels
                 .map(l => (l.sources ?? []).filter(s => !s.isMeasure).map(s => s.queryName ?? s.displayName).join("+"))
                 .join("|");
@@ -651,11 +738,51 @@ export class Visual implements IVisual {
         return info.rows || info.columns ? info : null;
     }
 
+    private showLoading(): void {
+        // O Power BI pode não mandar a última parte: depois de 15 s desenha o que já chegou.
+        if (this.loadTimer === undefined) {
+            this.loadTimer = window.setTimeout(() => {
+                this.loadTimer = undefined;
+                if (!this.loadingMore || this.destroyed) return;
+                this.dataVersion++;
+                this.render();
+            }, 15000);
+        }
+        if (!this.hasRendered) {
+            if (this.skeleton) this.skeleton.classList.remove("fs-skel-out");
+            return;
+        }
+        if (!this.refreshBar) {
+            this.refreshBar = document.createElement("div");
+            this.refreshBar.className = "fs-refresh-bar";
+            this.element.appendChild(this.refreshBar);
+        }
+    }
+
+    private hideSkeleton(all = true): void {
+        if (all && this.loadTimer !== undefined) {
+            window.clearTimeout(this.loadTimer);
+            this.loadTimer = undefined;
+        }
+        if (all && this.refreshBar) {
+            this.refreshBar.remove();
+            this.refreshBar = undefined;
+        }
+        const sk = this.skeleton;
+        if (!sk) return;
+        this.skeleton = undefined;
+        sk.classList.add("fs-skel-out");
+        window.setTimeout(() => sk.remove(), 220);
+    }
+
     private render(): void {
+        // Seleção, aba voltando etc. antes do 1º update: o esqueleto continua até chegar o dado.
+        if (!this.gotUpdate) return;
         this.ensureRoot();
         const financial = this.formattingSettings.mode === "financial";
         this.root.render(
-            React.createElement(ErrorBoundary, { resetKey: this.dataVersion },
+            React.createElement(ReadySignal, { onReady: this.onReady },
+            React.createElement(ErrorBoundary, { resetKey: this.dataVersion, details: this.canEdit },
             React.createElement(FinancialStudioApp, {
                 // Modo Matriz: sem linhas calculadas nem estilos do Studio.
                 spec: this.currentSpec(financial),
@@ -693,6 +820,7 @@ export class Visual implements IVisual {
                 showEditButton: this.formattingSettings.editButton,
                 openEditorRequested: this.formattingSettings.openEditor,
                 showDataInfo: this.formattingSettings.dataInfo,
+                specError: this.specError,
                 settingsKey: JSON.stringify([
                     this.formattingSettings.analysisOptions,
                     this.formattingSettings.totalColumn,
@@ -715,13 +843,16 @@ export class Visual implements IVisual {
                 drill: this.drillState(),
                 settingsSchema: this.formattingSettings.toEditorSchema(),
                 dataVersion: this.dataVersion
-            }))
+            })))
         );
     }
 
     private persistSpec(spec: FinancialSpec): void {
         const theme = spec.theme;
         const text = serializeSpec(spec);
+        // Modelo salvo ilegível: antes de substituir, guarda uma cópia do texto original.
+        const backup: Record<string, string> = this.specError ? { specBackup: this.corruptSpecText } : {};
+        this.specError = undefined;
         this.specText = text;
         this.spec = spec;
         this.host.persistProperties({
@@ -729,7 +860,7 @@ export class Visual implements IVisual {
                 {
                     objectName: "financialSpec",
                     selector: null as unknown as powerbi.data.Selector,
-                    properties: { spec: text }
+                    properties: { spec: text, ...backup }
                 },
                 {
                     objectName: "grid",
@@ -852,26 +983,11 @@ export class Visual implements IVisual {
         });
     }
 
-    private showTooltip(
-        row: ProcessedRow,
-        columnLabel: string | null,
-        valueText: string | null,
-        x: number,
-        y: number,
-        columnFormula?: string,
-        note?: string,
-        original?: number | null,
-        identity?: ISelectionId
-    ): void {
+    private showTooltip(row: ProcessedRow, col: ColumnModel | null, cell: CellValue | null, x: number, y: number, identity?: ISelectionId): void {
         if (!this.tooltipService.enabled()) return;
-        const items: VisualTooltipDataItem[] = [{ displayName: row.code, value: row.label }];
-        if (columnLabel !== null) items.push({ displayName: columnLabel, value: valueText || "–" });
-        if (note) items.push({ displayName: "Obs.", value: note });
-        if (original !== undefined) items.push({ displayName: "Valor original", value: original === null ? "–" : original.toLocaleString(this.host.locale || "pt-BR") });
-        if (row.formula) items.push({ displayName: "Fórmula da linha", value: `= ${row.formula}` });
-        if (columnFormula) items.push({ displayName: "Fórmula da coluna", value: `= ${columnFormula}` });
+        const items = this.tooltipItems(row, col, cell);
         const identities = identity ? [identity] : row.selectionId ? [row.selectionId] : [];
-        const key = `${row.id}|${columnLabel ?? ""}|${valueText ?? ""}|${note ?? ""}`;
+        const key = `${row.id}|${col?.id ?? ""}|${cell?.text ?? ""}|${cell?.note ?? ""}`;
         if (key === this.tooltipKey) {
             this.tooltipService.move({ coordinates: [x, y], isTouchEvent: false, identities });
             return;
@@ -880,12 +996,110 @@ export class Visual implements IVisual {
         this.tooltipService.show({ coordinates: [x, y], isTouchEvent: false, dataItems: items, identities });
     }
 
+    /**
+     * Dica de ferramenta: conta, período e valor, mais a leitura rápida do número
+     * (vs. mês anterior, acumulado no ano, peso sobre a receita) e o que foi ajustado.
+     * Código e fórmulas só aparecem para quem edita.
+     */
+    private tooltipItems(row: ProcessedRow, col: ColumnModel | null, cell: CellValue | null): VisualTooltipDataItem[] {
+        const locale = this.host.locale || "pt-BR";
+        const items: VisualTooltipDataItem[] = [{ displayName: "Conta", value: row.label || row.nativeLabel || row.code }];
+        const model = this.rowModel.get(row);
+        const text = cell?.text ?? "";
+        // Mesmo jeito do número da célula: prefixo (R$) e casas decimais.
+        const prefix = /R\$/.test(text) ? "R$ " : "";
+        const decimals = (text.match(/,(\d+)/)?.[1].length ?? 0);
+        const fmt = (n: number, signed = false): string => {
+            const body = Math.abs(n).toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+            const sign = n < 0 ? "-" : signed && n > 0 ? "+" : "";
+            return `${sign}${prefix}${body}`;
+        };
+        const pct = (n: number, signed = false): string =>
+            `${signed && n > 0 ? "+" : ""}${(n * 100).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+
+        if (col) {
+            items.push({ displayName: "Período", value: col.path.filter(p => p && p !== col.label).concat(col.label).join(" › ") });
+            items.push({ displayName: "Valor", value: (text || "–") + (cell?.adjusted ? " *" : "") });
+        }
+        const value = cell?.display;
+        const isPercent = /%\s*$/.test(text);
+        const isDataCol = !!col && col.kind === "data" && !col.derived && !col.isSubtotal;
+        if (model && col && isDataCol && typeof value === "number" && !isPercent) {
+            const ci = model.columns.indexOf(col);
+            const periodOf = new Map(model.periods.map(p => [p.key, p]));
+            const when = (c: ColumnModel): number | null => {
+                const p = c.periodKey ? periodOf.get(c.periodKey) : undefined;
+                return p?.year !== undefined && p.month !== undefined ? p.year * 12 + p.month : null;
+            };
+            const same = model.columns
+                .map((c, i) => ({ c, i }))
+                .filter(({ c }) => c.kind === "data" && !c.derived && !c.isSubtotal && c.valueSourceIndex === col.valueSourceIndex && (c.monthCount ?? 1) === 1);
+            const now = when(col);
+            if (ci >= 0 && now !== null && (col.monthCount ?? 1) === 1) {
+                // Mês anterior (pela data, não pela posição na tabela).
+                let prev: { c: ColumnModel; i: number } | undefined;
+                let prevWhen = -Infinity;
+                for (const o of same) {
+                    const w = when(o.c);
+                    if (w !== null && w < now && w > prevWhen) {
+                        prev = o;
+                        prevWhen = w;
+                    }
+                }
+                const pv = prev ? row.cells[prev.i]?.display : null;
+                if (prev && typeof pv === "number") {
+                    const diff = value - pv;
+                    const rel = pv !== 0 ? ` (${pct(diff / Math.abs(pv), true)})` : "";
+                    const prevName = Math.floor(prevWhen / 12) !== Math.floor(now / 12) ? periodOf.get(prev.c.periodKey ?? "")?.label ?? prev.c.label : prev.c.label;
+                    items.push({ displayName: `vs ${prevName}`, value: `${fmt(diff, true)}${rel}` });
+                }
+                // Acumulado no ano até este mês.
+                const year = Math.floor(now / 12);
+                let ytd = 0;
+                let months = 0;
+                for (const o of same) {
+                    const w = when(o.c);
+                    const v = row.cells[o.i]?.display;
+                    if (w !== null && Math.floor(w / 12) === year && w <= now && typeof v === "number") {
+                        ytd += v;
+                        months++;
+                    }
+                }
+                if (months > 1) items.push({ displayName: `Acumulado ${year} (${months} meses)`, value: fmt(ytd) });
+            }
+            // Peso sobre a linha base da AV (a 1ª conta, normalmente a receita).
+            const baseName = this.formattingSettings.analysisOptions.verticalBase.trim().toLowerCase();
+            const base =
+                (baseName && model.rows.find(r => r.label.toLowerCase() === baseName || r.code.toLowerCase() === baseName)) ||
+                model.rows.find(r => r.kind === "native" && r.depth === 0 && r.hasValues);
+            const bv = base && ci >= 0 ? base.cells[ci]?.display : null;
+            if (base && base.id !== row.id && typeof bv === "number" && bv !== 0) {
+                items.push({ displayName: `% de ${base.label}`, value: pct(value / Math.abs(bv)) });
+            }
+        }
+        if (cell?.adjusted && cell.original !== undefined) {
+            items.push({ displayName: "Valor original", value: cell.original === null ? "–" : fmt(cell.original) });
+            if (typeof value === "number" && typeof cell.original === "number") {
+                items.push({ displayName: "Ajuste (provisão)", value: fmt(value - cell.original, true) });
+            }
+        }
+        if (cell?.note) items.push({ displayName: "Obs.", value: cell.note });
+        if (this.canEdit) {
+            if (row.code) items.push({ displayName: "Código", value: row.code });
+            if (row.formula) items.push({ displayName: "Fórmula da linha", value: `= ${row.formula}` });
+            if (col?.formula) items.push({ displayName: "Fórmula da coluna", value: `= ${col.formula}` });
+        }
+        return items;
+    }
+
     public getFormattingModel(): powerbi.visuals.FormattingModel {
         return this.formattingSettingsService.buildFormattingModel(this.formattingSettings);
     }
 
     public destroy(): void {
         this.destroyed = true;
+        if (this.loadTimer !== undefined) window.clearTimeout(this.loadTimer);
+        window.clearTimeout(this.flashTimer);
         document.removeEventListener("visibilitychange", this.onVisibility);
         try {
             this.resizeObserver?.disconnect();

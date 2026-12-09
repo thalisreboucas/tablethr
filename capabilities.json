@@ -698,6 +698,11 @@
                         "text": true
                     }
                 },
+                "specBackup": {
+                    "type": {
+                        "text": true
+                    }
+                },
                 "widths": {
                     "type": {
                         "text": true

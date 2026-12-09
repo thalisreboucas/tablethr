@@ -326,7 +326,7 @@ test("Medida de texto com colunas agrupadas por ano: texto fica no ano certo", (
 });
 
 test("Calendário em outros idiomas: meses em inglês, espanhol, francês, alemão e italiano", () => {
-    const { parsePeriod } = require("../.tmp/test-build/engine/periods.js");
+    const { parsePeriod } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "periods.js"));
     const casos = [
         [["2026", "January"], 0], [["2026", "Sept"], 8], [["2026", "December"], 11],
         [["2026", "enero"], 0], [["2026", "septiembre"], 8], [["2026", "février"], 1],
@@ -388,11 +388,141 @@ test("AH com a medida 'mês anterior': jan/2026 compara com dez/2025 mesmo sem 2
 });
 
 test("Aparência da barra e do visual é salva no modelo e limpa valores inválidos", () => {
-    const { normalizeSpec } = require("../.tmp/test-build/engine/specStore.js");
+    const { normalizeSpec } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "specStore.js"));
     const theme = { bar: { color: "navy", shape: "round", background: "#ff0000", backgroundTransparency: 150, borderWidth: 2, radius: 8, buttonText: "red" },
         frame: { background: "#000", backgroundTransparency: 40, borderWidth: 1, borderColor: "#333333", radius: 12 } };
     const t = normalizeSpec({ theme }).spec.theme;
     assert.deepEqual(t.bar, { color: "navy", shape: "round", background: "#ff0000", backgroundTransparency: 100, borderWidth: 2, radius: 8 });
     assert.deepEqual(t.frame, { background: "#000", backgroundTransparency: 40, borderColor: "#333333", borderWidth: 1, radius: 12 });
     assert.equal(normalizeSpec({ theme: { bar: { color: "roxo" } } }).spec.theme.bar, undefined);
+});
+
+// DRE com totais "(=)" vindos dos dados: Receita Líquida, Lucro Bruto e EBITDA em cascata.
+const dreCascata = (dedPositiva = false) => {
+    const rb = [1000, 1100, 1200], ded = [-100, -110, -120], cmv = [-400, -420, -450], desp = [-200, -210, -205];
+    const dedDado = dedPositiva ? ded.map(x => -x) : ded;
+    const rl = rb.map((x, i) => x + ded[i]);
+    const lb = rl.map((x, i) => x + cmv[i]);
+    const eb = lb.map((x, i) => x + desp[i]);
+    const linhas = [["Receita Bruta", rb], ["Deduções", dedDado], ["Receita Líquida", rl], ["CMV", cmv], ["Lucro Bruto", lb], ["Despesas", desp], ["EBITDA", eb]];
+    return build({ years: [2026], months: 3, rows: linhas.map(([l, a]) => [l, (y, mi) => a[mi]]) });
+};
+
+test("Valor trocado recalcula todos os totais abaixo (cascata e deduções positivas)", () => {
+    for (const pos of [false, true]) {
+        const m = dreCascata(pos);
+        const base = run(m);
+        const col = base.columns.find(c => c.kind === "data");
+        const rb = base.rows.find(r => r.label === "Receita Bruta");
+        const t = table(run(m, {}, { adjustments: [{ id: "a", rowId: rb.id, columnId: col.id, kind: "add", value: 500 }] })).rows;
+        assert.equal(t["Receita Líquida"][0], 1400);
+        assert.equal(t["Lucro Bruto"][0], 1000);
+        assert.equal(t["EBITDA"][0], 800);
+    }
+});
+
+test("Linha nova sem fórmula aceita provisão e entra nos totais abaixo", () => {
+    const m = dreCascata();
+    const base = run(m);
+    const order = base.rows.map(r => r.id);
+    order.splice(order.indexOf(base.rows.find(r => r.label === "CMV").id) + 1, 0, "calc1");
+    const cols = base.columns.filter(c => c.kind === "data");
+    const spec = {
+        order,
+        rows: { calc1: { id: "calc1", kind: "calculated", label: "Provisão 13º", formula: "", code: "F1" } },
+        adjustments: cols.map((c, i) => ({ id: "x" + i, rowId: "calc1", columnId: c.id, kind: "add", value: -30 }))
+    };
+    const out = run(m, {}, spec);
+    const t = table(out).rows;
+    assert.deepEqual(t["Provisão 13º"], [-30, -30, -30]);
+    assert.deepEqual(t["Lucro Bruto"], [470, 540, 600]);
+    assert.deepEqual(t["EBITDA"], [270, 330, 395]);
+    assert.deepEqual(t["Receita Líquida"], [900, 990, 1080]);
+    assert.ok(out.rows.find(r => r.id === "calc1").cells.every(c => c.adjusted));
+    // Agrupado em ano, a provisão soma os meses.
+    const ano = table(run(m, { groupYears: true }, spec)).rows;
+    assert.deepEqual(ano["Provisão 13º"], [-90]);
+    assert.deepEqual(ano["EBITDA"], [995]);
+    // Só informativa: aparece, mas não mexe nos totais.
+    spec.rows.calc1.informative = true;
+    assert.deepEqual(table(run(m, {}, spec)).rows["EBITDA"], [300, 360, 425]);
+});
+
+test("Modelo salvo ilegível: abre vazio e devolve o erro (o visual guarda cópia antes de salvar)", () => {
+    const { parseSpecText } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "specStore.js"));
+    const r = parseSpecText('{"rows": {"a": ');
+    assert.equal(r.errors.length, 1);
+    assert.deepEqual(r.spec.adjustments, []);
+    assert.equal(parseSpecText("").errors.length, 0);
+});
+
+test("Fórmulas: soma, divisão por zero e referência circular", () => {
+    const m = build({ years: [2026], months: 2, rows: [["Receita", () => 100], ["Custo", () => -40]] });
+    const base = run(m);
+    const order = [...base.rows.map(r => r.id), "f1", "f2", "f3"];
+    const rows = {
+        f1: { id: "f1", kind: "calculated", label: "Lucro", formula: "[Receita]+[Custo]", code: "F1" },
+        f2: { id: "f2", kind: "calculated", label: "Div", formula: "[Receita]/0", code: "F2" },
+        f3: { id: "f3", kind: "calculated", label: "Circ", formula: "[F3]+1", code: "F3" }
+    };
+    const out = run(m, {}, { order, rows });
+    const cell = id => out.rows.find(r => r.id === id).cells[0];
+    assert.equal(cell("f1").display, 60);
+    assert.equal(cell("f2").error, "#DIV/0!");
+    assert.equal(cell("f3").error, "#CIRC!");
+});
+
+test("Provisão em conta com sinal invertido na exibição: valor salvo no sinal do dado", () => {
+    const m = build({ years: [2026], months: 2, rows: [["Receita", () => 100], ["Custo", () => -40], ["Lucro", () => 60]] });
+    const base = run(m);
+    const custo = base.rows.find(r => r.label === "Custo");
+    const col = base.columns.find(c => c.kind === "data");
+    const spec = { rows: { [custo.id]: { id: custo.id, kind: "native", style: { signFlip: "display" } } },
+        adjustments: [{ id: "a", rowId: custo.id, columnId: col.id, kind: "add", value: -10 }] };
+    const t = table(run(m, {}, spec)).rows;
+    assert.equal(t["Custo"][0], 50);
+    assert.equal(t["Lucro"][0], 50);
+});
+
+test("Duas contas com os mesmos números não viram 'total' uma da outra", () => {
+    const m = build({ years: [2026], months: 3, rows: [["A", (y, mi) => [10, 20, 30][mi]], ["B", (y, mi) => [10, 20, 30][mi]], ["C", () => 5]] });
+    const base = run(m);
+    assert.deepEqual(base.totalizers, []);
+    const a = base.rows.find(r => r.label === "A");
+    const t = table(run(m, {}, { adjustments: [{ id: "a", rowId: a.id, columnId: base.columns[0].id, kind: "add", value: 100 }] })).rows;
+    assert.deepEqual(t["B"], [10, 20, 30]);
+});
+
+test("Um período só: totais com nome de total recebem a cascata", () => {
+    const linhas = [["Receita Bruta", 1000], ["Deduções", -100], ["Receita Líquida", 900], ["CMV", -400], ["Lucro Bruto", 500]];
+    const m = build({ years: [2026], months: 1, rows: linhas.map(([l, v]) => [l, () => v]) });
+    const base = run(m);
+    const rb = base.rows.find(r => r.label === "Receita Bruta");
+    const t = table(run(m, {}, { adjustments: [{ id: "a", rowId: rb.id, columnId: base.columns[0].id, kind: "add", value: 50 }] })).rows;
+    assert.deepEqual(t["Receita Líquida"], [950]);
+    assert.deepEqual(t["Lucro Bruto"], [550]);
+});
+
+test("Ordem com id repetido não duplica a linha", () => {
+    const m = build({ years: [2026], months: 2, rows: [["A", () => 1], ["B", () => 2]] });
+    const ids = run(m).rows.map(r => r.id);
+    const out = run(m, {}, { order: [ids[0], ids[0], "c1", "c1", ids[1]], rows: { c1: { id: "c1", kind: "calculated", label: "X", formula: "[A]+[B]" } } });
+    assert.deepEqual(out.rows.map(r => r.label), ["A", "X", "B"]);
+});
+
+test("Fórmulas no padrão brasileiro: vírgula decimal, ';' e funções em português", () => {
+    const m = build({ years: [2026], months: 2, rows: [["Receita", () => 100], ["Custo", () => -40]] });
+    const base = run(m);
+    const casos = [
+        ["[Receita]*1,5", 150], ["MAX(1,5)", 5], ["SE([Receita]>50;1,5;0)", 1.5], ["SOMA([Receita];[Custo])", 60],
+        ["MÉDIA([Receita];[Custo])", 30], ["ARRED(2,567;2)", 2.57], ["SEERRO(1/0;9)", 9],
+        ["SE(OU([Receita]<0;NÃO([Custo]>0));1;0)", 1], ["DIVIDIR([Receita];0;-1)", -1], ["IF([Receita]>50,1,2)", 1]
+    ];
+    const order = base.rows.map(r => r.id);
+    const rows = {};
+    casos.forEach(([f], i) => { order.push("f" + i); rows["f" + i] = { id: "f" + i, kind: "calculated", label: "F" + i, formula: f, code: "F" + (i + 1) }; });
+    const out = run(m, {}, { order, rows });
+    casos.forEach(([f, esperado], i) => assert.equal(out.rows.find(r => r.id === "f" + i).cells[0].display, esperado, f));
+    const { validateFormula } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "formulaParser.js"));
+    assert.match(validateFormula('"texto"'), /aspas/);
 });

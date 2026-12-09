@@ -64,7 +64,8 @@ export function normalizeSpec(input: unknown): SpecValidation {
     }
 
     if (Array.isArray(input.order)) {
-        spec.order = input.order.filter((x): x is string => typeof x === "string");
+        // Sem repetidos: um id duas vezes desenharia a mesma linha duas vezes.
+        spec.order = [...new Set(input.order.filter((x): x is string => typeof x === "string"))];
     } else if (input.order !== undefined) {
         errors.push('"order" deve ser uma lista de ids.');
     }
@@ -123,7 +124,6 @@ export function normalizeSpec(input: unknown): SpecValidation {
                     };
                 }
             }
-            if (kind === "calculated" && !def.formula) warnings.push(`Linha calculada "${id}" sem fórmula.`);
             spec.rows[id] = def;
         }
     }
@@ -258,7 +258,7 @@ export function normalizeSpec(input: unknown): SpecValidation {
     }
     if (Array.isArray(input.adjustments)) {
         spec.adjustments = input.adjustments
-            .filter((x): x is Record<string, unknown> => isObject(x) && typeof x.rowId === "string" && typeof x.columnId === "string" && typeof x.value === "number")
+            .filter((x): x is Record<string, unknown> => isObject(x) && typeof x.rowId === "string" && typeof x.columnId === "string" && typeof x.value === "number" && Number.isFinite(x.value))
             .map((x, i) => ({
                 id: str(x.id, `adj_${i}`),
                 rowId: x.rowId as string,
