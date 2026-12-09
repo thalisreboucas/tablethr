@@ -3109,3 +3109,59 @@ body.mx-resizing, body.mx-resizing * { cursor: col-resize !important; user-selec
     b { font-weight: 600; }
 }
 .fs-filter-caret { color: #8A9099; font-size: 10px; }
+
+/* Filtro minimizado: só o resumo, na mesma linha dos botões (não ocupa a largura toda). */
+.fs-topline > .fs-period.fs-period-min { flex: 0 0 auto; }
+.fs-topline-filtermin { flex-wrap: nowrap; }
+.fs-topline-filtermin > .fs-topline-tools { flex: 1 1 0; min-width: 0; }
+
+/* Tela de cálculo (editor) */
+.fs-calc-list { display: flex; flex-direction: column; gap: 2px; }
+.fs-calc-item {
+    padding: 6px 8px;
+    border-left: 2px solid transparent;
+    border-radius: 4px;
+    &:hover { background: #F6F7F9; }
+    &.warn { border-left-color: #FF5B00; background: #FFF6F0; }
+}
+.fs-calc-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fs-calc-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #05244F;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    &:hover { text-decoration: underline; }
+}
+.fs-calc-badge {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #EEF0F3;
+    color: #5A6270;
+    font-size: 10px;
+    &.mine { background: #E8EDFA; color: #273A76; }
+}
+.fs-calc-how { margin-top: 2px; color: #5A6270; font-size: 11.5px; line-height: 1.4; word-break: break-word; }
+.fs-calc-check {
+    margin-bottom: 8px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    &.ok { background: #EAF6EE; color: #1E6B3A; }
+    &.warn { background: #FFF1E8; color: #8A3A00; }
+}
+.fs-calc-pick { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow: auto; margin-bottom: 10px; }
+.fs-calc-pick-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.fs-calc-pick-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.fs-seg.fs-seg-sm button { min-width: 26px; padding: 2px 6px; font-size: 12px; }
+.fs-calc-actions { display: flex; flex-wrap: wrap; gap: 6px; }

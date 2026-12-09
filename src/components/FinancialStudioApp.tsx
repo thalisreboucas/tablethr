@@ -181,7 +181,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "2.9";
+const VISUAL_VERSION = "3.0";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; onHide?: () => void }> = ({ periods, model, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -811,7 +811,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             {loadingMore ? <div className="fs-loading">Carregando todos os dados…</div> : null}
             {exportMsg ? <div className="mx-toast fs-export-toast">{exportMsg}</div> : null}
             {(showFilter || topTools) && !bare ? (
-                <div className={`fs-topline ${barClass}${narrow ? " fs-topline-narrow" : ""}${viewerLocked ? " fs-viewer-locked" : ""}`}>
+                <div className={`fs-topline ${barClass}${narrow ? " fs-topline-narrow" : ""}${viewerLocked ? " fs-viewer-locked" : ""}${showFilter && filtersMin ? " fs-topline-filtermin" : ""}`}>
                     {showFilter && filtersMin ? (
                         <div className="fs-period fs-period-min">
                             <button type="button" className="fs-filter-min" title="Mostrar os filtros" aria-expanded={false} onClick={() => setFiltersMin(false)}>

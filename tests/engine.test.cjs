@@ -567,3 +567,56 @@ test("Filtro de período digitado: anos, meses, trimestre, semestre e intervalo 
     assert.equal(r("xyz"), null);
     assert.equal(r("mar/2027"), null);
 });
+
+const dfc = () => {
+    const rec = [1000, 1100, 1200], desp = [-600, -650, -700], imp = [-100, -110, -120], nop = [-50, 30, -40];
+    const mes = rec.map((x, i) => x + desp[i] + imp[i] + nop[i]);
+    const ini = [500], acu = [];
+    mes.forEach((v, i) => { if (i > 0) ini[i] = acu[i - 1]; acu[i] = ini[i] + v; });
+    const L = [["SALDO DE CAIXA INICIAL", ini], ["1 - RECEBIMENTOS OPERACIONAIS", rec], ["2 - DESPESAS", desp], ["4 - IMPOSTOS", imp], ["7 - CAIXA NAO OPERACIONAL", nop],
+        ["(=) SALDO DE CAIXA DO MÊS", mes], ["(+/-) AJUSTE DE CONCILIAÇÃO", [0, 0, 0]], ["(=) SALDO DE CAIXA ACUMULADO", acu]];
+    return build({ years: [2026], months: 3, rows: L.map(([l, a]) => [l, (y, mi) => a[mi]]) });
+};
+
+test("DFC: saldo do mês sem o saldo inicial, acumulado e saldo inicial do mês seguinte recebem a provisão", () => {
+    const m = dfc();
+    const base = run(m);
+    const id = l => base.rows.find(r => r.label === l).id;
+    assert.ok(base.totalizers.some(t => t.id === id("(=) SALDO DE CAIXA DO MÊS") && !t.sources.includes(id("SALDO DE CAIXA INICIAL"))));
+    const cols = base.columns.filter(c => c.kind === "data");
+    const t = table(run(m, {}, { adjustments: [{ id: "a", rowId: id("2 - DESPESAS"), columnId: cols[0].id, kind: "add", value: -100 }] })).rows;
+    assert.deepEqual(t["(=) SALDO DE CAIXA DO MÊS"], [150, 370, 340]);
+    assert.deepEqual(t["(=) SALDO DE CAIXA ACUMULADO"], [650, 1020, 1360]);
+    assert.deepEqual(t["SALDO DE CAIXA INICIAL"], [500, 650, 1020]);
+});
+
+test("Provisão em linha com fórmula soma por cima do resultado e chega nos totais (trocar valor é ignorado)", () => {
+    const m = dfc();
+    const base = run(m);
+    const id = l => base.rows.find(r => r.label === l).id;
+    const cols = base.columns.filter(c => c.kind === "data");
+    const order = base.rows.map(r => r.id);
+    order.splice(order.indexOf(id("4 - IMPOSTOS")) + 1, 0, "f1");
+    const out = run(m, {}, {
+        order,
+        rows: { f1: { id: "f1", kind: "calculated", label: "Juros estimados", formula: "[4 - IMPOSTOS]*0,1", code: "F1" } },
+        adjustments: [{ id: "b", rowId: "f1", columnId: cols[1].id, kind: "add", value: -20 }, { id: "c", rowId: "f1", columnId: cols[1].id, kind: "set", value: 999 }]
+    });
+    const t = table(out).rows;
+    assert.deepEqual(t["Juros estimados"], [-10, -31, -12]);
+    const f1 = out.rows.find(r => r.id === "f1");
+    assert.equal(f1.cells[1].adjusted, true);
+    assert.equal(f1.cells[1].original, -11);
+    assert.deepEqual(t["(=) SALDO DE CAIXA DO MÊS"], [250, 350, 340]);
+});
+
+test("Composição do total definida à mão vale no lugar da descoberta automática", () => {
+    const m = dfc();
+    const base = run(m);
+    const id = l => base.rows.find(r => r.label === l).id;
+    const cols = base.columns.filter(c => c.kind === "data");
+    const totals = { [id("(=) SALDO DE CAIXA DO MÊS")]: { sources: [{ id: id("1 - RECEBIMENTOS OPERACIONAIS"), sign: 1 }, { id: id("2 - DESPESAS"), sign: 1 }] } };
+    const out = run(m, {}, { totals, adjustments: [{ id: "d", rowId: id("4 - IMPOSTOS"), columnId: cols[0].id, kind: "add", value: -1000 }, { id: "e", rowId: id("2 - DESPESAS"), columnId: cols[0].id, kind: "add", value: -1 }] });
+    assert.ok(out.totalizers.find(t => t.manual));
+    assert.deepEqual(table(out).rows["(=) SALDO DE CAIXA DO MÊS"], [249, 370, 340]);
+});

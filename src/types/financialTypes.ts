@@ -410,6 +410,15 @@ export interface FinancialSpec {
     notes: CellNote[];
     /** Cores pintadas em células específicas. */
     cellStyles?: CellPaint[];
+    /**
+     * Composição definida à mão de um total "(=)" que vem dos dados (tela de cálculo):
+     * linhas que entram, com o sinal. Substitui a descoberta automática para essa linha.
+     */
+    totals?: Record<string, TotalComposition>;
+}
+
+export interface TotalComposition {
+    sources: { id: string; sign: 1 | -1 }[];
 }
 
 export interface CellPaint {
@@ -582,7 +591,7 @@ export interface ProcessedModel {
     /** Existem provisões / valores modificados. */
     hasAdjustments?: boolean;
     /** Totalizadores "(=)" descobertos pelos números (recebem os ajustes). */
-    totalizers?: { id: string; kind: "sum" | "running"; sources: string[] }[];
+    totalizers?: { id: string; kind: "sum" | "running" | "lag"; sources: string[]; signs?: number[]; manual?: boolean }[];
     /** Quantas análises aparecem abaixo do valor (para alargar a coluna). */
     stackedCount?: number;
     /** Quantidade de níveis do plano de contas (antes do filtro de níveis). */

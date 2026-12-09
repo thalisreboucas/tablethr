@@ -30,6 +30,8 @@ export interface EngineRow {
     signFlip: SignFlipMode;
     /** Valores base (linhas nativas e linhas manuais sem fórmula), por coluna de dados. */
     base: (number | null)[];
+    /** Provisão somada por cima do resultado da fórmula (linhas calculadas), por coluna. */
+    extra?: (number | null)[];
     /** Linha informativa: fica fora dos intervalos (SUM(R1:R20)); referência direta funciona. */
     informative?: boolean;
 }
@@ -121,6 +123,8 @@ export class GridEvaluator {
                 return { value: v === undefined ? null : v };
             }
             res = this.toResult(evaluateFormula(row.formula, this.rowContext(rowIdx, colIdx)));
+            const x = row.extra && col.valueSourceIndex >= 0 ? row.extra[colIdx] : null;
+            if (!res.error && x !== null && x !== undefined) res = { value: (res.value ?? 0) + x };
         } else {
             const dataIdx = col.valueSourceIndex >= 0 ? colIdx : -1;
             const v = dataIdx >= 0 ? row.base[colIdx] : null;

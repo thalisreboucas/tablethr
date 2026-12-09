@@ -257,6 +257,17 @@ export function normalizeSpec(input: unknown): SpecValidation {
             })
             .filter(c => c.background || c.color || c.bold);
     }
+    if (isObject(input.totals)) {
+        const totals: Record<string, { sources: { id: string; sign: 1 | -1 }[] }> = {};
+        for (const [id, raw] of Object.entries(input.totals)) {
+            if (!isObject(raw) || !Array.isArray(raw.sources)) continue;
+            const sources = raw.sources
+                .filter((x): x is Record<string, unknown> => isObject(x) && typeof x.id === "string" && x.id !== id)
+                .map(x => ({ id: x.id as string, sign: (x.sign === -1 ? -1 : 1) as 1 | -1 }));
+            if (sources.length) totals[id] = { sources };
+        }
+        if (Object.keys(totals).length) spec.totals = totals;
+    }
     if (Array.isArray(input.adjustments)) {
         spec.adjustments = input.adjustments
             .filter((x): x is Record<string, unknown> => isObject(x) && typeof x.rowId === "string" && typeof x.columnId === "string" && typeof x.value === "number" && Number.isFinite(x.value))
