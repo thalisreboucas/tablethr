@@ -240,6 +240,12 @@ class LayoutCardSettings extends FormattingSettingsCard {
         value: false
     });
 
+    codeInLabel = new formattingSettings.ToggleSwitch({
+        name: "codeInLabel",
+        displayName: "Mostrar o código no nome da conta",
+        value: true
+    });
+
     expandLevel = new formattingSettings.NumUpDown({
         name: "expandLevel",
         displayName: "Níveis abertos (legado)",
@@ -357,6 +363,7 @@ class LayoutCardSettings extends FormattingSettingsCard {
     slices: Array<FormattingSettingsSlice> = [
         this.statementType,
         this.codeHierarchy,
+        this.codeInLabel,
         this.openState,
         this.groupYears,
         this.columnOrder,
@@ -633,10 +640,11 @@ class ButtonsCardSettings extends FormattingSettingsCard {
     showAs = new formattingSettings.ToggleSwitch({ name: "showAs", displayName: "Valor / Acumulado", value: true });
     exportBtn = new formattingSettings.ToggleSwitch({ name: "exportBtn", displayName: "⤓ Excel (exportar)", value: true });
     adjustments = new formattingSettings.ToggleSwitch({ name: "adjustments", displayName: "✱ Com / Sem ajustes", value: true });
+    balanceToggle = new formattingSettings.ToggleSwitch({ name: "balanceToggle", displayName: "Balanço: Consolidado / Mês a mês", value: true });
     save = new formattingSettings.ToggleSwitch({ name: "save", displayName: "✓ Botão \"Salvar como padrão\" (desligado = não aparece)", value: false });
     name: string = "buttons";
     displayName: string = "Botões da barra";
-    slices: Array<FormattingSettingsSlice> = [this.tableOnly, this.viewerCustomize, this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.save];
+    slices: Array<FormattingSettingsSlice> = [this.tableOnly, this.viewerCustomize, this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.balanceToggle, this.save];
 }
 
 class MatrixLookCardSettings extends FormattingSettingsCard {
@@ -746,6 +754,7 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
             showAs: on(b.showAs),
             exportBtn: on(b.exportBtn),
             adjustments: on(b.adjustments),
+            balanceToggle: on(b.balanceToggle),
             // Desligado por padrão: só aparece se for ligado no painel.
             save: b.save.value === true,
         };
@@ -792,6 +801,11 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
 
     public get mode(): VisualMode {
         return this.statementType === "matrix" ? "matrix" : "financial";
+    }
+
+    /** Níveis pelo código ligados e código escondido: o nome aparece sem "1.01 - ". */
+    public get hideCodes(): boolean {
+        return this.codeHierarchy && this.layout.codeInLabel.value === false;
     }
 
     public get codeHierarchy(): boolean {
@@ -981,6 +995,7 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     public applyVisibility(): void {
         const financial = this.mode === "financial";
         this.layout.codeHierarchy.visible = financial;
+        this.layout.codeInLabel.visible = financial && !!this.layout.codeHierarchy.value;
         this.layout.expandLevel.visible = false;
         this.grid.negativeColor.visible = this.grid.negativeRed.value !== false;
         const a = this.analysis;

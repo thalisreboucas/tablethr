@@ -68,15 +68,26 @@ function nodeLabel(node: DataViewMatrixNode): string {
     return node.isSubtotal ? "Total" : "(Vazio)";
 }
 
-function presetFromText(v: powerbi.PrimitiveValue | undefined): RowStylePreset | undefined {
-    if (v === null || v === undefined) return undefined;
-    const s = String(v).trim().toLowerCase();
-    if (["subtotal", "sub-total", "sub total"].includes(s)) return "subtotal";
-    if (["kpi", "resultado", "result"].includes(s)) return "kpi";
-    if (["total", "total final", "grandtotal"].includes(s)) return "total";
-    if (["section", "secao", "seção", "header", "cabecalho", "cabeçalho"].includes(s)) return "section";
-    if (["normal", "default"].includes(s)) return "normal";
-    return undefined;
+/**
+ * Medida "Estilo da linha": o estilo (normal, subtotal, kpi, total, section) e, opcional,
+ * o formato da linha separado por ; ou | ("kpi;indice", "normal|%"). Índice = número com
+ * 2 casas sem moeda (liquidez); % = percentual.
+ */
+function styleFromText(v: powerbi.PrimitiveValue | undefined): { preset?: RowStylePreset; format?: NumberFormatSpec } {
+    if (v === null || v === undefined) return {};
+    const out: { preset?: RowStylePreset; format?: NumberFormatSpec } = {};
+    for (const raw of String(v).split(/[;|]/)) {
+        const s = raw.trim().toLowerCase();
+        if (!s) continue;
+        if (["subtotal", "sub-total", "sub total"].includes(s)) out.preset = "subtotal";
+        else if (["kpi", "resultado", "result"].includes(s)) out.preset = "kpi";
+        else if (["total", "total final", "grandtotal"].includes(s)) out.preset = "total";
+        else if (["section", "secao", "seção", "header", "cabecalho", "cabeçalho"].includes(s)) out.preset = "section";
+        else if (["normal", "default"].includes(s)) out.preset = "normal";
+        else if (["indice", "índice", "numero", "número", "x", "ratio"].includes(s)) out.format = { type: "number", decimals: 2, negative: "minus" };
+        else if (["%", "pct", "percent", "percentual"].includes(s)) out.format = { type: "percent", decimals: 1, negative: "minus" };
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -187,7 +198,7 @@ function extractRows(
     const byIdOut = new Map<string, NativeRow>();
     const levels = matrix.rows?.levels || [];
 
-    const readValues = (node: DataViewMatrixNode): { values: (number | null)[]; has: boolean; preset?: RowStylePreset; texts?: (string | null)[] } => {
+    const readValues = (node: DataViewMatrixNode): { values: (number | null)[]; has: boolean; preset?: RowStylePreset; format?: NumberFormatSpec; texts?: (string | null)[] } => {
         const vals = node.values;
         if (!vals) return { values: dataCols.map(() => null), has: false };
         const values = dataCols.map(c => asNumber(vals[c.leafIndex]?.value));
@@ -200,8 +211,8 @@ function extractRows(
                 texts[i] = v instanceof Date ? v.toISOString() : String(v);
             }
         });
-        const preset = styleLeafIndex >= 0 ? presetFromText(vals[styleLeafIndex]?.value) : undefined;
-        return { values, has: Object.keys(vals).length > 0 || !!texts, preset, texts };
+        const st = styleLeafIndex >= 0 ? styleFromText(vals[styleLeafIndex]?.value) : {};
+        return { values, has: Object.keys(vals).length > 0 || !!texts, preset: st.preset, format: st.format, texts };
     };
 
     const selectionFor = (lineage: DataViewMatrixNode[]): ISelectionId | undefined => {
@@ -240,6 +251,7 @@ function extractRows(
                         parent.values = rv.values;
                         parent.hasValues = rv.has;
                         parent.datasetPreset = parent.datasetPreset ?? rv.preset;
+                        parent.datasetFormat = parent.datasetFormat ?? rv.format;
                     }
                 } else if (rv.has) {
                     out.push({
@@ -278,7 +290,8 @@ function extractRows(
                 pathLabels: [...labels, label],
                 pathValues: [...rawPath, child.value ?? label],
                 texts: rv.texts,
-                datasetPreset: rv.preset
+                datasetPreset: rv.preset,
+                ...(rv.format ? { datasetFormat: rv.format } : {})
             });
             byIdOut.set(id, out[out.length - 1]);
             if (child.children && child.children.length) walk(child, depth + 1, id, path, [...lineage, child], [...labels, label], [...rawPath, child.value ?? label]);
@@ -365,6 +378,12 @@ const CODE_RE = /^\s*(\d+(?:[.\-/]\d+)*)/;
 function accountCode(label: string): string[] | null {
     const m = CODE_RE.exec(label);
     return m ? m[1].split(/[.\-/]/) : null;
+}
+
+/** "1.01.02 - Contas a Receber" → "Contas a Receber" (só para exibir; o código continua montando os níveis). */
+export function stripAccountCode(label: string): string {
+    const out = label.replace(/^\s*\d+(?:[.\-/]\d+)*\s*(?:[-–—:.)]\s*)?/, "");
+    return out || label;
 }
 
 function isPrefix(parent: string[], child: string[]): boolean {
@@ -1978,6 +1997,7 @@ export function processMatrix(
         const strongPreset = preset !== "normal" || (isMatrix && !!native?.hasChildren);
         const style: ProcessedRow["style"] = {
             ...userStyle,
+            ...(!userStyle?.format && native?.datasetFormat ? { format: native.datasetFormat } : {}),
             preset,
             indent: userStyle?.indent ?? (native ? Math.min(5, native.depth) : 0),
             bold: userStyle?.bold ?? strongPreset,
@@ -2101,7 +2121,7 @@ export function processMatrix(
             id: er.id,
             kind: er.kind,
             code: er.code,
-            label: def?.label || native?.label || (er.kind === "separator" ? "" : "Nova linha"),
+            label: def?.label || (native && options.hideCodes && options.codeHierarchy ? stripAccountCode(native.label) : native?.label) || (er.kind === "separator" ? "" : "Nova linha"),
             nativeLabel: native?.label,
             depth: native?.depth ?? (childParent ? childParent.depth + 1 : 0),
             parentId: native?.parentId ?? childParent?.id,

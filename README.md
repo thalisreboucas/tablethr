@@ -15,7 +15,7 @@ Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes 
 | Área | O que faz |
 |---|---|
 | **Financeiro (DRE / DFC)** | Grupos e contas com expandir e recolher, linhas calculadas, estilos de subtotal, KPI e total, negativos entre parênteses |
-| **Balanço Patrimonial** | Ativo, Passivo e PL lado a lado, com indicadores |
+| **Balanço Patrimonial** | Consolidado (Ativo, Passivo e PL lado a lado, com indicadores) ou Mês a mês, num botão da barra |
 | **Fórmulas** | Referência às linhas pelo nome (`[Receita Bruta] + [Deduções]`), em inglês ou no padrão brasileiro (`SE(...; ...; ...)`, `1,5`) |
 | **Provisões e simulação** | Trocar valor, provisionar, ajustar em % ou dividir um total entre meses. Os totais abaixo recalculam em cascata e as células ajustadas ficam marcadas com * |
 | **Análises** | AV % sobre a Receita Líquida (ou Bruta, num clique), AH % contra o período anterior, YoY %, acumulado no ano e média móvel |
@@ -45,6 +45,19 @@ O formato do filtro fica em **Formatar → Layout → Filtro: formato** (ou na a
 No formato Texto valem, por exemplo: `2026`, `2025, 2026`, `2024 a 2026`, `mar/2026`, `março de 2026`, `03/2026`, `jan-jun 2026`, `jan, mar 2026`, `1T2026`, `2º semestre 2025`, `nov/2025 a fev/2026` e `todos`. Sem ano, vale o último ano dos dados. Um período que o visual não entende, ou um ano que não existe nos dados, deixa a caixa vermelha e mantém o filtro anterior.
 
 A setinha ▾ à esquerda do filtro minimiza a barra: fica só um resumo do período escolhido, que abre de novo com um clique.
+
+## Balanço Patrimonial
+
+Com **Tipo de tabela: Balanço Patrimonial**, a barra mostra **Consolidado | Mês a mês**:
+
+| Visão | O que mostra |
+|---|---|
+| Consolidado | Ativo à esquerda, Passivo + PL à direita, no último mês do filtro, com capital de giro e liquidez calculados pelo visual |
+| Mês a mês | As contas nas linhas e um mês por coluna; a coluna do ano e o Total mostram o saldo do último mês (balanço não soma meses) |
+
+Um plano de contas só atende as duas visões. As contas viram árvore pelo código no nome (`1 - Ativo Total`, `1.01 - Ativo Circulante`, `1.01.02 - Contas a Receber`) com **Níveis pelo código da conta** ligado; com **Mostrar o código no nome da conta** desligado, a tabela mostra só "Ativo Circulante" e o código fica só para montar os níveis. No Consolidado, as contas com filhas abrem e fecham com a setinha. Quem edita o relatório e clica no botão grava a visão como padrão; para tirar o botão, **Botões da barra → Balanço: Consolidado / Mês a mês**.
+
+A medida do campo **Estilo da linha** pode trazer o formato da linha depois de `;`: `kpi;indice` mostra 3,39 em vez de R$ 3,39 (liquidez) e `normal;%` mostra percentual.
 
 ## Base da AV %
 

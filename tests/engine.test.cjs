@@ -670,3 +670,12 @@ test("Receita Líquida sem o nome: o total logo depois das deduções", () => {
     assert.deepEqual(findRevenueRows([r("Vendas"), r("Deduções"), r("(=) Total")]), { gross: 0, net: 2 });
     assert.deepEqual(findRevenueRows([r("Receita Bruta"), r("Custos")]).net, -1);
 });
+
+test("Níveis pelo código com o código escondido: nome sem '1.01 - ', árvore igual", () => {
+    const L = [["1 - Ativo Total", 100], ["1.01 - Ativo Circulante", 60], ["1.01.01 - Caixa", 60], ["1.02 - Ativo Não Circulante", 40], ["2 - Passivo Total", 30]];
+    const m = build({ years: [2026], months: 1, rows: L.map(([l, v]) => [l, () => v]) });
+    const out = run(m, { codeHierarchy: true, hideCodes: true });
+    assert.deepEqual(out.rows.map(r => r.label), ["Ativo Total", "Ativo Circulante", "Caixa", "Ativo Não Circulante", "Passivo Total"]);
+    assert.deepEqual(out.rows.map(r => r.depth), [0, 1, 2, 1, 0]);
+    assert.equal(out.rows[2].parentId, out.rows[1].id);
+});

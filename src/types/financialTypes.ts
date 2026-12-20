@@ -261,6 +261,8 @@ export interface ProcessOptions {
     groupYears?: boolean;
     /** Monta a árvore de contas a partir do código (1 › 1.1 › 1.1.01). */
     codeHierarchy: boolean;
+    /** Com os níveis pelo código: mostra o nome sem o código ("Ativo Circulante" em vez de "1.01 - Ativo Circulante"). */
+    hideCodes?: boolean;
     showGrandTotal?: boolean;
     showColumnSubtotals?: boolean;
     totalColumn?: TotalColumnMode;

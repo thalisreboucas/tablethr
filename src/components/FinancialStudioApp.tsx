@@ -181,7 +181,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "3.2";
+const VISUAL_VERSION = "3.4";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; onHide?: () => void }> = ({ periods, model, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -437,7 +437,11 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
 
     // ---- Matriz simples: filtros, ordenação, gráfico ----
     const isMatrix = statementType === "matrix";
-    const bsSides = statementType === "balance" && balanceView !== "table";
+    /** Balanço: Consolidado (lado a lado, um mês) ou Mês a mês (tabela). O botão da barra vale na hora para quem vê. */
+    const [bsViewLocal, setBsViewLocal] = React.useState<"sides" | "table" | null>(null);
+    React.useEffect(() => setBsViewLocal(null), [balanceView]);
+    const effBalanceView = bsViewLocal ?? balanceView;
+    const bsSides = statementType === "balance" && effBalanceView !== "table";
     const [filters, setFilters] = React.useState<Record<string, ColumnFilter>>({});
     const [search, setSearch] = React.useState("");
     const [sort, setSort] = React.useState<SortState | null>(null);
@@ -771,8 +775,9 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     /** Há botões na parte direita da barra de cima (senão o "⋯ Opções" ficaria vazio). */
     /** Relatório publicado com "Leitores podem personalizar" desligado: só a tabela e o filtro de período. */
     const viewerLocked = !canEdit && !studioOpen && buttons.viewerCustomize === false;
+    const showBsToggle = statementType === "balance" && !studioOpen && buttons.balanceToggle !== false;
     const topTools =
-        !viewerLocked && (topDrill || (showViews && !isMatrix) || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides));
+        !viewerLocked && (showBsToggle || topDrill || (showViews && !isMatrix) || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides));
 
 
     const viewsMenu = showViews ? (
@@ -868,6 +873,27 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                         </div>
                     ) : null}
                     <div className={`fs-topline-tools${narrow ? ` fs-compact-tools${toolsOpen ? " open" : ""}` : ""}`}>
+                    {showBsToggle ? (
+                        <div className="fs-atoggles">
+                            <div className="fs-months fs-bsview" role="group" aria-label="Visão do balanço">
+                                {([["sides", "Consolidado", "Ativo | Passivo + PL lado a lado, no último mês do filtro, com indicadores"], ["table", "Mês a mês", "Contas nas linhas e um mês por coluna"]] as const).map(([k, l, t]) => (
+                                    <button
+                                        key={k}
+                                        type="button"
+                                        className={`fs-month${effBalanceView === k || (k === "sides" && effBalanceView !== "table") ? " active" : ""}`}
+                                        title={t}
+                                        onClick={() => {
+                                            setBsViewLocal(k);
+                                            // Quem edita: a escolha vira o padrão do relatório.
+                                            if (canEdit) bridge.setSetting("layout", "balanceView", "dropdown", k);
+                                        }}
+                                    >
+                                        {l}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    ) : null}
                     {topDrill ? (
                         <div className="fs-atoggles fs-drills">
                             {rowDrill ? (

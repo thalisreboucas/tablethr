@@ -230,6 +230,7 @@ export class Visual implements IVisual {
                 const model = processMatrix(this.dataView, spec, this.fromTable() ? NO_SELECTION_HOST : this.host, this.host.locale || "pt-BR", {
                     mode: fs.mode,
                     codeHierarchy: fs.codeHierarchy,
+                    hideCodes: fs.hideCodes,
                     showGrandTotal: fs.showGrandTotal,
                     showColumnSubtotals: fs.showColumnSubtotals,
                     totalColumn:
@@ -868,6 +869,7 @@ export class Visual implements IVisual {
                     this.formattingSettings.showColumnSubtotals,
                     this.formattingSettings.statementType,
                     this.formattingSettings.codeHierarchy,
+                    this.formattingSettings.hideCodes,
                     this.formattingSettings.yearsDescending,
                     this.formattingSettings.columnOrder,
                     this.formattingSettings.showAs,

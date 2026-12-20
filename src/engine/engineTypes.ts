@@ -3,7 +3,7 @@
  */
 
 import powerbi from "powerbi-visuals-api";
-import { RowStylePreset } from "../types/financialTypes";
+import { NumberFormatSpec, RowStylePreset } from "../types/financialTypes";
 
 import DataViewMatrixNode = powerbi.DataViewMatrixNode;
 import ISelectionId = powerbi.visuals.ISelectionId;
@@ -18,6 +18,8 @@ export interface NativeRow {
     hasValues: boolean;
     selectionId?: ISelectionId;
     datasetPreset?: RowStylePreset;
+    /** Formato da linha vindo da medida de estilo (ex.: "kpi;indice"). */
+    datasetFormat?: NumberFormatSpec;
     /** Nó original do Power BI (para drill-through por célula). */
     node?: DataViewMatrixNode;
     /** Caminho completo do nó (pais + nó), para montar a seleção. */

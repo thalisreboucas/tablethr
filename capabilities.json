@@ -213,6 +213,11 @@
                         "bool": true
                     }
                 },
+                "codeInLabel": {
+                    "type": {
+                        "bool": true
+                    }
+                },
                 "expandLevel": {
                     "type": {
                         "numeric": true
@@ -1103,6 +1108,11 @@
                     }
                 },
                 "adjustments": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "balanceToggle": {
                     "type": {
                         "bool": true
                     }

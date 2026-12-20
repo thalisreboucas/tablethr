@@ -19,6 +19,8 @@ export interface BarButtons {
     showAs: boolean;
     exportBtn: boolean;
     adjustments: boolean;
+    /** Balanço: botão Consolidado / Mês a mês. */
+    balanceToggle?: boolean;
     save: boolean;
 }
 
@@ -40,6 +42,7 @@ export const ALL_BUTTONS: BarButtons = {
     showAs: true,
     exportBtn: true,
     adjustments: true,
+    balanceToggle: true,
     save: false,
 };
 
