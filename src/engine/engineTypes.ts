@@ -31,6 +31,8 @@ export interface NativeRow {
     rolledUp?: boolean;
     /** Linha criada no Studio sem fórmula, com valores digitados (provisões). Não vem do Power BI. */
     manual?: boolean;
+    /** Linha da tabela a que este auxiliar pertence (provisão em linha com fórmula: "fx:<id>"). */
+    anchor?: string;
 }
 
 export interface DataColumnInfo {

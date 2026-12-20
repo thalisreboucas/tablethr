@@ -344,6 +344,14 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     const [cfgTab, setCfgTab] = React.useState<string>("__look");
     /** Busca no painel da direita (como a busca do painel Formatar do Power BI). */
     const [cfgQuery, setCfgQuery] = React.useState("");
+    /** Tela de cálculo: como cada linha é composta (e composição de total definida à mão). */
+    const [calcOpen, setCalcOpen] = React.useState(false);
+    const [calcEdit, setCalcEdit] = React.useState<string | null>(null);
+    const [calcPick, setCalcPick] = React.useState<Record<string, 0 | 1 | -1>>({});
+    // Selecionou algo na tabela: o painel volta a mostrar a seleção.
+    React.useEffect(() => {
+        if (selection) setCalcOpen(false);
+    }, [selection]);
     const generalRef = React.useRef<HTMLDivElement>(null);
     const propsRef = React.useRef<HTMLDivElement>(null);
     /** Abre a aba do painel ligada à área clicada na prévia (data-cfg) e pisca a aba. */
@@ -625,14 +633,24 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     // ---- Ações ----
     const insertRowAt = (kind: "calculated" | "separator" | "header", anchorId: string | undefined, where: "above" | "below"): void => {
         const id = newId(kind === "calculated" ? "calc" : kind === "separator" ? "sep" : "hdr");
+        // Inserida ao lado de uma conta que está dentro de outra (plano de contas): a linha nova entra
+        // na mesma conta mãe e soma nela, como as vizinhas. Abaixo de uma conta com filhas, vem depois delas.
+        const anchorIdx = anchorId ? model.rows.findIndex(r => r.id === anchorId) : -1;
+        const anchorRow = anchorIdx >= 0 ? model.rows[anchorIdx] : undefined;
+        const parentId = kind === "calculated" ? anchorRow?.parentId : undefined;
+        let placeAfter = anchorId;
+        if (anchorRow && where === "below" && anchorRow.hasChildren) {
+            for (let i = anchorIdx + 1; i < model.rows.length && model.rows[i].depth > anchorRow.depth; i++) placeAfter = model.rows[i].id;
+        }
         update(s => {
             const order = withOrder(s);
             const def: RowDefinition = { id, kind };
             if (kind === "calculated") {
-                def.label = "Nova linha";
+                def.label = parentId ? "Nova conta" : "Nova linha";
                 def.formula = "";
                 def.code = nextCode("F", Object.values(s.rows).map(r => r.code ?? ""));
-                def.style = { preset: "subtotal" };
+                if (parentId) def.parentId = parentId;
+                else def.style = { preset: "subtotal" };
             } else if (kind === "header") {
                 def.label = "Nova seção";
                 def.style = { preset: "section" };
@@ -640,14 +658,48 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             s.rows[id] = def;
             let at = order.length;
             if (anchorId) {
-                const i = order.indexOf(anchorId);
+                const i = order.indexOf(where === "above" ? anchorId : placeAfter ?? anchorId);
                 if (i >= 0) at = where === "above" ? i : i + 1;
             }
             order.splice(at, 0, id);
         });
         setSelection({ type: "row", id });
-        if (kind === "calculated") requestAnimationFrame(() => formulaRef.current?.focus());
-        else if (kind === "header") requestAnimationFrame(() => nameRef.current?.select());
+        // Não liga o modo fórmula sozinho: nele cada clique na tabela vira referência e a linha
+        // "não seleciona". Fica no nome; quem quer fórmula clica na barra fx.
+        if (kind === "calculated" || kind === "header") requestAnimationFrame(() => nameRef.current?.select());
+    };
+
+    /**
+     * Nova conta dentro de uma conta (macro ou linha): entra depois das filhas dela e, sem fórmula,
+     * o valor digitado soma na conta mãe, nos níveis acima e nos totais "(=)".
+     */
+    const insertChildRow = (parent: ProcessedRow): void => {
+        const id = newId("calc");
+        const at = model.rows.findIndex(r => r.id === parent.id);
+        let last = parent.id;
+        for (let i = at + 1; i < model.rows.length && model.rows[i].depth > parent.depth; i++) last = model.rows[i].id;
+        update(s => {
+            const order = withOrder(s);
+            s.rows[id] = {
+                id,
+                kind: "calculated",
+                label: "Nova conta",
+                formula: "",
+                code: nextCode("F", Object.values(s.rows).map(r => r.code ?? "")),
+                parentId: parent.id
+            };
+            const pos = order.indexOf(last);
+            order.splice(pos >= 0 ? pos + 1 : order.length, 0, id);
+        });
+        // Mostra a conta mãe aberta para a linha nova aparecer.
+        setCollapsed(prev => {
+            if (!prev.has(parent.id)) return prev;
+            const next = new Set(prev);
+            next.delete(parent.id);
+            return next;
+        });
+        setSelection({ type: "row", id });
+        requestAnimationFrame(() => nameRef.current?.select());
     };
 
     const insertColumn = (template: "blank" | "variance" | "variancePct" | "vertical", afterId?: string): void => {
@@ -856,6 +908,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         const items: MenuItem[] = [
             { label: "Inserir linha calculada acima", action: () => insertRowAt("calculated", row.id, "above") },
             { label: "Inserir linha calculada abaixo", action: () => insertRowAt("calculated", row.id, "below") },
+            ...(row.kind === "native" ? [{ label: "Inserir conta dentro desta (soma nela)", action: () => insertChildRow(row) }] : []),
             { label: "Inserir título de seção acima", action: () => insertRowAt("header", row.id, "above") },
             { label: "Inserir separador abaixo", action: () => insertRowAt("separator", row.id, "below") },
             { label: "", separator: true },
@@ -964,8 +1017,34 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                 {row.kind === "calculated" ? (
                     <div className="fs-hint">
                         A fórmula fica na barra <b>fx</b> acima da tabela. Clique nas linhas para montá-la.
-                        {isManualRow(row) ? <> Sem fórmula, a linha aceita valores: clique numa célula e digite, provisione ou divida um valor entre os meses. Ela entra no próximo total abaixo.</> : null}
+                        {isManualRow(row) ? (
+                            def?.parentId ? (
+                                <> Sem fórmula, a linha aceita valores: clique numa célula e digite, provisione ou divida. O valor soma em <b>{rowsById.get(def.parentId)?.label ?? "conta mãe"}</b>, nos níveis acima e nos totais.</>
+                            ) : (
+                                <> Sem fórmula, a linha aceita valores: clique numa célula e digite, provisione ou divida um valor entre os meses. Ela entra no próximo total abaixo.</>
+                            )
+                        ) : def?.parentId ? (
+                            <> Com fórmula, ela aparece dentro de <b>{rowsById.get(def.parentId)?.label ?? "conta mãe"}</b>, mas não soma nela.</>
+                        ) : null}
                     </div>
+                ) : null}
+                {row.kind === "calculated" && def?.parentId ? (
+                    <button
+                        type="button"
+                        className="fs-btn"
+                        onClick={() =>
+                            update(s => {
+                                if (s.rows[row.id]) delete s.rows[row.id].parentId;
+                            })
+                        }
+                    >
+                        Tirar de dentro da conta
+                    </button>
+                ) : null}
+                {row.kind === "native" ? (
+                    <button type="button" className="fs-btn" title="A linha nova soma nesta conta, nos níveis acima e nos totais" onClick={() => insertChildRow(row)}>
+                        ＋ Nova conta dentro desta
+                    </button>
                 ) : null}
                 {row.kind === "calculated" || row.kind === "native" ? (
                     <Prop label="Contas de baixo">
@@ -1398,7 +1477,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         let v = parseNumber(adjValue);
         if (v === undefined) return;
         // O usuário digita no sinal que vê; com "inverter só na exibição" voltamos ao sinal do dado.
-        if (adjKind !== "pct" && row.style.signFlip === "display") v = -v;
+        if ((adjKind !== "pct" || (row.kind === "calculated" && !isManualRow(row))) && row.style.signFlip === "display") v = -v;
         const targets = adjTargets(col);
         if (!targets.length) return;
         // Dividir: valor total em partes iguais (centavos que sobram vão para o último mês).
@@ -1414,7 +1493,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                 id: newId("adj"),
                 rowId: row.id,
                 columnId: t,
-                kind: adjKind === "split" ? "add" : adjKind,
+                kind: adjKind === "split" || (row.kind === "calculated" && !isManualRow(row)) ? "add" : adjKind,
                 value: values[i],
                 ...(adjNote.trim() ? { note: adjNote.trim() } : adjKind === "split" ? { note: `dividido em ${targets.length}` } : {})
             }));
@@ -1682,9 +1761,9 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     /** Contas pai + totalizadores "(=)" que recebem o ajuste desta linha. */
     const affectedBy = (row: ProcessedRow): string[] => {
         const out: string[] = [];
-        if (isManualRow(row)) {
-            // Linha manual: entra no primeiro total "(=)" abaixo dela (e nos que partem dele).
-            if (draft.rows[row.id]?.informative) return out;
+        if (row.kind === "calculated" && draft.rows[row.id]?.informative) return out;
+        if (row.kind === "calculated" && !row.parentId) {
+            // Linha manual solta: entra no primeiro total "(=)" abaixo dela (e nos que partem dele).
             const totIds = new Set((model.totalizers ?? []).map(t => t.id));
             const at = model.rows.findIndex(r => r.id === row.id);
             const first = model.rows.slice(at + 1).find(r => totIds.has(r.id));
@@ -1719,6 +1798,9 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         const kindLabel: Record<AdjustmentKind, string> = { add: "Provisão (+)", set: "Valor fixo", pct: "Ajuste %" };
         const fmtAdj = (a: Adjustment): string =>
             a.kind === "pct" ? `${a.value > 0 ? "+" : ""}${a.value}%` : (row.style.signFlip === "display" ? -a.value : a.value).toLocaleString("pt-BR");
+        /** Linha com fórmula: só provisão e divisão (somam por cima do resultado). */
+        const fxOnly = row.kind === "calculated" && !isManualRow(row);
+        const shownKind = fxOnly && (adjKind === "set" || adjKind === "pct") ? "add" : adjKind;
         return (
             <>
                 <div className="fs-props-title">
@@ -1761,27 +1843,33 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     </div>
                 </Prop>
                 <div className="fs-sep-line" />
-                {row.kind !== "native" && !isManualRow(row) ? (
-                    <div className="fs-hint">
-                        Linha calculada: o valor vem da fórmula. Ajuste as contas que ela usa e ela recalcula sozinha.
-                        Para digitar valores nesta linha, apague a fórmula na barra <b>fx</b>.
-                    </div>
-                ) : (
+                {row.kind !== "native" && row.kind !== "calculated" ? null : (
                     <>
-                        <div className="fs-hint" style={{ marginBottom: 8 }}>
-                            Atalho: com a célula selecionada, <b>digite o número</b> e Enter. <b>Del</b> zera. Setas andam entre células.
-                        </div>
+                        {fxOnly ? (
+                            <div className="fs-hint" style={{ marginBottom: 8 }}>
+                                Linha com fórmula: a provisão soma por cima do resultado (fica com *), entra nas fórmulas que usam esta linha e nos totais abaixo.
+                                Trocar valor e Ajustar % não valem aqui; para isso, apague a fórmula na barra <b>fx</b>.
+                            </div>
+                        ) : (
+                            <div className="fs-hint" style={{ marginBottom: 8 }}>
+                                Atalho: com a célula selecionada, <b>digite o número</b> e Enter. <b>Del</b> zera. Setas andam entre células.
+                            </div>
+                        )}
                         <Prop label="O que fazer">
                             <div className="fs-seg">
-                                <button type="button" className={adjKind === "add" ? "active" : ""} onClick={() => setAdjKind("add")}>
+                                <button type="button" className={shownKind === "add" ? "active" : ""} onClick={() => setAdjKind("add")}>
                                     Provisionar (+)
                                 </button>
-                                <button type="button" className={adjKind === "set" ? "active" : ""} onClick={() => setAdjKind("set")}>
-                                    Trocar valor
-                                </button>
-                                <button type="button" className={adjKind === "pct" ? "active" : ""} onClick={() => setAdjKind("pct")}>
-                                    Ajustar %
-                                </button>
+                                {fxOnly ? null : (
+                                    <>
+                                        <button type="button" className={adjKind === "set" ? "active" : ""} onClick={() => setAdjKind("set")}>
+                                            Trocar valor
+                                        </button>
+                                        <button type="button" className={adjKind === "pct" ? "active" : ""} onClick={() => setAdjKind("pct")}>
+                                            Ajustar %
+                                        </button>
+                                    </>
+                                )}
                                 <button
                                     type="button"
                                     className={adjKind === "split" ? "active" : ""}
@@ -1795,11 +1883,11 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 </button>
                             </div>
                         </Prop>
-                        <Prop label={adjKind === "pct" ? "Percentual (ex.: 10 ou -5)" : adjKind === "set" ? "Novo valor" : adjKind === "split" ? "Valor total a dividir (ex.: 120000)" : "Valor da provisão (ex.: 15000 ou -2000)"}>
+                        <Prop label={shownKind === "pct" ? "Percentual (ex.: 10 ou -5)" : shownKind === "set" ? "Novo valor" : shownKind === "split" ? "Valor total a dividir (ex.: 120000)" : "Valor da provisão (ex.: 15000 ou -2000)"}>
                             <input
                                 className="fs-input"
                                 value={adjValue}
-                                placeholder={adjKind === "pct" ? "10" : "15.000"}
+                                placeholder={shownKind === "pct" ? "10" : "15.000"}
                                 onChange={e => setAdjValue(e.target.value)}
                                 onKeyDown={e => e.key === "Enter" && applyAdjustment(row, col)}
                             />
@@ -1864,6 +1952,203 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                         ))}
                     </>
                 ) : null}
+            </>
+        );
+    };
+
+
+    // ---- Tela de cálculo ----
+    const GRAND_TOTAL = "n:__grandtotal";
+    const labelOfId = (id: string): string => rowsById.get(id)?.label ?? rowsById.get(id.replace(/^fx:/, ""))?.label ?? id.replace(/^n:/, "");
+    const signed = (ids: string[], signs?: number[]): string =>
+        ids.map((id, k) => `${k === 0 ? ((signs?.[k] ?? 1) < 0 ? "− " : "") : (signs?.[k] ?? 1) < 0 ? " − " : " + "}${labelOfId(id)}`).join("");
+    const looksLikeTotal = (label: string): boolean => /^\s*(\(\s*=\s*\)|=)|total|resultado|lucro|saldo|ebitda|margem/i.test(label);
+    const dataColIdx = model.columns.map((c, i) => (c.kind === "data" && !c.derived && !c.isSubtotal ? i : -1)).filter(i => i >= 0);
+    /** Quantos meses a composição escolhida confere com o valor do total (antes das provisões). */
+    const checkComposition = (target: ProcessedRow, pick: Record<string, 0 | 1 | -1>): { ok: number; total: number } => {
+        let ok = 0;
+        let total = 0;
+        for (const ci of dataColIdx) {
+            const tv = target.cells[ci]?.adjusted ? target.cells[ci]?.original : target.cells[ci]?.display;
+            if (tv === null || tv === undefined) continue;
+            let sum = 0;
+            for (const [id, sg] of Object.entries(pick)) {
+                if (!sg) continue;
+                const c = rowsById.get(id)?.cells[ci];
+                const v = c?.adjusted ? c.original : c?.display;
+                sum += sg * (v ?? 0);
+            }
+            total++;
+            if (Math.abs(sum - tv) <= Math.max(1, Math.abs(tv) * 0.002)) ok++;
+        }
+        return { ok, total };
+    };
+    const startCalcEdit = (row: ProcessedRow): void => {
+        const t = (model.totalizers ?? []).find(x => x.id === row.id && x.kind === "sum");
+        const pick: Record<string, 0 | 1 | -1> = {};
+        t?.sources.forEach((id, k) => (pick[id] = (t.signs?.[k] ?? 1) < 0 ? -1 : 1));
+        setCalcPick(pick);
+        setCalcEdit(row.id);
+    };
+    const saveCalcEdit = (rowId: string): void => {
+        const sources = Object.entries(calcPick)
+            .filter(([, sg]) => sg !== 0)
+            .map(([id, sg]) => ({ id, sign: sg as 1 | -1 }));
+        update(s => {
+            const totals = { ...(s.totals ?? {}) };
+            if (sources.length) totals[rowId] = { sources };
+            else delete totals[rowId];
+            s.totals = Object.keys(totals).length ? totals : undefined;
+        });
+        setCalcEdit(null);
+    };
+    const resetCalcEdit = (rowId: string): void => {
+        update(s => {
+            if (!s.totals) return;
+            const totals = { ...s.totals };
+            delete totals[rowId];
+            s.totals = Object.keys(totals).length ? totals : undefined;
+        });
+        setCalcEdit(null);
+    };
+
+    const renderCalc = (): React.ReactNode => {
+        const tots = new Map((model.totalizers ?? []).map(t => [t.id, t]));
+        const childrenOf = (id: string): ProcessedRow[] => model.rows.filter(r => r.parentId === id);
+        const editing = calcEdit ? rowsById.get(calcEdit) : undefined;
+        if (editing) {
+            const at = model.rows.findIndex(r => r.id === editing.id);
+            const candidates = model.rows.slice(0, at).filter(r => r.depth === 0 && (r.kind === "native" || r.kind === "calculated") && r.id !== GRAND_TOTAL);
+            const chk = checkComposition(editing, calcPick);
+            return (
+                <>
+                    <div className="fs-props-title">Composição de "{editing.label}"</div>
+                    <div className="fs-hint" style={{ marginBottom: 8 }}>
+                        Escolha as linhas que formam este total e o sinal de cada uma. Provisões nessas linhas passam a chegar aqui e nos totais que partem dele.
+                    </div>
+                    <div className={`fs-calc-check${chk.total && chk.ok === chk.total ? " ok" : " warn"}`}>
+                        {chk.total
+                            ? chk.ok === chk.total
+                                ? `Confere com o valor do total nos ${chk.total} meses.`
+                                : `Confere em ${chk.ok} de ${chk.total} meses. Revise as linhas ou os sinais.`
+                            : "Sem valores para conferir."}
+                    </div>
+                    <div className="fs-calc-pick">
+                        {candidates.map(r => (
+                            <div key={r.id} className="fs-calc-pick-row">
+                                <span className="fs-code">{r.code}</span>
+                                <span className="fs-calc-pick-label" title={r.label}>{r.label}</span>
+                                <div className="fs-seg fs-seg-sm">
+                                    {([1, -1, 0] as const).map(sg => (
+                                        <button
+                                            key={sg}
+                                            type="button"
+                                            className={(calcPick[r.id] ?? 0) === sg ? "active" : ""}
+                                            title={sg === 1 ? "Soma" : sg === -1 ? "Subtrai" : "Não entra"}
+                                            onClick={() => setCalcPick(p => ({ ...p, [r.id]: sg }))}
+                                        >
+                                            {sg === 1 ? "+" : sg === -1 ? "−" : "·"}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="fs-calc-actions">
+                        <button type="button" className="fs-btn fs-btn-primary" onClick={() => saveCalcEdit(editing.id)}>
+                            Salvar composição
+                        </button>
+                        {draft.totals?.[editing.id] ? (
+                            <button type="button" className="fs-btn" title="Volta a descobrir a composição pelos números" onClick={() => resetCalcEdit(editing.id)}>
+                                Voltar ao automático
+                            </button>
+                        ) : null}
+                        <button type="button" className="fs-btn" onClick={() => setCalcEdit(null)}>
+                            Cancelar
+                        </button>
+                    </div>
+                </>
+            );
+        }
+        return (
+            <>
+                <div className="fs-props-title">Cálculo da tabela</div>
+                <div className="fs-hint" style={{ marginBottom: 8 }}>
+                    Como cada linha chega no valor. Clique no nome para abrir a linha. Totais "(=)" que vêm dos dados podem ter a composição definida aqui, quando a descoberta automática não acerta.
+                </div>
+                <div className="fs-calc-list">
+                    {model.rows
+                        .filter(r => r.kind !== "separator" && r.kind !== "header")
+                        .map(r => {
+                            const t = tots.get(r.id);
+                            const def = draft.rows[r.id];
+                            const kids = r.kind === "native" && r.hasChildren ? childrenOf(r.id) : [];
+                            const hasAdj = draft.adjustments.some(a => a.rowId === r.id);
+                            const topNative = r.kind === "native" && r.depth === 0 && r.id !== GRAND_TOTAL;
+                            let how: React.ReactNode;
+                            let badge: string | null = null;
+                            let warn = false;
+                            if (t?.kind === "sum") {
+                                how = <>= {signed(t.sources, t.signs)}</>;
+                                badge = t.manual ? "definido por você" : "descoberto pelos números";
+                            } else if (t?.kind === "running") {
+                                how = <>= mês anterior + {labelOfId(t.sources[0])} (acumulado)</>;
+                                badge = "descoberto pelos números";
+                            } else if (t?.kind === "lag") {
+                                how = <>= {labelOfId(t.sources[0])} do mês anterior</>;
+                                badge = "descoberto pelos números";
+                            } else if (r.id === GRAND_TOTAL) {
+                                how = <>Total geral do Power BI</>;
+                            } else if (kids.length) {
+                                how = (
+                                    <>
+                                        Soma das {kids.length} contas abaixo: {kids.slice(0, 4).map(k => k.label).join(", ")}
+                                        {kids.length > 4 ? "…" : ""}
+                                    </>
+                                );
+                            } else if (r.kind === "calculated" && (r.formula ?? "").trim()) {
+                                how = <>= {r.formula}{hasAdj ? " + provisões" : ""}</>;
+                            } else if (r.kind === "calculated") {
+                                how = (
+                                    <>
+                                        Valores digitados
+                                        {def?.parentId ? <> · somam em {labelOfId(def.parentId)}</> : def?.informative ? <> · só informativa</> : <> · entram no próximo total abaixo</>}
+                                    </>
+                                );
+                            } else {
+                                how = <>Valor do Power BI{hasAdj ? " + provisões" : ""}</>;
+                                if (topNative && looksLikeTotal(r.label)) {
+                                    warn = true;
+                                    how = <>Valor do Power BI. Parece um total, mas a composição não foi reconhecida: provisões acima não chegam nesta linha.</>;
+                                }
+                            }
+                            return (
+                                <div key={r.id} className={`fs-calc-item${warn ? " warn" : ""}`} style={{ paddingLeft: 8 + r.depth * 12 }}>
+                                    <div className="fs-calc-head">
+                                        <span className="fs-code">{r.code}</span>
+                                        <button
+                                            type="button"
+                                            className="fs-calc-name"
+                                            title="Abrir a linha"
+                                            onClick={() => {
+                                                setCalcOpen(false);
+                                                setSelection({ type: "row", id: r.id });
+                                            }}
+                                        >
+                                            {r.label}
+                                        </button>
+                                        {badge ? <span className={`fs-calc-badge${t?.manual ? " mine" : ""}`}>{badge}</span> : null}
+                                    </div>
+                                    <div className="fs-calc-how">{how}</div>
+                                    {topNative && !kids.length ? (
+                                        <button type="button" className="fs-link" onClick={() => startCalcEdit(r)}>
+                                            {t?.manual ? "Editar composição" : t ? "Corrigir composição" : "Definir composição"}
+                                        </button>
+                                    ) : null}
+                                </div>
+                            );
+                        })}
+                </div>
             </>
         );
     };
@@ -2505,11 +2790,24 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                         title="Aparência e todas as opções do painel de formatação, em abas"
                         onClick={() => {
                             setAppearanceOpen(o => !o);
+                            setCalcOpen(false);
                             setSelection(null);
                             setMulti(null);
                         }}
                     >
                         ⚙ Configurações
+                    </button>
+                    <button
+                        type="button"
+                        className={`fs-btn fs-ap-btn${calcOpen ? " active" : ""}`}
+                        title="Como cada linha é calculada: totais, fórmulas, contas e provisões"
+                        onClick={() => {
+                            setCalcOpen(o => !o);
+                            setCalcEdit(null);
+                            setAppearanceOpen(false);
+                        }}
+                    >
+                        🧮 Cálculo
                     </button>
                     <select className="fs-input fs-input-sm" value={statementType} onChange={e => onStatementTypeChange(e.target.value as StatementType)} title="Tipo de tabela">
                         <option value="dre">Financeiro (DRE / DFC)</option>
@@ -2653,10 +2951,15 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                         <select
                             className="fs-input fs-input-sm"
                             title="Linha base da AV (100%)"
-                            value={analysis.verticalBase}
-                            onChange={e => onAnalysisChange({ verticalBase: e.target.value })}
+                            value={analysis.verticalBase || (analysis.verticalBasis === "gross" ? "@gross" : "@net")}
+                            onChange={e => {
+                                const v = e.target.value;
+                                if (v === "@net" || v === "@gross") onAnalysisChange({ verticalBase: "", verticalBasis: v === "@gross" ? "gross" : "net" });
+                                else onAnalysisChange({ verticalBase: v });
+                            }}
                         >
-                            <option value="">Base: 1ª conta</option>
+                            <option value="@net">Base: Receita Líquida</option>
+                            <option value="@gross">Base: Receita Bruta</option>
                             {model.rows
                                 .filter(r => r.kind === "native" || r.kind === "calculated")
                                 .map(r => (
@@ -2846,7 +3149,11 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             onRowClick(row);
                         }}
                         onCellClick={(row, col, e) => {
-                            if (formulaFocusedRef.current && editingFormula.editable) {
+                            // Clique numa célula da própria linha em edição: sai do modo fórmula e seleciona a célula.
+                            if (formulaFocusedRef.current && editingFormula.editable && row.id === selectedRow?.id) {
+                                formulaRef.current?.blur();
+                                formulaFocusedRef.current = false;
+                            } else if (formulaFocusedRef.current && editingFormula.editable) {
                                 onRowClick(row);
                                 return;
                             }
@@ -2953,7 +3260,14 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             </button>
                         </div>
                     ) : null}
-                    {appearanceOpen || cfgQuery.trim()
+                    {calcOpen && !cfgQuery.trim() ? (
+                        <button type="button" className="fs-props-home" onClick={() => setCalcOpen(false)}>
+                            ← fechar o cálculo
+                        </button>
+                    ) : null}
+                    {calcOpen && !cfgQuery.trim()
+                        ? renderCalc()
+                        : appearanceOpen || cfgQuery.trim()
                         ? null
                         : selectedCell && selectedCell.row && selectedCell.col
                         ? renderCellProps(selectedCell.row, selectedCell.col)

@@ -31,6 +31,12 @@ export interface QuickBarProps {
     showAsChoices?: ShowAs[] | null;
     /** Botões escolhidos no painel "Botões da barra". */
     buttons?: BarButtons;
+    /** Base da AV (null = não mostrar Líquida / Bruta). */
+    avBasis?: "net" | "gross" | null;
+    avBaseLabel?: string;
+    /** Pediu Líquida e não achou: está usando a Bruta. */
+    avFallback?: boolean;
+    onAvBasis?: (b: "net" | "gross") => void;
 }
 
 export const SHOW_AS: [ShowAs, string, string][] = [
@@ -116,6 +122,26 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
                     {k === "yoy" && yoyMissing ? " !" : ""}
                 </button>
             ))}
+            {analysisOn.vertical && analysis.vertical && props.avBasis && props.onAvBasis ? (
+                <div className="fs-months fs-avbasis" role="group" aria-label="AV sobre">
+                    {([["net", "s/ Líquida", "AV sobre a Receita Líquida"], ["gross", "s/ Bruta", "AV sobre a Receita Bruta"]] as const).map(([b, l, t]) => (
+                        <button
+                            key={b}
+                            type="button"
+                            className={`fs-month${props.avBasis === b ? " active" : ""}`}
+                            title={
+                                props.avBasis === b && props.avBaseLabel
+                                    ? `${t}: 100% = ${props.avBaseLabel}${b === "net" && props.avFallback ? " (não achei a Receita Líquida, usando a primeira conta)" : ""}`
+                                    : t
+                            }
+                            onClick={() => props.onAvBasis!(b)}
+                        >
+                            {l}
+                            {b === "net" && props.avBasis === "net" && props.avFallback ? " !" : ""}
+                        </button>
+                    ))}
+                </div>
+            ) : null}
         </div>
     ) : null;
 
@@ -156,7 +182,7 @@ export const QuickBar: React.FC<QuickBarProps> = props => {
     const on = [
         total && "Total",
         average && "Média",
-        analysis?.vertical && "AV",
+        analysis?.vertical && (props.avBasis === "gross" ? "AV s/ Bruta" : "AV"),
         analysis?.horizontal && "AH",
         analysis?.yoy && "YoY",
         showAs && showAs !== "value" && SHOW_AS.find(x => x[0] === showAs)?.[1]

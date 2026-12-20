@@ -526,3 +526,147 @@ test("Fórmulas no padrão brasileiro: vírgula decimal, ';' e funções em port
     const { validateFormula } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "formulaParser.js"));
     assert.match(validateFormula('"texto"'), /aspas/);
 });
+
+test("Conta criada dentro de outra: aparece como filha e soma na mãe, na macro e no total", () => {
+    const L = [["1 - ENTRADAS", [1000, 1000, 1000]], ["4 - SAÍDAS", null], ["4.1 - IMPOSTOS", [-100, -100, -100]], ["4.2 - DESPESAS FINANCEIRAS", null],
+        ["4.2.01 - Tarifas", [-10, -20, -30]], ["4.2.02 - IOF", [-1, -2, -3]], ["(=) SALDO DE CAIXA", [889, 878, 867]]];
+    const m = build({ years: [2026], months: 3, rows: L.map(([l, a]) => [l, (y, mi) => (a ? a[mi] : null)]) });
+    const opts = { codeHierarchy: true };
+    const base = run(m, opts);
+    const mae = base.rows.find(r => r.label.startsWith("4.2 -"));
+    const order = base.rows.map(r => r.id);
+    order.splice(order.indexOf(base.rows.find(r => r.label.startsWith("4.2.02")).id) + 1, 0, "c1");
+    const rows = { c1: { id: "c1", kind: "calculated", label: "4.2.03 - Juros", formula: "", parentId: mae.id } };
+    const vazio = run(m, opts, { order, rows }).rows.find(r => r.id === "c1");
+    assert.equal(vazio.parentId, mae.id);
+    assert.equal(vazio.depth, mae.depth + 1);
+    const adjustments = base.columns.filter(c => c.kind === "data").map((c, i) => ({ id: "a" + i, rowId: "c1", columnId: c.id, kind: "add", value: -50 }));
+    const out = run(m, opts, { order, rows, adjustments });
+    const t = table(out).rows;
+    assert.ok(out.rows.find(r => r.id === mae.id).hasChildren);
+    assert.deepEqual(t["4.2 - DESPESAS FINANCEIRAS"], [-61, -72, -83]);
+    assert.deepEqual(t["4 - SAÍDAS"], [-161, -172, -183]);
+    assert.deepEqual(t["(=) SALDO DE CAIXA"], [839, 828, 817]);
+});
+
+test("Filtro de período digitado: anos, meses, trimestre, semestre e intervalo entre anos", () => {
+    const { parsePeriodText } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "periods.js"));
+    const P = [];
+    for (const y of [2024, 2025, 2026]) for (let m = 0; m < 12; m++) if (!(y === 2026 && m > 5)) P.push({ key: `${y} › ${m}`, year: y, month: m });
+    const r = t => parsePeriodText(t, P);
+    assert.deepEqual(r("2026"), { years: [2026], months: [] });
+    assert.deepEqual(r("2024 a 2026"), { years: [2026, 2025, 2024], months: [] });
+    assert.deepEqual(r("março de 2026"), { years: [2026], months: [2] });
+    assert.deepEqual(r("03/2026"), { years: [2026], months: [2] });
+    assert.deepEqual(r("jan-jun 2026"), { years: [2026], months: [0, 1, 2, 3, 4, 5] });
+    assert.deepEqual(r("jan, mar 2026"), { years: [2026], months: [0, 2] });
+    assert.deepEqual(r("1T2026"), { years: [2026], months: [0, 1, 2] });
+    assert.deepEqual(r("2º semestre 2025"), { years: [2025], months: [6, 7, 8, 9, 10, 11] });
+    assert.deepEqual(r("nov/2025 a fev/2026").keys, ["2025 › 10", "2025 › 11", "2026 › 0", "2026 › 1"]);
+    assert.deepEqual(r("todos"), { years: [], months: [] });
+    assert.equal(r("xyz"), null);
+    assert.equal(r("mar/2027"), null);
+});
+
+const dfc = () => {
+    const rec = [1000, 1100, 1200], desp = [-600, -650, -700], imp = [-100, -110, -120], nop = [-50, 30, -40];
+    const mes = rec.map((x, i) => x + desp[i] + imp[i] + nop[i]);
+    const ini = [500], acu = [];
+    mes.forEach((v, i) => { if (i > 0) ini[i] = acu[i - 1]; acu[i] = ini[i] + v; });
+    const L = [["SALDO DE CAIXA INICIAL", ini], ["1 - RECEBIMENTOS OPERACIONAIS", rec], ["2 - DESPESAS", desp], ["4 - IMPOSTOS", imp], ["7 - CAIXA NAO OPERACIONAL", nop],
+        ["(=) SALDO DE CAIXA DO MÊS", mes], ["(+/-) AJUSTE DE CONCILIAÇÃO", [0, 0, 0]], ["(=) SALDO DE CAIXA ACUMULADO", acu]];
+    return build({ years: [2026], months: 3, rows: L.map(([l, a]) => [l, (y, mi) => a[mi]]) });
+};
+
+test("DFC: saldo do mês sem o saldo inicial, acumulado e saldo inicial do mês seguinte recebem a provisão", () => {
+    const m = dfc();
+    const base = run(m);
+    const id = l => base.rows.find(r => r.label === l).id;
+    assert.ok(base.totalizers.some(t => t.id === id("(=) SALDO DE CAIXA DO MÊS") && !t.sources.includes(id("SALDO DE CAIXA INICIAL"))));
+    const cols = base.columns.filter(c => c.kind === "data");
+    const t = table(run(m, {}, { adjustments: [{ id: "a", rowId: id("2 - DESPESAS"), columnId: cols[0].id, kind: "add", value: -100 }] })).rows;
+    assert.deepEqual(t["(=) SALDO DE CAIXA DO MÊS"], [150, 370, 340]);
+    assert.deepEqual(t["(=) SALDO DE CAIXA ACUMULADO"], [650, 1020, 1360]);
+    assert.deepEqual(t["SALDO DE CAIXA INICIAL"], [500, 650, 1020]);
+});
+
+test("Provisão em linha com fórmula soma por cima do resultado e chega nos totais (trocar valor é ignorado)", () => {
+    const m = dfc();
+    const base = run(m);
+    const id = l => base.rows.find(r => r.label === l).id;
+    const cols = base.columns.filter(c => c.kind === "data");
+    const order = base.rows.map(r => r.id);
+    order.splice(order.indexOf(id("4 - IMPOSTOS")) + 1, 0, "f1");
+    const out = run(m, {}, {
+        order,
+        rows: { f1: { id: "f1", kind: "calculated", label: "Juros estimados", formula: "[4 - IMPOSTOS]*0,1", code: "F1" } },
+        adjustments: [{ id: "b", rowId: "f1", columnId: cols[1].id, kind: "add", value: -20 }, { id: "c", rowId: "f1", columnId: cols[1].id, kind: "set", value: 999 }]
+    });
+    const t = table(out).rows;
+    assert.deepEqual(t["Juros estimados"], [-10, -31, -12]);
+    const f1 = out.rows.find(r => r.id === "f1");
+    assert.equal(f1.cells[1].adjusted, true);
+    assert.equal(f1.cells[1].original, -11);
+    assert.deepEqual(t["(=) SALDO DE CAIXA DO MÊS"], [250, 350, 340]);
+});
+
+test("Composição do total definida à mão vale no lugar da descoberta automática", () => {
+    const m = dfc();
+    const base = run(m);
+    const id = l => base.rows.find(r => r.label === l).id;
+    const cols = base.columns.filter(c => c.kind === "data");
+    const totals = { [id("(=) SALDO DE CAIXA DO MÊS")]: { sources: [{ id: id("1 - RECEBIMENTOS OPERACIONAIS"), sign: 1 }, { id: id("2 - DESPESAS"), sign: 1 }] } };
+    const out = run(m, {}, { totals, adjustments: [{ id: "d", rowId: id("4 - IMPOSTOS"), columnId: cols[0].id, kind: "add", value: -1000 }, { id: "e", rowId: id("2 - DESPESAS"), columnId: cols[0].id, kind: "add", value: -1 }] });
+    assert.ok(out.totalizers.find(t => t.manual));
+    assert.deepEqual(table(out).rows["(=) SALDO DE CAIXA DO MÊS"], [249, 370, 340]);
+});
+
+test("Linha nova entre dois totais iguais (Resultado Operacional → Resultado Líquido) entra no total de baixo", () => {
+    const fat = [2421481, 2085705, 2632195], cus = [-1146355, -698578, -905472], desp = [-1078873, -1091511, -1729336];
+    const bru = fat.map((x, i) => x + cus[i]);
+    const op = bru.map((x, i) => x + desp[i]);
+    const L = [["FATURAMENTO E RECEITAS", fat], ["(-) Custos - MP e Mercadorias", cus], ["(=) Resultado Bruto", bru], ["(-) Despesas Operacionais", desp],
+        ["(=) Resultado Operacional", op], ["(=) Resultado Liquido", op]];
+    const m = build({ years: [2026], months: 3, rows: L.map(([l, a]) => [l, (y, mi) => a[mi]]) });
+    const base = run(m);
+    const order = base.rows.map(r => r.id);
+    order.splice(order.indexOf(base.rows.find(r => r.label === "(=) Resultado Liquido").id), 0, "calc1");
+    const cols = base.columns.filter(c => c.kind === "data");
+    const spec = {
+        order,
+        rows: { calc1: { id: "calc1", kind: "calculated", label: "Nova linha", formula: "", code: "F1" } },
+        adjustments: [{ id: "x", rowId: "calc1", columnId: cols[0].id, kind: "add", value: 10000 }]
+    };
+    const t = table(run(m, {}, spec)).rows;
+    assert.deepEqual(t["(=) Resultado Operacional"], op);
+    assert.deepEqual(t["(=) Resultado Liquido"], [op[0] + 10000, op[1], op[2]]);
+});
+
+test("AV sobre a Receita Líquida por padrão, Bruta quando escolhida, linha pelo nome vence", () => {
+    const m = dreCascata();
+    const av = (analysis) => {
+        const out = run(m, { analysis: { vertical: true, verticalBase: "", horizontal: false, horizontalMode: "previous", yoy: false, display: "below", decimals: 1, ...analysis } });
+        return { base: out.avBase, sub: out.rows.find(r => r.label === "CMV").cells[0].sub };
+    };
+    const net = av({});
+    assert.equal(net.base.label, "Receita Líquida");
+    assert.equal(net.base.basis, "net");
+    assert.match(net.sub, /44,4/); // 400 / 900
+    const gross = av({ verticalBasis: "gross" });
+    assert.equal(gross.base.label, "Receita Bruta");
+    assert.match(gross.sub, /40,0/); // 400 / 1000
+    assert.equal(av({ verticalBase: "Lucro Bruto" }).base.basis, "custom");
+    // Sem Receita Líquida no plano: usa a primeira conta e avisa.
+    const semRL = build({ years: [2026], months: 2, rows: [["FATURAMENTO E RECEITAS", () => 1000], ["Custos", () => -400], ["(=) Resultado Bruto", () => 600]] });
+    const o = run(semRL, { analysis: { vertical: true, verticalBase: "", horizontal: false, horizontalMode: "previous", yoy: false, display: "below", decimals: 1 } });
+    assert.equal(o.avBase.label, "FATURAMENTO E RECEITAS");
+    assert.ok(o.avBase.fallback);
+});
+
+test("Receita Líquida sem o nome: o total logo depois das deduções", () => {
+    const { findRevenueRows } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "matrixProcessor.js"));
+    const r = (label, depth = 0) => ({ label, depth, value: true });
+    assert.deepEqual(findRevenueRows([r("Faturamento"), r("(-) Impostos sobre vendas"), r("ICMS", 1), r("(=) Receita Operacional Líquida")]), { gross: 0, net: 3 });
+    assert.deepEqual(findRevenueRows([r("Vendas"), r("Deduções"), r("(=) Total")]), { gross: 0, net: 2 });
+    assert.deepEqual(findRevenueRows([r("Receita Bruta"), r("Custos")]).net, -1);
+});

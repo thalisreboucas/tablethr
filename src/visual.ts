@@ -13,7 +13,7 @@ import { isTableDataView, tableToMatrix } from "./engine/tableToMatrix";
 import { SavedView, parseViews } from "./types/savedViews";
 import * as React from "react";
 import { Root, createRoot } from "react-dom/client";
-import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
+import { FormattingSettingsService, formattingSettings } from "powerbi-visuals-utils-formattingmodel";
 import "./../style/visual.less";
 
 import { VisualFormattingSettingsModel } from "./settings";
@@ -152,6 +152,8 @@ export class Visual implements IVisual {
     private pendingRender: VisualUpdateOptions | undefined;
     /** Limite para esperar as partes dos dados: depois disso mostra o que já chegou. */
     private loadTimer: number | undefined;
+    /** Passou do limite esperando partes: desenha o que chega, sem esqueleto nem barrinha, até completar. */
+    private gaveUp = false;
     private readonly onReady = (): void => {
         this.hasRendered = true;
         // Tabela na tela: o esqueleto sai. Barrinha e limite de tempo só quando os dados completaram.
@@ -286,6 +288,7 @@ export class Visual implements IVisual {
                     merge.push({ objectName: "analysis", selector: null as unknown as powerbi.data.Selector, properties: { showAs: patch.showAs } });
                 }
                 if (merge.length) this.host.persistProperties({ merge });
+                merge.forEach(m => this.applyLocal(m.objectName, m.properties as Record<string, unknown>));
             },
             saveWidths: widths => {
                 const text = JSON.stringify(widths);
@@ -321,6 +324,7 @@ export class Visual implements IVisual {
                 this.host.persistProperties({
                     merge: [{ objectName: "analysis", selector: null as unknown as powerbi.data.Selector, properties: props }]
                 });
+                this.applyLocal("analysis", props);
             },
             enableRowSubtotals: () => {
                 this.host.persistProperties({
@@ -338,6 +342,7 @@ export class Visual implements IVisual {
                 this.host.persistProperties({
                     merge: [{ objectName, selector: null as unknown as powerbi.data.Selector, properties: { [name]: v } }]
                 });
+                this.applyLocal(objectName, { [name]: v });
             },
             hideDataInfo: () => {
                 this.host.persistProperties({
@@ -595,7 +600,8 @@ export class Visual implements IVisual {
             const type = Number(options.type ?? 62);
             const resizeOnly = type !== 0 && (type & ~(4 | 32)) === 0;
             // Só redimensionar durante a 1ª carga também espera (senão desenharia valores parciais).
-            if (this.loadingMore && (!resizeOnly || !this.hasRendered)) {
+            if (!this.loadingMore) this.gaveUp = false;
+            if (this.loadingMore && !this.gaveUp && (!resizeOnly || !this.hasRendered)) {
                 // Partes ainda chegando: não mostra valores parciais (pulariam a cada parte).
                 // 1ª carga: esqueleto. Depois: a tabela anterior fica, com uma barrinha de "atualizando".
                 this.showLoading();
@@ -738,14 +744,44 @@ export class Visual implements IVisual {
         return info.rows || info.columns ? info : null;
     }
 
+    /**
+     * Aplica na hora uma opção que acabou de ser gravada. Sem isso a tela só mudava quando o
+     * Power BI devolvia os dados (alguns segundos), e o botão parecia não funcionar.
+     */
+    private applyLocal(objectName: string, props: Record<string, unknown>): void {
+        const card = (this.formattingSettings.cards as unknown as { name: string; slices?: unknown[] }[]).find(c => c.name === objectName);
+        if (!card) return;
+        for (const [name, value] of Object.entries(props)) {
+            const sl = card.slices?.find(x => (x as { name?: string }).name === name);
+            if (!sl) continue;
+            if (sl instanceof formattingSettings.ItemDropdown) {
+                const item = (sl.items ?? []).find(i => String(i.value) === String(value));
+                if (item) sl.value = item;
+            } else if (sl instanceof formattingSettings.ColorPicker) {
+                const c = (value as { solid?: { color?: string } } | undefined)?.solid?.color ?? String(value);
+                sl.value = { value: c };
+            } else {
+                (sl as { value: unknown }).value = value;
+            }
+        }
+        this.formattingSettings.applyVisibility();
+        this.render();
+    }
+
     private showLoading(): void {
         // O Power BI pode não mandar a última parte: depois de 15 s desenha o que já chegou.
         if (this.loadTimer === undefined) {
             this.loadTimer = window.setTimeout(() => {
                 this.loadTimer = undefined;
                 if (!this.loadingMore || this.destroyed) return;
+                // Desiste de esperar: desenha o que chegou e tira a barrinha (não fica "carregando" para sempre).
+                this.gaveUp = true;
                 this.dataVersion++;
                 this.render();
+                if (this.refreshBar) {
+                    this.refreshBar.remove();
+                    this.refreshBar = undefined;
+                }
             }, 15000);
         }
         if (!this.hasRendered) {
@@ -805,7 +841,8 @@ export class Visual implements IVisual {
                 canEdit: this.canEdit,
                 advancedEdit: this.advancedEdit,
                 expandLevel: this.formattingSettings.expandLevel,
-                loadingMore: this.loadingMore,
+                // A barrinha do topo (refreshBar) já mostra a carga; o selo antigo ficava preso na tela.
+                loadingMore: false,
                 periodPicker: this.formattingSettings.periodPicker,
                 periodUi: this.formattingSettings.periodUi,
                 balanceView: this.formattingSettings.balanceView,

@@ -566,8 +566,10 @@ function buildHeaderRows(columns: ColumnModel[], monthLabel?: MonthLabelOptions)
 
 export interface Totalizer {
     id: string;
-    /** sum: soma das linhas de origem · running: anterior + origem (acumulado). */
-    kind: "sum" | "running";
+    /** Definido à mão na tela de cálculo (não descoberto pelos números). */
+    manual?: boolean;
+    /** sum: soma das linhas de origem · running: anterior + origem (acumulado) · lag: valor da origem no mês anterior (saldo inicial). */
+    kind: "sum" | "running" | "lag";
     sources: string[];
     /** Sinal de cada origem na soma (+1/-1). Vazio = todas somam. */
     signs?: number[];
@@ -578,7 +580,7 @@ export interface Totalizer {
  * Operação" = Recebidas + Pagamentos; "(=) Acumulado" = mês anterior + Resultado).
  * Só aceita a relação se ela bater em todos os meses com valor.
  */
-export function inferTotalizers(natives: NativeRow[], dataCols: DataColumnInfo[]): Totalizer[] {
+export function inferTotalizers(natives: NativeRow[], dataCols: DataColumnInfo[], explicit?: FinancialSpec["totals"]): Totalizer[] {
     const top = natives.filter(n => n.depth === 0 && n.id !== TOTAL_ROW_ID && n.hasValues && !n.manual);
     const nCols = dataCols.length;
     const groups = new Map<number, number[]>();
@@ -643,6 +645,14 @@ export function inferTotalizers(natives: NativeRow[], dataCols: DataColumnInfo[]
     const isTot = new Set<string>();
     let blockStart = 0;
     top.forEach((t, i) => {
+        // 0) Composição definida na tela de cálculo: vale ela, sem adivinhar.
+        const fixed = explicit?.[t.id];
+        if (fixed?.sources.length) {
+            result.push({ id: t.id, kind: "sum", sources: fixed.sources.map(x => x.id), signs: fixed.sources.map(x => x.sign), manual: true });
+            isTot.add(t.id);
+            blockStart = i + 1;
+            return;
+        }
         // 1) Soma do bloco de linhas acima (desde o último totalizador).
         const block = top.slice(blockStart, i).filter(r => !isTot.has(r.id));
         const blockSigns = matchSignedAny(t, block);
@@ -652,11 +662,24 @@ export function inferTotalizers(natives: NativeRow[], dataCols: DataColumnInfo[]
             blockStart = i + 1;
             return;
         }
+        // 1a) DFC: o saldo inicial abre o bloco mas não entra no "saldo do mês" (só as movimentações).
+        if (block.length >= 3 && /saldo.*(inicial|anterior)|inicial/i.test(block[0].label)) {
+            const moves = block.slice(1);
+            const moveSigns = matchSignedAny(t, moves);
+            if (moveSigns) {
+                result.push({ id: t.id, kind: "sum", sources: moves.map(r => r.id), signs: moveSigns });
+                isTot.add(t.id);
+                blockStart = i + 1;
+                return;
+            }
+        }
         const prevTots = top.slice(0, i).filter(r => isTot.has(r.id));
         // 1b) Último totalizador ± linhas do bloco (ex.: Lucro Bruto = Receita Líquida − CMV;
         //     EBITDA = Lucro Bruto − Despesas). É o caso comum da DRE em cascata.
         const lastTot = prevTots[prevTots.length - 1];
-        if (lastTot && block.length) {
+        // Sem linha entre os dois (ex.: Resultado Líquido = Resultado Operacional): o total de baixo
+        // parte do de cima. Assim uma linha criada entre eles entra no de baixo e não se perde.
+        if (lastTot) {
             const src = [lastTot, ...block];
             const signs = matchSignedAny(t, src);
             if (signs) {
@@ -687,7 +710,57 @@ export function inferTotalizers(natives: NativeRow[], dataCols: DataColumnInfo[]
             }
         }
     });
+    // Saldo inicial = acumulado do mês anterior: quando uma provisão muda um mês, o saldo
+    // inicial dos meses seguintes acompanha.
+    for (const t of top) {
+        if (isTot.has(t.id) || !/saldo.*(inicial|anterior)/i.test(t.label)) continue;
+        for (const acc of result.filter(r => r.kind === "running")) {
+            const a = natives.find(n => n.id === acc.id);
+            if (!a) continue;
+            let checked = 0;
+            let ok = true;
+            for (const idx of groups.values()) {
+                for (let k = 1; k < idx.length && ok; k++) {
+                    if (!near(v(a, idx[k - 1]), v(t, idx[k]))) ok = false;
+                    else if (v(t, idx[k]) !== 0) checked++;
+                }
+            }
+            if (ok && checked >= 1) {
+                result.push({ id: t.id, kind: "lag", sources: [acc.id] });
+                isTot.add(t.id);
+                break;
+            }
+        }
+    }
     return result;
+}
+
+const NET_REVENUE = /receita\s+(operacional\s+)?l[ií]quida|faturamento\s+l[ií]quido|vendas\s+l[ií]quidas|\bROL\b/i;
+const GROSS_REVENUE = /receita\s+(operacional\s+)?bruta|faturamento\s+bruto|vendas\s+brutas|\bROB\b/i;
+const DEDUCTIONS = /dedu[cç](ões|oes|ao|ão)|impostos?\s+(s\/|sobre)\s*(as\s+)?(vendas|faturamento|receita)|abatimentos|devolu[cç]/i;
+const LOOKS_TOTAL = /^\s*(\(\s*=\s*\)|=)|total|l[ií]quid/i;
+
+/**
+ * Acha as linhas de Receita Bruta e Receita Líquida (para a base da AV).
+ * Líquida: pelo nome; senão o primeiro total "(=)" logo depois das deduções.
+ * Bruta: pelo nome; senão a primeira conta com valores. -1 quando não acha.
+ */
+export function findRevenueRows(rows: { label: string; depth: number; value: boolean; total?: boolean }[]): { gross: number; net: number } {
+    const ok = (i: number): boolean => rows[i].value && !rows[i].total;
+    let net = rows.findIndex((r, i) => ok(i) && NET_REVENUE.test(r.label) && !/dedu/i.test(r.label));
+    if (net < 0) {
+        const ded = rows.findIndex((r, i) => ok(i) && DEDUCTIONS.test(r.label));
+        if (ded >= 0) {
+            for (let i = ded + 1; i < rows.length; i++) {
+                if (rows[i].depth > rows[ded].depth) continue;
+                if (ok(i) && LOOKS_TOTAL.test(rows[i].label)) net = i;
+                break;
+            }
+        }
+    }
+    let gross = rows.findIndex((r, i) => ok(i) && GROSS_REVENUE.test(r.label));
+    if (gross < 0) gross = rows.findIndex((_, i) => ok(i));
+    return { gross, net };
 }
 
 // ---------------------------------------------------------------------------
@@ -767,9 +840,39 @@ export function processMatrix(
         // Linhas criadas sem fórmula ("Nova linha"): recebem os valores digitados/provisionados.
         // Entram como linhas auxiliares (manual) só para passar pelas mesmas etapas das colunas.
         const adjustedRowIds = new Set(adjustments.map(a => a.rowId));
+        // Linhas com fórmula: a provisão soma por cima do resultado. Vai para um auxiliar "fx:<id>"
+        // que sobe pela hierarquia e entra nos totais, e o motor de fórmulas soma no resultado.
+        for (const def of Object.values(spec.rows)) {
+            if (def.kind !== "calculated" || !(def.formula ?? "").trim() || !adjustedRowIds.has(def.id)) continue;
+            const parent = def.parentId ? byIdN.get(def.parentId) : undefined;
+            const fx: NativeRow = {
+                id: `fx:${def.id}`,
+                label: def.label ?? "",
+                depth: parent ? parent.depth + 1 : 0,
+                ...(parent ? { parentId: parent.id } : {}),
+                hasChildren: false,
+                values: new Array<number | null>(dataCols.length).fill(null),
+                hasValues: false,
+                manual: true,
+                anchor: def.id
+            };
+            natives.push(fx);
+            byIdN.set(fx.id, fx);
+        }
         for (const def of Object.values(spec.rows)) {
             if (def.kind !== "calculated" || (def.formula ?? "").trim() || !adjustedRowIds.has(def.id) || byIdN.has(def.id)) continue;
-            const m: NativeRow = { id: def.id, label: def.label ?? "", depth: 0, hasChildren: false, values: new Array<number | null>(dataCols.length).fill(null), hasValues: false, manual: true };
+            // Criada dentro de uma conta: vira filha dela (o valor sobe pela hierarquia, como uma conta do Power BI).
+            const parent = def.parentId ? byIdN.get(def.parentId) : undefined;
+            const m: NativeRow = {
+                id: def.id,
+                label: def.label ?? "",
+                depth: parent ? parent.depth + 1 : 0,
+                ...(parent ? { parentId: parent.id } : {}),
+                hasChildren: false,
+                values: new Array<number | null>(dataCols.length).fill(null),
+                hasValues: false,
+                manual: true
+            };
             natives.push(m);
             byIdN.set(m.id, m);
         }
@@ -780,7 +883,10 @@ export function processMatrix(
             adjustedCells.set(rowId, set);
         };
         for (const adj of adjustments) {
-            const row = byIdN.get(adj.rowId);
+            const fxRow = byIdN.get(`fx:${adj.rowId}`);
+            // Em linha com fórmula só a provisão (soma) vale: trocar o valor ou % brigaria com a fórmula.
+            if (fxRow && adj.kind !== "add") continue;
+            const row = fxRow ?? byIdN.get(adj.rowId);
             const ci = colIdx.get(adj.columnId);
             if (!row || ci === undefined) continue;
             const before = row.values[ci] ?? 0;
@@ -790,8 +896,10 @@ export function processMatrix(
             row.hasValues = true;
             mark(row.id, ci);
             // Linha manual: o valor sobe para o próximo total "(=)" logo abaixo (mais adiante).
-            if (row.manual) {
-                const total = spec.rows[row.id]?.informative ? undefined : byIdN.get(TOTAL_ROW_ID);
+            // Só informativa: aparece com o valor, mas não mexe em nenhuma outra linha.
+            if (row.manual && spec.rows[row.anchor ?? row.id]?.informative) continue;
+            if (row.manual && !row.parentId) {
+                const total = byIdN.get(TOTAL_ROW_ID);
                 if (total) {
                     total.values[ci] = (total.values[ci] ?? 0) + delta;
                     mark(TOTAL_ROW_ID, ci);
@@ -817,7 +925,9 @@ export function processMatrix(
         // Totalizadores "(=)" descobertos pelos números recebem a mesma diferença
         // (o acumulado leva a diferença para os meses seguintes).
         const origNatives = natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values }));
-        const deltaOf = (id: string): number[] => {
+        const deltaOf = (rid: string): number[] => {
+            // Linha com fórmula escolhida numa composição: o que conta é a provisão dela ("fx:<id>").
+            const id = byIdN.has(rid) ? rid : byIdN.has(`fx:${rid}`) ? `fx:${rid}` : rid;
             const cur = byIdN.get(id)?.values ?? [];
             const orig = originals.get(id) ?? [];
             return dataCols.map((_, c) => (cur[c] ?? 0) - (orig[c] ?? 0));
@@ -829,19 +939,22 @@ export function processMatrix(
             g.push(i);
             colGroups.set(dc.valueSourceIndex, g);
         });
-        const tots = inferTotalizers(origNatives, dataCols);
+        const tots = inferTotalizers(origNatives, dataCols, spec.totals);
         // Cada linha manual entra no primeiro total "(=)" que aparece abaixo dela na tabela;
         // os totais seguintes, que partem dele, recebem a diferença em cascata.
         const manualInto = new Map<string, string[]>();
         {
             const totIds = new Set(tots.map(t => t.id));
+            const fixedIds = new Set(tots.filter(t => t.manual).map(t => t.id));
             const ord = mergeOrder(natives.filter(n => !n.manual).map(n => n.id), spec);
             natives.forEach(n => {
-                if (!n.manual || spec.rows[n.id]?.informative) return;
-                const at = ord.indexOf(n.id);
+                // Filhas de uma conta já sobem pela hierarquia; aqui só as soltas entre as contas.
+                if (!n.manual || n.parentId || spec.rows[n.anchor ?? n.id]?.informative) return;
+                const at = ord.indexOf(n.anchor ?? n.id);
                 if (at < 0) return;
                 const hit = ord.slice(at + 1).find(id => totIds.has(id));
-                if (!hit) return;
+                // Total com composição definida à mão: só entra o que foi escolhido lá.
+                if (!hit || fixedIds.has(hit)) return;
                 manualInto.set(hit, [...(manualInto.get(hit) ?? []), n.id]);
             });
         }
@@ -855,6 +968,9 @@ export function processMatrix(
                     const sg = tot.signs?.[k] ?? 1;
                     deltaOf(src).forEach((x, c) => (d[c] += sg * x));
                 });
+            } else if (tot.kind === "lag") {
+                const dx = deltaOf(tot.sources[0]);
+                for (const idx of colGroups.values()) idx.forEach((c, k) => (d[c] = k > 0 ? dx[idx[k - 1]] : 0));
             } else {
                 const dx = deltaOf(tot.sources[0]);
                 for (const idx of colGroups.values()) {
@@ -902,7 +1018,7 @@ export function processMatrix(
                 const running = (monthlyRunning = new Set(
                     isMatrix
                         ? []
-                        : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols)
+                        : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols, spec.totals)
                               .filter(t => t.kind === "running")
                               .map(t => t.id)
                 ));
@@ -1004,7 +1120,7 @@ export function processMatrix(
     }
     if (options.showGrandTotal === false) natives = natives.filter(n => n.id !== TOTAL_ROW_ID);
     // Totais "(=)" descobertos pelos números originais: calculados uma vez e reaproveitados abaixo.
-    const finalTotalizers = isMatrix ? [] : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols);
+    const finalTotalizers = isMatrix ? [] : inferTotalizers(natives.map(n => ({ ...n, values: originals.get(n.id) ?? n.values })), dataCols, spec.totals);
     const runningIds = new Set(finalTotalizers.filter(t => t.kind === "running").map(t => t.id));
     monthlyRunning.forEach(id => runningIds.add(id));
 
@@ -1304,27 +1420,32 @@ export function processMatrix(
         const labels: string[] = [];
         if (def?.label) labels.push(def.label);
         if (native) labels.push(native.label);
-        let base: (number | null)[] = [];
-        const baseRow = native ?? manual;
-        if (baseRow) {
-            base = baseRow.values.slice();
+        // Valores por coluna (com as colunas de Total/Média/Ano agregadas como as contas).
+        const aggregated = (r: NativeRow): (number | null)[] => {
+            const out = r.values.slice();
             // Acumulados (ex.: Fluxo de Caixa Acumulado) fecham no último período, como saldo.
             const rowMode = def?.style?.totalMode ?? (totalMode === "last" || runningIds.has(id) ? "last" : "sum");
             totalSources.forEach((src, ti) => {
-                const vals = src.map(ci => baseRow.values[ci] ?? null);
+                const vals = src.map(ci => r.values[ci] ?? null);
                 const bal = balanceSums.get(id);
                 const pct = columns[ti].measureFormat?.type === "percent";
                 if (pct && (rowMode === "sum" || averageCols.has(ti))) {
                     // Medida em %: nunca soma percentuais; média ponderada pelos meses.
-                    base[ti] = weightedAverage(vals, src.map(ci => columns[ci].monthCount ?? 1));
+                    out[ti] = weightedAverage(vals, src.map(ci => columns[ci].monthCount ?? 1));
                 } else if (averageCols.has(ti) && bal && options.averageBase !== "columns") {
                     // Saldo/acumulado com colunas em Ano: média dos saldos de cada mês.
-                    base[ti] = averageOfPeriods(src.map(ci => (ci < bal.length ? bal[ci] : null)), averageDivisor.get(ti));
+                    out[ti] = averageOfPeriods(src.map(ci => (ci < bal.length ? bal[ci] : null)), averageDivisor.get(ti));
                 } else {
-                    base[ti] = averageCols.has(ti) ? averageOfPeriods(vals, averageDivisor.get(ti)) : aggregate(vals, rowMode);
+                    out[ti] = averageCols.has(ti) ? averageOfPeriods(vals, averageDivisor.get(ti)) : aggregate(vals, rowMode);
                 }
             });
-        }
+            return out;
+        };
+        const baseRow = native ?? manual;
+        const base: (number | null)[] = baseRow ? aggregated(baseRow) : [];
+        // Provisão por cima de uma linha com fórmula.
+        const fxRow = !native && def?.kind === "calculated" ? manualById.get(`fx:${id}`) : undefined;
+        const extra = fxRow ? aggregated(fxRow) : undefined;
         engineRows.push({
             id,
             code: native ? nativeCodes.get(id)! : def?.code ?? "",
@@ -1333,6 +1454,7 @@ export function processMatrix(
             formula: kind === "calculated" ? def?.formula ?? "" : undefined,
             signFlip: def?.style?.signFlip ?? "none",
             base,
+            ...(extra ? { extra } : {}),
             informative: def?.informative === true
         });
         rowMeta.push({ def, native, manual, id });
@@ -1556,13 +1678,36 @@ export function processMatrix(
         return null;
     };
 
-    // Linha base da AV.
+    // Linha base da AV: uma linha escolhida pelo nome vence; senão Receita Líquida (padrão) ou Bruta.
     let avBaseRow = -1;
+    let avBase: ProcessedModel["avBase"];
     if (analysis?.vertical) {
-        if (analysis.verticalBase.trim()) avBaseRow = evaluator.findRow(analysis.verticalBase) ?? -1;
-        if (avBaseRow < 0) avBaseRow = engineRows.findIndex((r, i) => r.kind === "native" && rowMeta[i].native?.hasValues);
-        if (analysis.verticalBase.trim() && evaluator.findRow(analysis.verticalBase) === undefined) {
-            warnings.push(`AV: a linha base "${analysis.verticalBase}" não foi encontrada; usando a primeira conta.`);
+        const custom = (analysis.verticalBase ?? "").trim();
+        if (custom) {
+            avBaseRow = evaluator.findRow(custom) ?? -1;
+            if (avBaseRow < 0) warnings.push(`AV: a linha base "${custom}" não foi encontrada; usando a receita.`);
+        }
+        const wanted: "net" | "gross" = analysis.verticalBasis === "gross" ? "gross" : "net";
+        let used: "net" | "gross" | "custom" = "custom";
+        let fallback = false;
+        if (avBaseRow < 0) {
+            const found = findRevenueRows(engineRows.map((er, i) => ({
+                label: rowMeta[i].def?.label || rowMeta[i].native?.label || "",
+                depth: rowMeta[i].native?.depth ?? 0,
+                value: er.kind === "calculated" || (er.kind === "native" && !!rowMeta[i].native?.hasValues),
+                total: rowMeta[i].native?.id === TOTAL_ROW_ID
+            })));
+            if (wanted === "net" && found.net >= 0) {
+                avBaseRow = found.net;
+                used = "net";
+            } else {
+                avBaseRow = found.gross;
+                used = "gross";
+                fallback = wanted === "net";
+            }
+        }
+        if (avBaseRow >= 0) {
+            avBase = { label: rowMeta[avBaseRow].def?.label || rowMeta[avBaseRow].native?.label || "", basis: used, ...(fallback ? { fallback: true } : {}) };
         }
     }
 
@@ -1816,8 +1961,15 @@ export function processMatrix(
         });
     }
 
+    // Contas que receberam linhas criadas dentro delas (ganham a setinha de abrir/fechar).
+    const createdChildParents = new Set(
+        Object.values(spec.rows)
+            .filter(d => d.kind === "calculated" && d.parentId && nativeById.has(d.parentId))
+            .map(d => d.parentId as string)
+    );
     const rows: ProcessedRow[] = engineRows.map((er, ri) => {
         const { def, native } = rowMeta[ri];
+        const childParent = !native && def?.kind === "calculated" && def.parentId ? nativeById.get(def.parentId) : undefined;
         const datasetPreset = native?.datasetPreset;
         const userStyle = def?.style;
         const preset: RowStylePreset = isMatrix
@@ -1907,13 +2059,20 @@ export function processMatrix(
                 if (paint.bold) cell.bold = true;
             }
             // Marca * nas células provisionadas/modificadas (e nos totais afetados).
-            const adjSrc = native ?? rowMeta[ri].manual;
+            const fxSrc = !native ? manualById.get(`fx:${er.id}`) : undefined;
+            const adjSrc = native ?? rowMeta[ri].manual ?? fxSrc;
             if (adjSrc && col.kind === "data" && !col.derived) {
                 const di = dataColIndex.get(col.id);
                 if (di !== undefined && adjustedCells.get(adjSrc.id)?.has(di)) {
                     cell.adjusted = true;
-                    const orig = originals.get(adjSrc.id)?.[di] ?? null;
-                    cell.original = orig === null ? null : style.signFlip === "display" ? -orig : orig;
+                    if (fxSrc) {
+                        // Linha com fórmula: original = resultado da fórmula, sem a provisão.
+                        const x = fxSrc.values[di] ?? 0;
+                        cell.original = cell.display === null ? null : cell.display - (style.signFlip === "display" ? -x : x);
+                    } else {
+                        const orig = originals.get(adjSrc.id)?.[di] ?? null;
+                        cell.original = orig === null ? null : style.signFlip === "display" ? -orig : orig;
+                    }
                 }
             }
             if (stacked && analysis && col.kind === "data" && !col.isSubtotal && !rowIsPercent && display !== null) {
@@ -1944,9 +2103,9 @@ export function processMatrix(
             code: er.code,
             label: def?.label || native?.label || (er.kind === "separator" ? "" : "Nova linha"),
             nativeLabel: native?.label,
-            depth: native?.depth ?? 0,
-            parentId: native?.parentId,
-            hasChildren: native?.hasChildren ?? false,
+            depth: native?.depth ?? (childParent ? childParent.depth + 1 : 0),
+            parentId: native?.parentId ?? childParent?.id,
+            hasChildren: (native?.hasChildren ?? false) || (!!native && createdChildParents.has(native.id)),
             hidden: def?.hidden === true,
             formula: er.formula,
             style,
@@ -1967,7 +2126,8 @@ export function processMatrix(
     const removed = new Set<string>();
     const byIdRow = new Map(rows.map(r => [r.id, r]));
     for (const r of rows) {
-        if (r.kind !== "native") continue;
+        // Linhas criadas dentro de uma conta seguem as regras das contas (nível e sub-contas ocultas).
+        if (r.kind !== "native" && !r.parentId) continue;
         if (maxLevel > 0 && r.depth >= maxLevel) {
             removed.add(r.id);
             continue;
@@ -2020,6 +2180,7 @@ export function processMatrix(
         showAs: options.showAs && options.showAs !== "value" ? options.showAs : undefined,
         stacked,
         hasAdjustments: adjustments.length > 0,
+        ...(avBase ? { avBase } : {}),
         totalizers: finalTotalizers,
         stackedCount: stacked && analysis ? [analysis.vertical, analysis.horizontal, analysis.yoy].filter(Boolean).length : 0,
         levelCount: natives.reduce((m, n) => (n.id === TOTAL_ROW_ID ? m : Math.max(m, n.depth + 1)), 0)

@@ -87,7 +87,8 @@ const PCONTROL_ITEMS: powerbi.IEnumMember[] = [
     { value: "buttons", displayName: "Botões" },
     { value: "dropdown", displayName: "Lista suspensa" },
     { value: "calendar", displayName: "Calendário" },
-    { value: "range", displayName: "Intervalo (De … até)" }
+    { value: "range", displayName: "Intervalo (De … até)" },
+    { value: "text", displayName: "Texto (digitar o período)" }
 ];
 
 const PSTYLE_ITEMS: powerbi.IEnumMember[] = [
@@ -177,6 +178,11 @@ const TOTAL_ITEMS: powerbi.IEnumMember[] = [
 const AH_ITEMS: powerbi.IEnumMember[] = [
     { value: "previous", displayName: "Período anterior" },
     { value: "yoy", displayName: "Mesmo período do ano anterior (YoY)" }
+];
+
+const AVBASIS_ITEMS: powerbi.IEnumMember[] = [
+    { value: "net", displayName: "Receita Líquida" },
+    { value: "gross", displayName: "Receita Bruta" }
 ];
 
 const DISPLAY_ITEMS: powerbi.IEnumMember[] = [
@@ -334,6 +340,12 @@ class LayoutCardSettings extends FormattingSettingsCard {
         value: PSHAPE_ITEMS[0]
     });
 
+    barCollapsed = new formattingSettings.ToggleSwitch({
+        name: "barCollapsed",
+        displayName: "Barra de cima: começar minimizada",
+        value: false
+    });
+
     periodPresets = new formattingSettings.ToggleSwitch({
         name: "periodPresets",
         displayName: "Atalhos (ano atual, mês passado, trimestre...)",
@@ -357,7 +369,8 @@ class LayoutCardSettings extends FormattingSettingsCard {
         this.periodControl,
         this.periodColor,
         this.periodShape,
-        this.periodPresets
+        this.periodPresets,
+        this.barCollapsed
     ];
 }
 
@@ -416,11 +429,18 @@ class TotalsCardSettings extends FormattingSettingsCard {
 class AnalysisCardSettings extends FormattingSettingsCard {
     vertical = new formattingSettings.ToggleSwitch({ name: "vertical", displayName: "Análise vertical (%AV)", value: false });
 
+    verticalBasis = new formattingSettings.ItemDropdown({
+        name: "verticalBasis",
+        displayName: "AV sobre",
+        items: AVBASIS_ITEMS,
+        value: AVBASIS_ITEMS[0]
+    });
+
     verticalBase = new formattingSettings.TextInput({
         name: "verticalBase",
-        displayName: "Linha base da AV",
+        displayName: "AV: outra linha base (opcional)",
         value: "",
-        placeholder: "ex.: Receita Bruta (vazio = 1ª conta)"
+        placeholder: "vazio = receita escolhida acima"
     });
 
     horizontal = new formattingSettings.ToggleSwitch({ name: "horizontal", displayName: "AH % (vs. período anterior)", value: false });
@@ -485,6 +505,7 @@ class AnalysisCardSettings extends FormattingSettingsCard {
     displayName: string = "Análises AV/AH/YoY";
     slices: Array<FormattingSettingsSlice> = [
         this.vertical,
+        this.verticalBasis,
         this.verticalBase,
         this.horizontal,
         this.yoy,
@@ -831,7 +852,7 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
     /** Relatório antigo: sem cor/formato salvos, mas com o estilo antigo → converte. */
     public legacyBar: { color?: BarColor; shape?: BarShape } | null = null;
 
-    public get periodUi(): { control: PeriodControl; style: PeriodButtonStyle; color: BarColor; shape: BarShape; presets: boolean; years: boolean; months: boolean } {
+    public get periodUi(): { control: PeriodControl; style: PeriodButtonStyle; color: BarColor; shape: BarShape; presets: boolean; years: boolean; months: boolean; collapsed: boolean } {
         const legacy = this.legacyBar;
         return {
             control: pick(PCONTROL_ITEMS, this.layout.periodControl.value, "buttons") as PeriodControl,
@@ -840,7 +861,8 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
             shape: legacy?.shape ?? (pick(PSHAPE_ITEMS, this.layout.periodShape.value, "square") as BarShape),
             presets: this.layout.periodPresets.value !== false && this.buttons.periodMenu.value !== false,
             years: this.buttons.years.value !== false,
-            months: this.buttons.months.value !== false
+            months: this.buttons.months.value !== false,
+            collapsed: this.layout.barCollapsed.value === true
         };
     }
 
@@ -909,6 +931,7 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
         return {
             vertical: !!a.vertical.value,
             verticalBase: String(a.verticalBase.value ?? ""),
+            verticalBasis: pick(AVBASIS_ITEMS, a.verticalBasis.value, "net") as "net" | "gross",
             horizontal: !!a.horizontal.value && !legacyYoy,
             horizontalMode: "previous",
             yoy: !!a.yoy.value || legacyYoy,
@@ -969,12 +992,14 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
         a.horizontalMode.visible = false;
         if (!financial) {
             a.verticalBase.visible = false;
+            a.verticalBasis.visible = false;
             a.horizontalMode.visible = false;
             a.display.visible = false;
             a.decimals.visible = false;
             return;
         }
         a.verticalBase.visible = !!a.vertical.value;
+        a.verticalBasis.visible = !!a.vertical.value;
         const any = !!a.vertical.value || !!a.horizontal.value || !!a.yoy.value;
         a.display.visible = any;
         a.decimals.visible = any;

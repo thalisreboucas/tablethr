@@ -364,6 +364,11 @@
                         "bool": true
                     }
                 },
+                "barCollapsed": {
+                    "type": {
+                        "bool": true
+                    }
+                },
                 "balanceView": {
                     "type": {
                         "enumeration": [
@@ -539,6 +544,14 @@
                 "vertical": {
                     "type": {
                         "bool": true
+                    }
+                },
+                "verticalBasis": {
+                    "type": {
+                        "enumeration": [
+                            { "value": "net", "displayName": "Receita Líquida" },
+                            { "value": "gross", "displayName": "Receita Bruta" }
+                        ]
                     }
                 },
                 "verticalBase": {

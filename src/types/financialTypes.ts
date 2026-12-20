@@ -132,6 +132,11 @@ export interface RowDefinition {
      * Quem precisar dela ainda pode citá-la direto pelo código ou nome.
      */
     informative?: boolean;
+    /**
+     * Linha criada dentro de uma conta (macro ou linha): aparece como filha dela e, sem fórmula,
+     * o valor digitado soma na conta mãe, nos níveis acima e nos totais "(=)".
+     */
+    parentId?: string;
     style?: RowStyle;
     /** Balanço lado a lado: em qual bloco a conta aparece (vazio = pelo nome). */
     bsSide?: BalanceSide | "none";
@@ -234,6 +239,8 @@ export interface AnalysisOptions {
     vertical: boolean;
     /** Nome ou código da linha base da AV (vazio = primeira linha com valores). */
     verticalBase: string;
+    /** Base da AV quando nenhuma linha foi escolhida: Receita Líquida (padrão) ou Receita Bruta. */
+    verticalBasis?: "net" | "gross";
     /** Análise horizontal (variação % contra mês anterior ou ano anterior). */
     horizontal: boolean;
     /** Legado: modo antigo de uma única análise horizontal. */
@@ -405,6 +412,15 @@ export interface FinancialSpec {
     notes: CellNote[];
     /** Cores pintadas em células específicas. */
     cellStyles?: CellPaint[];
+    /**
+     * Composição definida à mão de um total "(=)" que vem dos dados (tela de cálculo):
+     * linhas que entram, com o sinal. Substitui a descoberta automática para essa linha.
+     */
+    totals?: Record<string, TotalComposition>;
+}
+
+export interface TotalComposition {
+    sources: { id: string; sign: 1 | -1 }[];
 }
 
 export interface CellPaint {
@@ -576,8 +592,10 @@ export interface ProcessedModel {
     stacked: boolean;
     /** Existem provisões / valores modificados. */
     hasAdjustments?: boolean;
+    /** Linha usada como 100% da AV (fallback: pediu Líquida e não achou, usou a Bruta). */
+    avBase?: { label: string; basis: "net" | "gross" | "custom"; fallback?: boolean };
     /** Totalizadores "(=)" descobertos pelos números (recebem os ajustes). */
-    totalizers?: { id: string; kind: "sum" | "running"; sources: string[] }[];
+    totalizers?: { id: string; kind: "sum" | "running" | "lag"; sources: string[]; signs?: number[]; manual?: boolean }[];
     /** Quantas análises aparecem abaixo do valor (para alargar a coluna). */
     stackedCount?: number;
     /** Quantidade de níveis do plano de contas (antes do filtro de níveis). */

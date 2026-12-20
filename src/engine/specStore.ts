@@ -88,6 +88,7 @@ export function normalizeSpec(input: unknown): SpecValidation {
             if (raw.hidden === true) def.hidden = true;
             if (raw.hideChildren === true) def.hideChildren = true;
             if (raw.informative === true) def.informative = true;
+            if (kind === "calculated" && typeof raw.parentId === "string" && raw.parentId) def.parentId = raw.parentId;
             if (raw.bsSide === "asset" || raw.bsSide === "liability" || raw.bsSide === "equity" || raw.bsSide === "none") def.bsSide = raw.bsSide;
             if (isObject(raw.style)) {
                 const s = raw.style;
@@ -255,6 +256,17 @@ export function normalizeSpec(input: unknown): SpecValidation {
                 return c;
             })
             .filter(c => c.background || c.color || c.bold);
+    }
+    if (isObject(input.totals)) {
+        const totals: Record<string, { sources: { id: string; sign: 1 | -1 }[] }> = {};
+        for (const [id, raw] of Object.entries(input.totals)) {
+            if (!isObject(raw) || !Array.isArray(raw.sources)) continue;
+            const sources = raw.sources
+                .filter((x): x is Record<string, unknown> => isObject(x) && typeof x.id === "string" && x.id !== id)
+                .map(x => ({ id: x.id as string, sign: (x.sign === -1 ? -1 : 1) as 1 | -1 }));
+            if (sources.length) totals[id] = { sources };
+        }
+        if (Object.keys(totals).length) spec.totals = totals;
     }
     if (Array.isArray(input.adjustments)) {
         spec.adjustments = input.adjustments

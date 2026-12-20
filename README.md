@@ -4,7 +4,7 @@
 
 # tablethr: Financial Studio e Matrix Grid
 
-> **⬇ [Baixar a última versão (v<!-- versao -->2.7<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
+> **⬇ [Baixar a última versão (v<!-- versao -->3.0<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
 
 Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes com cara de relatório financeiro (padrão IBCS). Linhas calculadas com fórmulas estilo Excel, provisões e simulações direto na célula, análises vertical e horizontal, gráficos e exportação para Excel e PDF. Tudo configurado dentro do visual, sem uma medida DAX para cada linha.
 
@@ -18,8 +18,8 @@ Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes 
 | **Balanço Patrimonial** | Ativo, Passivo e PL lado a lado, com indicadores |
 | **Fórmulas** | Referência às linhas pelo nome (`[Receita Bruta] + [Deduções]`), em inglês ou no padrão brasileiro (`SE(...; ...; ...)`, `1,5`) |
 | **Provisões e simulação** | Trocar valor, provisionar, ajustar em % ou dividir um total entre meses. Os totais abaixo recalculam em cascata e as células ajustadas ficam marcadas com * |
-| **Análises** | AV %, AH % contra o período anterior, YoY %, acumulado no ano e média móvel |
-| **Períodos** | Filtro de ano e mês na barra, colunas por mês ou por ano, Total e Média por ano ou geral |
+| **Análises** | AV % sobre a Receita Líquida (ou Bruta, num clique), AH % contra o período anterior, YoY %, acumulado no ano e média móvel |
+| **Períodos** | Filtro de ano e mês na barra em cinco formatos (botões, lista suspensa, calendário, intervalo ou texto), que pode ser minimizado. Colunas por mês ou por ano, Total e Média por ano ou geral |
 | **Dica de ferramenta** | Conta, período e valor, variação contra o mês anterior, acumulado do ano e peso sobre a receita |
 | **Editor** | Clique para editar a linha, botão direito para inserir, temas, fontes, moeda e casas decimais. Busca de opções e desfazer (Ctrl+Z) |
 | **Modo Matriz** | Tabela independente com agrupamento, busca, filtros por coluna, totais, colunas calculadas e painel de gráficos |
@@ -29,6 +29,33 @@ Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes 
 | **Publicação** | "Só a tabela", bordas Mínimas / Linhas / Grade, paginação opcional e "Leitores podem personalizar" para travar o relatório |
 | **Spec JSON** | A configuração inteira vira um JSON que pode ser copiado entre relatórios |
 | **Exportação** | Excel (.xlsx) e PDF direto do visual |
+
+## Filtro de período
+
+O formato do filtro fica em **Formatar → Layout → Filtro: formato** (ou na aba de opções do editor):
+
+| Formato | Como funciona |
+|---|---|
+| Botões | Um botão por ano e por mês. Ctrl marca vários, Shift marca um intervalo |
+| Lista suspensa | Uma lista de anos e outra de meses, com marcação múltipla |
+| Calendário | Grade de meses por ano, compacta para visuais estreitos |
+| Intervalo | Dois seletores: de um mês até outro |
+| Texto | Você digita o período e Enter |
+
+No formato Texto valem, por exemplo: `2026`, `2025, 2026`, `2024 a 2026`, `mar/2026`, `março de 2026`, `03/2026`, `jan-jun 2026`, `jan, mar 2026`, `1T2026`, `2º semestre 2025`, `nov/2025 a fev/2026` e `todos`. Sem ano, vale o último ano dos dados. Um período que o visual não entende, ou um ano que não existe nos dados, deixa a caixa vermelha e mantém o filtro anterior.
+
+A setinha ▾ à esquerda do filtro minimiza a barra: fica só um resumo do período escolhido, que abre de novo com um clique.
+
+## Base da AV %
+
+A AV % usa a **Receita Líquida** como 100% por padrão. Ao lado do botão AV % na barra ficam **s/ Líquida** e **s/ Bruta**, para trocar na hora; o padrão do relatório fica em **Formatar → Análises → AV sobre** (ou no seletor de base do editor).
+
+| Base | Como o visual acha a linha |
+|---|---|
+| Receita Líquida | Pelo nome (Receita Líquida, Receita Operacional Líquida, Faturamento Líquido, ROL). Sem o nome, o primeiro total "(=)" logo depois das deduções ou impostos sobre vendas |
+| Receita Bruta | Pelo nome (Receita Bruta, Faturamento Bruto, ROB). Sem o nome, a primeira conta com valores |
+
+Quando o plano não tem Receita Líquida, a AV usa a primeira conta e o botão s/ Líquida mostra um "!" (o motivo aparece ao passar o mouse). Para usar outra linha qualquer, escreva o nome em **AV: outra linha base**: ela vence a escolha Líquida / Bruta.
 
 ## Provisões e valores ajustados
 
@@ -41,13 +68,34 @@ No editor, clique numa célula de valor. O painel à direita oferece quatro aç�
 | Ajustar % | Aplica um percentual sobre o valor atual |
 | Dividir (÷) | Divide um total em partes iguais entre os meses escolhidos. Os centavos que sobram vão para o último mês |
 
+Numa **linha com fórmula** valem Provisionar e Dividir: a provisão soma por cima do resultado da fórmula (a célula fica com *), entra nas fórmulas que usam a linha e nos totais abaixo. Trocar valor e Ajustar % ficam de fora, porque brigariam com a fórmula.
+
 O ajuste vale para o mês clicado, para os próximos N meses, deste mês em diante ou para todos os meses visíveis. Atalho: com a célula selecionada, digite o número e Enter. Del zera.
 
-Uma **linha criada sem fórmula** funciona como conta manual: aceita valor digitado, provisão e divisão, e entra no primeiro total "(=)" abaixo dela. Marcada como "Só informativa", aparece na tabela mas não mexe nos totais.
+Uma **linha criada sem fórmula** funciona como conta manual: aceita valor digitado, provisão e divisão. Solta entre as contas, ela entra no primeiro total "(=)" abaixo dela. Marcada como "Só informativa", aparece na tabela mas não mexe nos totais.
+
+Para criar uma conta **dentro de outra** (uma 4.2.03 dentro de "4.2 - Despesas Financeiras", por exemplo), clique com o botão direito na conta mãe e escolha **Inserir conta dentro desta (soma nela)**, ou use o botão **＋ Nova conta dentro desta** no painel da conta. A linha aparece como filha, abre e fecha junto com a mãe, e o valor dela soma na conta mãe, nos níveis acima (a macro) e nos totais "(=)". Funciona dentro de uma macro ou de uma linha final. Com fórmula, a linha continua aparecendo dentro da conta, mas não soma nela. O botão **Tirar de dentro da conta** devolve a linha ao primeiro nível.
 
 Os ajustes sobem para a conta pai e para os totais "(=)" seguintes (Receita Líquida → Lucro Bruto → EBITDA). Esses totais são reconhecidos pelos números. Quando só uma linha bate com o total, ou quando há um período só na tela, o visual exige também um nome de total ("(=)", Total, Resultado, Lucro, Líquida, Margem, EBITDA, Saldo).
 
+Na DFC, o saldo do mês é reconhecido mesmo com o **saldo inicial** no topo do bloco (ele não entra na soma das movimentações), e o saldo inicial de cada mês acompanha o acumulado do mês anterior: uma provisão em janeiro muda o saldo inicial de fevereiro em diante.
+
 O botão **✱ Com / Sem ajustes** na barra alterna entre os valores ajustados e os originais. Excluir uma linha ou coluna remove junto as provisões, observações e cores dela.
+
+## Tela de cálculo
+
+No editor, o botão **🧮 Cálculo** mostra como cada linha chega no valor:
+
+| Linha | O que aparece |
+|---|---|
+| Total "(=)" dos dados | As linhas que o compõem, com o sinal (ex.: `= 1 - Recebimentos + 2 - Despesas + 4 - Impostos`) e se a composição foi descoberta pelos números ou definida por você |
+| Acumulado e saldo inicial | `= mês anterior + Saldo do mês` e `= Acumulado do mês anterior` |
+| Conta com filhas | Soma das contas abaixo |
+| Linha com fórmula | A fórmula e, se houver, "+ provisões" |
+| Linha nova sem fórmula | Valores digitados e onde eles somam |
+| Conta do Power BI | Valor do Power BI e, se houver, "+ provisões" |
+
+Uma linha com cara de total cuja composição não foi reconhecida fica destacada em laranja: provisões acima dela não chegam lá. Para corrigir, clique em **Definir composição** (ou **Corrigir composição**), marque cada linha com +, − ou "não entra" e salve. O painel confere a composição contra os valores do total mês a mês antes de salvar. **Voltar ao automático** apaga a composição definida à mão.
 
 ## Fórmulas
 
@@ -186,7 +234,7 @@ SWITCH (
 
 ### Visual pronto
 
-Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->2.7<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
+Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->3.0<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
 
 ### Compilar a partir do código
 
@@ -226,6 +274,12 @@ tests/                     # testes do motor e de usabilidade
 ```
 
 ## Histórico
+
+**3.0** · Tela de cálculo no editor, com composição de total definida à mão. Provisão em linha com fórmula. DFC: saldo do mês reconhecido com o saldo inicial no bloco e saldo inicial seguindo o acumulado do mês anterior. Criar linha não liga mais o modo fórmula (a linha nova seleciona no primeiro clique). Opções do editor (AV, AH, YoY, botões da barra) mudam na hora. O aviso "Carregando dados" não fica mais preso. O filtro minimizado fica na mesma linha dos botões.
+
+**2.9** · Filtro de período no formato Texto (digitar `jan-jun 2026`, `1T2026`, `nov/2025 a fev/2026`...) e botão para minimizar os filtros.
+
+**2.8** · Conta criada dentro de outra (macro ou linha): aparece como filha e o valor soma na conta mãe, nos níveis acima e nos totais "(=)".
 
 **2.7** · Fórmulas no padrão brasileiro: vírgula decimal, `;` entre argumentos e funções em português. Mensagem clara para texto entre aspas.
 
