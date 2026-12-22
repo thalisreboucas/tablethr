@@ -34,3 +34,4 @@ Usam a mesma página (`USABILITY_HTML`) e o mesmo `CHROME_PATH`:
 - cabeçalhos cortados, linhas na tela, tempo
 - passos de tamanho: arrastar, Shift, ajustar ao conteúdo, quebrar texto, densidade
 - DFC com medida chamada "Saldo": nomes longos truncados sem invadir a primeira coluna de valores
+- `node tests/usabilidade/imagens.mjs`: refaz as imagens do README com os dados de `examples/`

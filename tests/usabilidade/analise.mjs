@@ -188,6 +188,25 @@ for (const w of [1000, 480]) caso(`Menu Análise inteiro dentro da tela com ${w}
     assert.ok(b.x >= v.x && b.x + b.width <= v.x + v.width + 1, JSON.stringify([b, v]));
 });
 
+caso("Cabeçalho das colunas: juntos, só o mês, só o ano e volta; fica gravado", base({ objects: { analysis: { vertical: true, horizontal: true, display: "columns" } } }), async p => {
+    const linhas = () => p.locator(".fs-table thead tr").evaluateAll(t => t.map(r => r.innerText.replace(/\s+/g, " ").trim()));
+    const abrir = () => p.getByRole("button", { name: /^Cabeçalho/ }).click();
+    const n0 = (await linhas()).length;
+    assert.equal(await p.locator("td.fs-col-analysis").evaluateAll(t => t.filter(e => e.scrollWidth > e.clientWidth).length), 0, "AV e AH sem corte");
+    await abrir(); await p.getByLabel("Nome do mês").selectOption("short"); await p.getByRole("radio", { name: /juntos/ }).click(); await W(150);
+    let l = await linhas();
+    assert.equal(l.length, n0 - 1); assert.match(l[0], /jan\/26.*fev\/26/);
+    const centro = await p.locator("thead th", { hasText: "jan/26" }).evaluate(e => getComputedStyle(e).textAlign); assert.equal(centro, "center");
+    await p.getByRole("radio", { name: "Só o mês" }).click(); await W(150);
+    l = await linhas(); assert.match(l[0], /jan fev/); assert.ok(!/jan\/26/.test(l[0]));
+    await p.evaluate(() => window.__reopen()); await W(400);
+    assert.match((await linhas())[0], /jan fev/);
+    await abrir(); await p.getByRole("radio", { name: /Só o ano/ }).click(); await W(150);
+    assert.match((await linhas())[0], /2026/); assert.ok(!/jan/.test((await linhas()).join().replace("jan–set", "")));
+    await p.getByRole("radio", { name: /Ano em cima/ }).click(); await W(150);
+    assert.equal((await linhas()).length, n0);
+});
+
 let ruim = 0;
 for (const [nome, sc, fn] of casos) {
     if (process.env.SO && !nome.includes(process.env.SO)) continue;

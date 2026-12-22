@@ -60,7 +60,7 @@ const pctText = (n: number | null): string => (n === null ? "" : `${n > 0 ? "+" 
 const tidy = (t: string): string => t.replace(/^\s*\(\s*=\s*\)\s*/, "");
 
 /** Botão que abre um painel; fecha ao clicar fora ou com Esc. */
-const Pop: React.FC<{ label: React.ReactNode; title: string; on: boolean; menuClass?: string; children: React.ReactNode }> = ({ label, title, on, menuClass, children }) => {
+export const Pop: React.FC<{ label: React.ReactNode; title: string; on: boolean; menuClass?: string; children: React.ReactNode }> = ({ label, title, on, menuClass, children }) => {
     const [open, setOpen] = React.useState(false);
     const ref = React.useRef<HTMLDivElement>(null);
     const menu = React.useRef<HTMLDivElement>(null);
@@ -632,3 +632,67 @@ export const InsightsPanel: React.FC<InsightsPanelProps> = ({ d, state, spec, ha
     );
 };
 
+
+// ---------------------------------------------------------------------------
+// Cabeçalho das colunas
+// ---------------------------------------------------------------------------
+
+export interface HeaderFormat {
+    period: "both" | "joined" | "month";
+    style: "full" | "short" | "shortYear" | "number";
+    capitalize: boolean;
+}
+
+export const ColumnHeaderMenu: React.FC<{
+    format: HeaderFormat;
+    /** Uma coluna por ano. undefined = os dados não têm meses para agrupar. */
+    grouped?: boolean;
+    onGroup: (on: boolean) => void;
+    onSetting: (name: string, kind: "dropdown" | "toggle", value: string | boolean) => void;
+}> = ({ format, grouped, onGroup, onSetting }) => {
+    const cap = (t: string): string => (format.capitalize ? t[0].toUpperCase() + t.slice(1) : t);
+    const m = format.style === "number" ? "01" : format.style === "full" ? cap("janeiro") : cap("jan");
+    const joined = format.style === "number" ? "01/2026" : format.style === "full" ? `${m} 2026` : `${m}/26`;
+    const now = grouped ? "year" : format.period;
+    const options: [string, string, string[]][] = [
+        ["both", "Ano em cima, mês embaixo", ["2026", format.style === "shortYear" ? joined : m]],
+        ["joined", "Mês e ano juntos", [joined]],
+        ["month", "Só o mês", [m]],
+        ...(grouped === undefined ? [] : [["year", "Só o ano (uma coluna por ano)", ["2026"]] as [string, string, string[]]])
+    ];
+    return (
+        <Pop on={false} title="Cabeçalho das colunas: ano, mês ou os dois" label="Cabeçalho">
+            <div className="fs-views-title">Cabeçalho das colunas</div>
+            <div className="fs-ins-heads" role="radiogroup" aria-label="Ano e mês no cabeçalho">
+                {options.map(([k, l, ex]) => (
+                    <button
+                        key={k}
+                        type="button"
+                        role="radio"
+                        aria-checked={now === k}
+                        className={now === k ? "active" : ""}
+                        onClick={() => {
+                            if (grouped !== undefined && (k === "year") !== grouped) onGroup(k === "year");
+                            if (k !== "year" && k !== format.period) onSetting("headerPeriod", "dropdown", k);
+                        }}
+                    >
+                        <span className="ex">{ex.map(e => <i key={e}>{e}</i>)}</span>
+                        {l}
+                    </button>
+                ))}
+            </div>
+            <div className="fs-views-title">Nome do mês</div>
+            <select aria-label="Nome do mês" className="fs-ins-select" value={format.style} disabled={now === "year"} onChange={e => onSetting("monthLabel", "dropdown", e.target.value)}>
+                <option value="full">Completo (janeiro)</option>
+                <option value="short">3 letras (jan)</option>
+                {now === "both" || format.style === "shortYear" ? <option value="shortYear">3 letras com ano (jan/26)</option> : null}
+                <option value="number">Número (01)</option>
+            </select>
+            <label className="fs-views-check">
+                <input type="checkbox" checked={format.capitalize} disabled={now === "year"} onChange={e => onSetting("monthCapital", "toggle", e.target.checked)} />
+                Inicial maiúscula
+            </label>
+            {now === "month" ? <div className="fs-views-hint">Com mais de um ano na tela, o ano aparece junto do mês para não confundir.</div> : null}
+        </Pop>
+    );
+};

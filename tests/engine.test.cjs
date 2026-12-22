@@ -821,6 +821,23 @@ test("Cascata fecha com os totais; diferença sem explicação vira Outros", () 
     assert.equal(o.find(x => x.kind === "other").value, -90);
 });
 
+test("Linha calculada e Destaque (EBITDA por fórmula) são totais: não viram conta nem Outros", () => {
+    const m = build({ years: [2026, 2025], months: 2, rows: [["Receita Bruta", y => (y === 2026 ? 1000 : 900)], ["Deduções", () => -100], ["Custos", () => -300], ["Despesas", () => -200], ["Financeiro", () => -50]] });
+    const calc = (id, formula, preset) => ({ id, kind: "calculated", label: id, formula, style: { preset } });
+    const spec = normalizeSpec({ order: ["n:Receita Bruta", "n:Deduções", "RL", "n:Custos", "n:Despesas", "EBITDA", "Lado", "n:Financeiro", "LL"], rows: {
+        RL: calc("RL", "[Receita Bruta] + [Deduções]", "subtotal"), EBITDA: calc("EBITDA", "[RL] + [Custos] + [Despesas]", "kpi"),
+        Lado: calc("Lado", "[Custos] + [Financeiro]", "normal"), LL: calc("LL", "[EBITDA] + [Financeiro]", "total") } }).spec;
+    const r = run(m, { totalColumn: "none" }, spec);
+    const sp = (y) => ins.snapshotOf(run(m, { visiblePeriods: k(y, 0, 1), totalColumn: "sum", totalsPosition: "end" }, spec));
+    const w = ins.buildWaterfall(r.rows, sp(2026), r.totalizers ?? [], spec);
+    assert.deepEqual(w.map(x => `${x.label}:${x.kind}`), ["Receita Bruta:delta", "Deduções:delta", "RL:total", "Custos:delta", "Despesas:delta", "EBITDA:total", "Financeiro:delta", "LL:total"]);
+    const b = ins.buildBridge(r.rows, sp(2025), sp(2026), "LL", r.totalizers ?? [], spec, ["a", "b"]);
+    assert.deepEqual(b.map(x => x.label), ["a", "Receita Bruta", "b"]);
+    const list = ins.compareRows(r.rows, sp(2026), sp(2025), r.totalizers ?? []);
+    assert.deepEqual(ins.topChanges(list, 10, r.totalizers ?? []).top.map(x => x.row.label), ["Receita Bruta"]);
+    assert.ok(ins.pickCards(r.rows, "", r.totalizers ?? [], ins.revenueRow(r)).some(x => x.label === "EBITDA"));
+});
+
 test("Ponte: parte de um período, chega no outro e a soma das barras é a diferença", () => {
     const m = build(parcial);
     const base = run(m, { totalColumn: "none" });
@@ -878,4 +895,26 @@ test("Cartões e resumo: escolhe receita e totais, ou as contas pedidas", () => 
     assert.match(txt, /EBITDA: 500, alta de 180 \(56,3%\)\. Equivale a 50,0% de Receita Líquida \(antes, 40,0%\)/);
     assert.match(txt, /pesou contra:\n- Custos: 20/);
     assert.ok(!/undefined|NaN/.test(txt));
+});
+
+test("Cabeçalho: ano e mês em duas linhas, juntos, só o mês, e o ano volta quando há dois anos", () => {
+    const { headerLabels } = require(path.join(process.env.TEST_BUILD, "engine", "periods.js"));
+    const s = { style: "short", capitalize: false };
+    assert.deepEqual(headerLabels(["2026", "janeiro", "Real"], s, "both"), ["2026", "jan", "Real"]);
+    assert.deepEqual(headerLabels(["2026", "janeiro", "Real"], s, "joined"), ["jan/26", "Real"]);
+    assert.deepEqual(headerLabels(["2026", "janeiro", "Real"], { style: "full", capitalize: true }, "joined"), ["Janeiro 2026", "Real"]);
+    assert.deepEqual(headerLabels(["2026", "jan/26", "Real"], undefined, "month"), ["jan", "Real"]);
+    assert.deepEqual(headerLabels(["jan/26", "Real"], undefined, "month"), ["jan", "Real"]);
+    assert.deepEqual(headerLabels(["2026", "01"], { style: "number", capitalize: false }, "joined"), ["01/2026"]);
+    assert.deepEqual(headerLabels(["2026", "T1", "março"], s, "month"), ["T1", "mar"]);
+    assert.deepEqual(headerLabels(["2026", "Total 2026", "AV %"], s, "month"), ["Total 2026", "AV %"]);
+    assert.deepEqual(headerLabels(["2026", "Real"], s, "month"), ["2026", "Real"]);
+    const m = build({ rows: [["Receita", () => 1]] });
+    const um = run(m, { visiblePeriods: k(2026, 0, 1), monthLabel: s, headerPeriod: "month", totalColumn: "sum" });
+    assert.equal(um.headerRows.length, 1);
+    assert.deepEqual(um.headerRows[0].slice(0, 2).map(h => h.label), ["jan", "fev"]);
+    const dois = run(m, { visiblePeriods: null, monthLabel: s, headerPeriod: "month", totalColumn: "none" });
+    assert.equal(dois.headerPeriod, "joined");
+    assert.equal(new Set(dois.headerRows[0].map(h => h.label)).size, 6);
+    assert.equal(run(m, { monthLabel: s, totalColumn: "none" }).headerRows.length, 2);
 });

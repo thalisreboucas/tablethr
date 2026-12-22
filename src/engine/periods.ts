@@ -181,6 +181,30 @@ export function formatMonthLabel(label: string, opts: MonthLabelOptions | undefi
     }
 }
 
+/** Ano e mês no cabeçalho: em duas linhas, juntos numa linha só, ou só o mês. */
+export type HeaderPeriod = "both" | "joined" | "month";
+
+/** Textos do cabeçalho de uma coluna, de cima para baixo, no formato escolhido. */
+export function headerLabels(path: string[], monthLabel: MonthLabelOptions | undefined, period: HeaderPeriod = "both"): string[] {
+    const plain = path.map((p, i) => formatMonthLabel(p, monthLabel, path[i - 1]));
+    if (period === "both" || !path.length) return plain;
+    const isYear = /^\D{0,4}(19|20)\d{2}$/.test(path[0].trim()) && parsePeriod([path[0]]).month === undefined;
+    const mi = path.findIndex((_, i) => parsePeriod(path.slice(0, i + 1)).month !== undefined);
+    // "Total 2026" e "Média 2026" já dizem o ano.
+    if (mi < 0) return isYear && /total|m[eé]dia/i.test(path[1] ?? "") ? plain.slice(1) : plain;
+    // Colunas por dia ficam como vieram.
+    if (/^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(path[mi].trim())) return plain;
+    const { year, month } = parsePeriod(path.slice(0, mi + 1));
+    const word = (path[mi].match(/[A-Za-zÀ-ÿ]+/g) ?? []).find(w => monthFromText(w) !== undefined);
+    const asData = !monthLabel || (monthLabel.style === "full" && !monthLabel.capitalize);
+    const name =
+        asData || (monthLabel.style === "full" && word && word.length <= 3)
+            ? word ?? String((month as number) + 1).padStart(2, "0")
+            : formatMonthLabel(MONTH_NAMES[month as number], { ...monthLabel, style: monthLabel.style === "shortYear" ? "short" : monthLabel.style });
+    const label = period === "month" || year === undefined ? name : /^\d/.test(name) ? `${name}/${year}` : name.length <= 3 ? `${name}/${String(year).slice(2)}` : `${name} ${year}`;
+    return plain.map((p, i) => (i === mi ? label : p)).slice(isYear && mi > 0 ? 1 : 0);
+}
+
 // ---------------------------------------------------------------------------
 // Período digitado no filtro (formato "Texto")
 // ---------------------------------------------------------------------------

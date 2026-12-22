@@ -4,7 +4,7 @@
 
 import { ColumnModel, ProcessedModel } from "../types/financialTypes";
 import { ExportTable, plainText } from "./exportTable";
-import { formatMonthLabel } from "../engine/periods";
+import { headerLabels } from "../engine/periods";
 
 export const isPercentColumn = (c: ColumnModel): boolean =>
     c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy" || c.measureFormat?.type === "percent";
@@ -18,7 +18,7 @@ export function exportFromModel(model: ProcessedModel, title: string): ExportTab
             { header: [plainText(first)], kind: "text" },
             ...model.columns.map(c => ({
                 // Projetado sai marcado também no Excel e no PDF: fora do visual não há itálico nem aviso.
-                header: c.path.map((p, i) => `${plainText(formatMonthLabel(p, model.monthLabel, c.path[i - 1]))}${c.projected && i === c.path.length - 1 ? (c.headerNote && c.headerNote !== "proj." ? ` (${c.headerNote})` : " (proj.)") : ""}`),
+                header: headerLabels(c.path, model.monthLabel, model.headerPeriod).map((p, i, all) => `${plainText(p)}${c.projected && i === all.length - 1 ? (c.headerNote && c.headerNote !== "proj." ? ` (${c.headerNote})` : " (proj.)") : ""}`),
                 kind: isPercentColumn(c) ? ("percent" as const) : ("number" as const),
                 decimals: Math.max(0, Math.min(2, c.measureFormat?.decimals ?? 0))
             }))

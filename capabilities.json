@@ -243,6 +243,24 @@
                         "bool": true
                     }
                 },
+                "headerPeriod": {
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "both",
+                                "displayName": "Ano em cima, mês embaixo"
+                            },
+                            {
+                                "value": "joined",
+                                "displayName": "Mês e ano juntos (jan/26)"
+                            },
+                            {
+                                "value": "month",
+                                "displayName": "Só o mês"
+                            }
+                        ]
+                    }
+                },
                 "monthLabel": {
                     "type": {
                         "enumeration": [
