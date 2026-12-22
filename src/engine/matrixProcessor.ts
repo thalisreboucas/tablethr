@@ -5,6 +5,7 @@
  */
 
 import { projectToYearEnd } from "./projection";
+import { HeaderPeriod, headerLabels } from "./periods";
 import powerbi from "powerbi-visuals-api";
 import {
     CellValue,
@@ -23,7 +24,7 @@ import {
 import { formatNumber, parseFormatString } from "./formatter";
 import { EngineRow, GridEvaluator } from "./formulaEngine";
 import { DataColumnInfo, NativeRow } from "./engineTypes";
-import { PATH_SEP, parsePeriod, previousYearKey, formatMonthLabel, MonthLabelOptions, MONTH_NAMES } from "./periods";
+import { PATH_SEP, parsePeriod, previousYearKey, MonthLabelOptions, MONTH_NAMES } from "./periods";
 import { aggregate, averageOfPeriods, weightedAverage } from "./aggregates";
 import { groupColumnsByMonth, lastText, planPartialYearGroups, planYearGroups, sortColumnsChronologically } from "./columnGroups";
 
@@ -576,9 +577,19 @@ export function mergeOrder(nativeIds: string[], spec: FinancialSpec): string[] {
 // Cabeçalhos agrupados
 // ---------------------------------------------------------------------------
 
-function buildHeaderRows(columns: ColumnModel[], monthLabel?: MonthLabelOptions): HeaderCell[][] {
-    const visible = columns;
-    const fmt = (col: ColumnModel, l: number): string => formatMonthLabel(col.path[l], monthLabel, col.path[l - 1]);
+/** "Só o mês" com mais de um ano na tela ficaria ambíguo (dois "jan"): aí o ano vai junto do mês. */
+function effectiveHeaderPeriod(columns: ColumnModel[], period: HeaderPeriod | undefined): HeaderPeriod {
+    if (period !== "month") return period ?? "both";
+    const years = new Set(columns.map(c => parsePeriod(c.path)).filter(p => p.month !== undefined).map(p => p.year));
+    return years.size > 1 ? "joined" : "month";
+}
+
+function buildHeaderRows(columns: ColumnModel[], monthLabel?: MonthLabelOptions, period: HeaderPeriod = "both"): HeaderCell[][] {
+    const visible = columns.map(c => {
+        const labels = headerLabels(c.path, monthLabel, period);
+        return { id: c.id, label: c.label, labels, path: period === "both" ? c.path : labels };
+    });
+    const fmt = (col: { labels: string[] }, l: number): string => col.labels[l];
     const depth = Math.max(1, ...visible.map(c => c.path.length));
     const rows: HeaderCell[][] = Array.from({ length: depth }, () => []);
     for (let l = 0; l < depth; l++) {
@@ -2275,10 +2286,12 @@ export function processMatrix(
         warnings.push("YoY: não encontrei o mesmo período do ano anterior nas colunas (use Ano > Mês ou rótulos como jan-26).");
     }
 
+    const headerPeriod = effectiveHeaderPeriod(displayCols, options.headerPeriod);
     return {
         columns: displayCols,
         allColumns: columns,
-        headerRows: buildHeaderRows(displayCols, options.monthLabel),
+        headerRows: buildHeaderRows(displayCols, options.monthLabel, headerPeriod),
+        headerPeriod,
         monthLabel: options.monthLabel,
         rows: visibleRows,
         rowLevelNames: (matrix.rows?.levels || []).map(l => (l.sources || []).map(s => s.displayName).join(" / ")),

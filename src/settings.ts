@@ -161,6 +161,12 @@ const ORDER_ITEMS: powerbi.IEnumMember[] = [
     { value: "chrono", displayName: "Cronológica (mais antigo primeiro)" }
 ];
 
+const HEADER_PERIOD_ITEMS: powerbi.IEnumMember[] = [
+    { value: "both", displayName: "Ano em cima, mês embaixo" },
+    { value: "joined", displayName: "Mês e ano juntos (jan/26)" },
+    { value: "month", displayName: "Só o mês" }
+];
+
 const MONTH_LABEL_ITEMS: powerbi.IEnumMember[] = [
     { value: "full", displayName: "Nome completo (janeiro)" },
     { value: "short", displayName: "3 letras (jan)" },
@@ -290,6 +296,13 @@ class LayoutCardSettings extends FormattingSettingsCard {
         value: ORDER_ITEMS[0]
     });
 
+    headerPeriod = new formattingSettings.ItemDropdown({
+        name: "headerPeriod",
+        displayName: "Ano e mês no cabeçalho (Financeiro)",
+        items: HEADER_PERIOD_ITEMS,
+        value: HEADER_PERIOD_ITEMS[0]
+    });
+
     monthLabel = new formattingSettings.ItemDropdown({
         name: "monthLabel",
         displayName: "Nome do mês nas colunas",
@@ -380,6 +393,7 @@ class LayoutCardSettings extends FormattingSettingsCard {
         this.openState,
         this.groupYears,
         this.columnOrder,
+        this.headerPeriod,
         this.monthLabel,
         this.monthCapital,
         this.periodPicker,
@@ -876,6 +890,10 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
 
     public get yearsDescending(): boolean {
         return this.layout.yearsDescending.value !== false;
+    }
+
+    public get headerPeriod(): "both" | "joined" | "month" {
+        return pick(HEADER_PERIOD_ITEMS, this.layout.headerPeriod.value, "both") as "both" | "joined" | "month";
     }
 
     public get monthLabel(): { style: "full" | "short" | "shortYear" | "number"; capitalize: boolean } {

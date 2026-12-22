@@ -46,7 +46,7 @@ import { buildPdf } from "../export/pdf";
 import { safeFileName, toBase64, toTsv } from "../export/exportTable";
 import { ViewsMenu } from "./ViewsMenu";
 import { useChange } from "./useChange";
-import { AccountsMenu, AlertsMenu, DEFAULT_INSIGHTS, InsightCards, InsightsData, InsightsMenu, InsightsPanel, NO_ACCOUNT_FILTER } from "./FinancialInsights";
+import { AccountsMenu, AlertsMenu, ColumnHeaderMenu, HeaderFormat, DEFAULT_INSIGHTS, InsightCards, InsightsData, InsightsMenu, InsightsPanel, NO_ACCOUNT_FILTER } from "./FinancialInsights";
 import { AccountFilter, accountFilterOn, describeKeys, evaluateAlerts, filterAccounts, pickCards, referenceKeys, revenueRow, snapshotOf } from "../engine/insights";
 import { parsePeriodText } from "../engine/periods";
 import { BUILTIN_VIEWS, MatrixViewApi, InsightsState, MatrixViewState, SavedView, ViewMemory, newViewId } from "../types/savedViews";
@@ -130,6 +130,7 @@ export interface FinancialStudioAppProps {
     /** Contas dos cartões, separadas por ; (vazio = automático). */
     cardAccounts?: string;
     matrixSkipTotals?: boolean;
+    headerFormat?: HeaderFormat;
     spec: FinancialSpec;
     theme: SpecTheme;
     statementType: StatementType;
@@ -206,7 +207,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "4.0";
+const VISUAL_VERSION = "4.1";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; onHide?: () => void }> = ({ periods, model, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -277,7 +278,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     rememberView = true,
     pageFilter = false,
     cardAccounts = "",
-    matrixSkipTotals = true
+    matrixSkipTotals = true,
+    headerFormat
 }) => {
     // Outro tipo de tabela agora (DRE → Matriz): a tela lembrada não serve.
     const [mem] = React.useState<ViewMemory | null>(() => (memoryProp && memoryProp.type === statementType ? memoryProp : null));
@@ -932,7 +934,9 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
          
     }, [model.yearGroup]);
     // Na Matriz os controles ficam na barra da própria tabela.
-    const topDrill = !mxTable && !bsSides && !!(rowDrill || colDrill || showYearGroup || showRowExpand);
+    /** Quem edita o relatório escolhe na barra como o ano e o mês aparecem no cabeçalho. */
+    const showHeaderMenu = canEdit && !studioOpen && buttons.columns && !isMatrix && !bsSides && periodsOf(model).some(p => p.month !== undefined);
+    const topDrill = !mxTable && !bsSides && !!(showHeaderMenu || rowDrill || colDrill || showYearGroup || showRowExpand);
     // × fecha o "Salvar como padrão" sem mudar a tela; volta a aparecer se algo mudar de novo.
     const saveKey = JSON.stringify([totalsOverride, analysisOverride, groupYears, showAsOverride]);
     const [saveDismissed, setSaveDismissed] = React.useState("");
@@ -1189,6 +1193,14 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                                 <ColumnGroupControl grouped={model.yearGroup === "grouped"} onChange={changeGroupYears} />
                             ) : colDrill ? (
                                 <DrillControl role="columns" drill={colDrill} onDrill={bridge.drill} />
+                            ) : null}
+                            {tableTools && showHeaderMenu && headerFormat ? (
+                                <ColumnHeaderMenu
+                                    format={headerFormat}
+                                    grouped={showYearGroup ? model.yearGroup === "grouped" : undefined}
+                                    onGroup={changeGroupYears}
+                                    onSetting={(name, kind, value) => bridge.setSetting("layout", name, kind, value)}
+                                />
                             ) : null}
                         </div>
                     ) : null}

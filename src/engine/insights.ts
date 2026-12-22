@@ -17,8 +17,15 @@ export const isPercentRow = (r: ProcessedRow): boolean => r.style.format?.type =
 export const shown = (r: ProcessedRow, v: number | null): number | null => (v !== null && r.style.signFlip === "display" ? -v : v);
 const isValue = (r: ProcessedRow): boolean => (r.kind === "native" || r.kind === "calculated") && !r.hidden;
 
+/** Total com certeza: pelo nome, pelo estilo Subtotal / Total ou pelos números. */
+const isSureTotal = (r: ProcessedRow, tots: Totalizers): boolean =>
+    isTotalLabel(r.nativeLabel || r.label) || isTotalLabel(r.label) || r.style.preset === "subtotal" || r.style.preset === "total" || tots.some(t => t.id === r.id && t.kind === "sum");
+/** Linha com fórmula que usa outras linhas, ou em Destaque (EBITDA): já contém as contas de cima. */
+const isDerived = (r: ProcessedRow): boolean => r.style.preset === "kpi" || (r.kind === "calculated" && /[[A-Za-z]/.test(r.formula ?? ""));
+
+/** Não é uma conta: é o resultado de outras linhas (somar de novo contaria em dobro). */
 export function isTotalRow(r: ProcessedRow, tots: Totalizers = []): boolean {
-    return isTotalLabel(r.nativeLabel || r.label) || isTotalLabel(r.label) || r.style.preset === "subtotal" || r.style.preset === "total" || tots.some(t => t.id === r.id && t.kind === "sum");
+    return isSureTotal(r, tots) || isDerived(r);
 }
 
 /** Lê a coluna do período no modelo calculado com Total no final (um mês só não tem coluna Total). */
@@ -79,6 +86,9 @@ export function buildWaterfall(rows: ProcessedRow[], snap: Snapshot, tots: Total
             continue;
         }
         const target = snap.get(r.id) as number;
+        // Linha calculada que não fecha com as de cima (um indicador, uma soma à parte): fica fora da cascata.
+        const soFar = pending.reduce((x, y) => x + (snap.get(y.id) ?? 0) * signIn(y.id, tots), running);
+        if (!isSureTotal(r, tots) && !close(soFar, target)) continue;
         const known = tots.find(t => t.id === r.id && t.kind === "sum");
         // Total que não parte do anterior (blocos da DFC): recomeça do zero.
         const chained = !known || !lastTotal || known.sources.includes(lastTotal);

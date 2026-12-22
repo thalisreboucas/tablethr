@@ -303,6 +303,8 @@ export interface ProcessOptions {
     columnOrder?: ColumnOrder;
     /** Nome do mês no cabeçalho: janeiro · jan · jan/26 · 01. */
     monthLabel?: { style: "full" | "short" | "shortYear" | "number"; capitalize: boolean };
+    /** Ano e mês no cabeçalho: duas linhas, juntos ou só o mês. */
+    headerPeriod?: "both" | "joined" | "month";
 }
 
 export interface PeriodInfo {
@@ -606,6 +608,7 @@ export interface ProcessedModel {
     headerRows: HeaderCell[][];
     /** Nome do mês no cabeçalho (também usado na exportação). */
     monthLabel?: { style: "full" | "short" | "shortYear" | "number"; capitalize: boolean };
+    headerPeriod?: "both" | "joined" | "month";
     rows: ProcessedRow[];
     rowLevelNames: string[];
     /** Campos de cada nível das colunas (diagnóstico). */

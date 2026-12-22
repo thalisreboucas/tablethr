@@ -597,7 +597,8 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
         model.columns.forEach((c, i) => {
             if (c.derived?.type !== "av" && c.derived?.type !== "ah" && c.derived?.type !== "yoy") return;
             const chars = model.rows.reduce((a, r) => Math.max(a, r.cells[i]?.text.length ?? 0), 0);
-            need.set(c.id, Math.min(130, Math.ceil(chars * (theme.fontSize ?? 12) * 0.56 + 20)));
+            // 24 = respiro da célula + a seta ▲▼, mais larga que um número.
+            need.set(c.id, Math.min(140, Math.ceil(chars * (theme.fontSize ?? 12) * 0.55 + 24)));
         });
         return need;
     }, [model, theme.fontSize]);
@@ -620,10 +621,11 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
             liveW.__all ??
             props.widths?.[c.id] ??
             props.widths?.__all ??
-            c.style.width ??
             (c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy"
-                ? Math.max(Math.round(colBase * 0.62), analysisNeed.get(c.id) ?? 0)
-                : c.kind === "data" && (model.stackedCount ?? 0) > 1
+                ? Math.max(c.style.width ?? 64, analysisNeed.get(c.id) ?? 0)
+                : c.style.width !== undefined
+                  ? c.style.width
+                  : c.kind === "data" && (model.stackedCount ?? 0) > 1
                   ? Math.max(colBase, 70 + (model.stackedCount ?? 0) * 62)
                   : colBase)) as number;
     const tableW = labelColW + model.columns.reduce((a, c) => a + colW(c), 0);
@@ -718,7 +720,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                 const cls = ["fs-head"];
                                 if (h.colSpan > 1) cls.push("fs-super");
                                 // Ano: o nome acompanha a rolagem, para saber sempre de que ano são os meses.
-                                if (li === 0 && h.colSpan > 2) cls.push("fs-super-stick");
+                                if (li === 0 && h.colSpan > 2 && /^\d{4}$/.test(h.label)) cls.push("fs-super-stick");
                                 if (col) cls.push("fs-num");
                                 if (col?.kind === "calculated") cls.push("fs-head-calc");
                                 const drillable = !!props.drillableHeaders && col?.kind === "data" && !col.derived && !!(col.matrixNodes?.length || col.matrixNode);

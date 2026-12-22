@@ -4,7 +4,7 @@
 
 # tablethr: Financial Studio e Matrix Grid
 
-> **⬇ [Baixar a última versão (v<!-- versao -->4.0<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
+> **⬇ [Baixar a última versão (v<!-- versao -->4.1<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
 
 Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes com cara de relatório financeiro (padrão IBCS). Linhas calculadas com fórmulas estilo Excel, provisões e simulações direto na célula, análises vertical e horizontal, gráficos e exportação para Excel e PDF. Tudo configurado dentro do visual, sem uma medida DAX para cada linha.
 
@@ -20,6 +20,8 @@ Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes 
 | **Provisões e simulação** | Trocar valor, provisionar, ajustar em % ou dividir um total entre meses. Os totais abaixo recalculam em cascata e as células ajustadas ficam marcadas com * |
 | **Análises** | AV % sobre a Receita Líquida (ou Bruta, num clique), AH % contra o período anterior, YoY %, acumulado no ano e média móvel |
 | **Períodos** | Filtro de ano e mês na barra em cinco formatos (botões, lista suspensa, calendário, intervalo ou texto), que pode ser minimizado. Colunas por mês ou por ano, Total e Média por ano ou geral |
+| **Análise** | Cascata, ponte entre períodos, comparação (real x orçado ou dois períodos), múltiplos, resumo em texto e cartões |
+| **Planejamento** | Projeção até dezembro, cenários Otimista e Pessimista e alertas por regra |
 | **Dica de ferramenta** | Conta, período e valor, variação contra o mês anterior, acumulado do ano e peso sobre a receita |
 | **Editor** | Clique para editar a linha, botão direito para inserir, temas, fontes, moeda e casas decimais. Busca de opções e desfazer (Ctrl+Z) |
 | **Modo Matriz** | Tabela independente com agrupamento, busca, filtros por coluna, totais, colunas calculadas e painel de gráficos |
@@ -31,9 +33,24 @@ Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes 
 | **Spec JSON** | A configuração inteira vira um JSON que pode ser copiado entre relatórios |
 | **Exportação** | Excel (.xlsx) e PDF direto do visual |
 
+## Cabeçalho das colunas
+
+Quem edita o relatório tem o botão **Cabeçalho ▾** na barra do Financeiro:
+
+| Opção | Como fica |
+|---|---|
+| Ano em cima, mês embaixo | `2026` numa linha e `jan`, `fev`... na outra |
+| Mês e ano juntos | `jan/26` numa linha só |
+| Só o mês | `jan`. Com mais de um ano na tela, o ano aparece junto para não confundir |
+| Só o ano | Uma coluna por ano |
+
+No mesmo menu ficam o nome do mês (janeiro, jan, 01) e a inicial maiúscula. A escolha vale para todos os leitores e para o Excel e o PDF. Também está em **Formatar → Tipo de tabela → Ano e mês no cabeçalho**.
+
+![Menu do cabeçalho das colunas](docs/images/cabecalho.png)
+
 ## Filtro de período
 
-O formato do filtro fica em **Formatar → Layout → Filtro: formato** (ou na aba de opções do editor):
+O formato do filtro fica em **Formatar → Tipo de tabela → Filtro: formato** (ou na aba de opções do editor):
 
 | Formato | Como funciona |
 |---|---|
@@ -72,6 +89,12 @@ No Financeiro (DRE e DFC), o botão **Análise ▾** da barra troca a tabela por
 | Comparar | Dois períodos, ou real e orçado, com barras, diferença e %. Marque "Só as 10 maiores variações" para focar |
 | Múltiplos | Um gráfico pequeno por conta. Clique num grupo para ver as contas de dentro |
 | Resumo | Texto pronto para ata ou conselho, com botão de copiar |
+
+![Cascata da DRE](docs/images/cascata.png)
+
+![Ponte entre dois períodos](docs/images/ponte.png)
+
+![Comparar períodos](docs/images/comparar.png)
 
 No mesmo menu:
 
@@ -217,8 +240,26 @@ Texto entre aspas não é aceito: as fórmulas trabalham só com números e [con
 ### Análise vertical (AV %)
 ![Análise vertical](docs/images/analise-vertical.png)
 
+### Cartões no topo
+![Cartões](docs/images/cartoes.png)
+
+### Múltiplos: um gráfico por conta
+![Múltiplos](docs/images/multiplos.png)
+
+### Resumo em texto
+![Resumo](docs/images/resumo.png)
+
+### Projeção até dezembro
+![Projeção](docs/images/projecao.png)
+
+### Alertas
+![Alertas](docs/images/alertas.png)
+
 ### Editor
 ![Editor](docs/images/studio-editor.png)
+
+### Provisão por cenário
+![Cenários](docs/images/cenarios.png)
 
 ### Modo Matriz
 ![Modo Matriz](docs/images/modo-matriz.png)
@@ -238,7 +279,7 @@ Texto entre aspas não é aceito: as fórmulas trabalham só com números e [con
 ### Matriz com painel de gráficos
 ![Matriz com gráficos](docs/images/matriz-graficos.png)
 
-As imagens foram geradas com o visual rodando sobre os dados de [`examples/`](examples).
+As imagens foram geradas com o visual rodando sobre os dados de [`examples/`](examples). Para refazer: `node tests/usabilidade/imagens.mjs`.
 
 ## Exemplo rápido
 
@@ -309,7 +350,7 @@ SWITCH (
 
 ### Visual pronto
 
-Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->4.0<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
+Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->4.1<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
 
 ### Compilar a partir do código
 
@@ -349,6 +390,8 @@ tests/                     # testes do motor e de usabilidade
 ```
 
 ## Histórico
+
+**4.1** · Botão **Cabeçalho ▾** na barra do Financeiro (para quem edita): ano em cima e mês embaixo, mês e ano juntos (jan/26), só o mês ou só o ano, com o nome do mês e a inicial maiúscula no mesmo lugar. O Excel e o PDF saem com o mesmo cabeçalho. As colunas AH % e YoY % não cortam mais o número. Correção: na Cascata, na Ponte e no Resumo, uma linha com fórmula em Destaque (EBITDA) entrava como conta e criava um "Outros" falso.
 
 **4.0** · Análise do Financeiro: Cascata, Ponte, Comparar (períodos livres e real x orçado), Múltiplos, Resumo em texto e Cartões. Projeção até dezembro, cenários Otimista e Pessimista, alertas por regra, busca de contas, esconder zeradas e pequenas, e filtro de período para a página toda. A linha Total da Matriz não soma mais as linhas "(=)", que contavam em dobro (dá para voltar em *Totais*). A lista de provisões pode ser copiada para o Excel.
 

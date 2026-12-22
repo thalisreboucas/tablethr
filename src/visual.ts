@@ -277,6 +277,7 @@ export class Visual implements IVisual {
                     yearsDescending: fs.yearsDescending,
                     columnOrder: fs.columnOrder,
                     monthLabel: fs.monthLabel,
+                    headerPeriod: fs.headerPeriod,
                     visiblePeriods,
                     applyAdjustments: flags?.adjustments !== false
                 });
@@ -971,6 +972,7 @@ export class Visual implements IVisual {
                 pageFilter: this.formattingSettings.pageFilter,
                 cardAccounts: this.formattingSettings.cardAccounts,
                 matrixSkipTotals: this.formattingSettings.matrixSkipTotals,
+                headerFormat: { period: this.formattingSettings.headerPeriod, ...this.formattingSettings.monthLabel },
                 // Modo Matriz: sem linhas calculadas nem estilos do Studio.
                 spec: this.currentSpec(financial),
                 matrixConfig: this.matrixConfig,
@@ -1018,6 +1020,7 @@ export class Visual implements IVisual {
                     this.formattingSettings.showGrandTotal,
                     this.formattingSettings.highlightTotals,
                     this.formattingSettings.matrixSkipTotals,
+                    this.formattingSettings.headerPeriod,
                     this.formattingSettings.showColumnSubtotals,
                     this.formattingSettings.statementType,
                     this.formattingSettings.codeHierarchy,
