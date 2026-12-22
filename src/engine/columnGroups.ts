@@ -114,7 +114,11 @@ export function monthsNote(months: (number | undefined)[]): string | undefined {
     return contiguous ? `${MON_SHORT[ms[0]]}–${MON_SHORT[ms[ms.length - 1]]}` : `${ms.length} meses`;
 }
 
-export function planYearGroups(dataCols: DataColumnInfo[], measureCount: number, valueSourceName: (vsi: number) => string): YearPlan | null {
+const yearNote = (months: (number | undefined)[], projected: boolean): string | undefined =>
+    [monthsNote(months), projected ? "c/ proj." : undefined].filter(Boolean).join(" ") || undefined;
+
+/** keep: quais colunas de mês entram no ano (filtro de meses); sem ele, todas. */
+export function planYearGroups(dataCols: DataColumnInfo[], measureCount: number, valueSourceName: (vsi: number) => string, keep?: (i: number) => boolean): YearPlan | null {
     const info = dataCols.map((dc, i) => {
         const parts = measureCount > 1 ? dc.path.slice(0, -1) : dc.path;
         return { dc, i, ym: parsePeriod(parts) };
@@ -124,6 +128,7 @@ export function planYearGroups(dataCols: DataColumnInfo[], measureCount: number,
     if (!usable.some(x => x.ym.month !== undefined)) return null; // já está em anos
     const map = new Map<string, { year: number; vsi: number; idx: number[] }>();
     usable.forEach(x => {
+        if (keep && !keep(x.i)) return;
         const key = `${x.ym.year}|${x.dc.valueSourceIndex}`;
         const g = map.get(key) ?? { year: x.ym.year as number, vsi: x.dc.valueSourceIndex, idx: [] };
         g.idx.push(x.i);
@@ -142,7 +147,8 @@ export function planYearGroups(dataCols: DataColumnInfo[], measureCount: number,
             node: yearNode,
             lineage: yearNode ? [yearNode] : undefined,
             monthCount: g.idx.length,
-            note: monthsNote(g.idx.map(i => info[i].ym.month))
+            note: yearNote(g.idx.map(i => info[i].ym.month), g.idx.some(i => dataCols[i].projected)),
+            ...(g.idx.some(i => dataCols[i].projected) ? { projected: true } : {})
         };
         return col;
     });
@@ -187,7 +193,8 @@ export function planPartialYearGroups(
     dataCols: DataColumnInfo[],
     measureCount: number,
     valueSourceName: (vsi: number) => string,
-    years: Set<number>
+    years: Set<number>,
+    keep?: (i: number) => boolean
 ): { cols: DataColumnInfo[]; groups: number[][] } | null {
     const info = dataCols.map((dc, i) => {
         const parts = measureCount > 1 ? dc.path.slice(0, -1) : dc.path;
@@ -207,7 +214,9 @@ export function planPartialYearGroups(
         const key = `${y}|${x.dc.valueSourceIndex}`;
         if (done.has(key)) return;
         done.add(key);
-        const idx = info.filter(o => !o.dc.isSubtotal && o.ym.year === y && o.dc.valueSourceIndex === x.dc.valueSourceIndex && o.ym.month !== undefined).map(o => o.i);
+        const all = info.filter(o => !o.dc.isSubtotal && o.ym.year === y && o.dc.valueSourceIndex === x.dc.valueSourceIndex && o.ym.month !== undefined).map(o => o.i);
+        const kept = keep ? all.filter(keep) : all;
+        const idx = kept.length ? kept : all;
         const yearNodes = Array.from(new Set(idx.map(i => dataCols[i].lineage?.[0]).filter((n): n is DataViewMatrixNode => !!n)));
         const yearNode = yearNodes.length === 1 ? yearNodes[0] : undefined;
         cols.push({
@@ -218,7 +227,8 @@ export function planPartialYearGroups(
             node: yearNode,
             lineage: yearNode ? [yearNode] : undefined,
             monthCount: idx.length,
-            note: monthsNote(idx.map(i => info[i].ym.month))
+            note: yearNote(idx.map(i => info[i].ym.month), idx.some(i => dataCols[i].projected)),
+            ...(idx.some(i => dataCols[i].projected) ? { projected: true } : {})
         });
         groups.push(idx);
     });

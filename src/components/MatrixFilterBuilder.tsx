@@ -304,7 +304,7 @@ export const MatrixFilterBuilder: React.FC<MatrixFilterBuilderProps> = ({ column
                             )}
                         </div>
                         <button type="button" className="mx-trash" title="Remover" onClick={() => mutate(x => removeItem(x, item.id))}>
-                            🗑
+                            ×
                         </button>
                     </div>
                 );

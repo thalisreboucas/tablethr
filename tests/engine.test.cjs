@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { build, run, table, MES } = require("./helpers.cjs");
+const path = require("node:path");
 
 const fluxo = () => {
     const rec = [100, 200, 300, 10, 20, 30]; // 2026 jan-mar, 2025 jan-mar (ordem da consulta)
@@ -678,4 +679,203 @@ test("Níveis pelo código com o código escondido: nome sem '1.01 - ', árvore 
     assert.deepEqual(out.rows.map(r => r.label), ["Ativo Total", "Ativo Circulante", "Caixa", "Ativo Não Circulante", "Passivo Total"]);
     assert.deepEqual(out.rows.map(r => r.depth), [0, 1, 2, 1, 0]);
     assert.equal(out.rows[2].parentId, out.rows[1].id);
+});
+
+test("Linhas de total (=) já saem em destaque; estilo escolhido e a chave desligada valem mais", () => {
+    const m = dreCascata();
+    const preset = (opts, spec) => Object.fromEntries(run(m, opts, spec).rows.map(r => [r.label, r.style.preset]));
+    const auto = preset();
+    assert.equal(auto["CMV"], "normal");
+    assert.equal(auto["Lucro Bruto"], "subtotal"); // sem "(=)": reconhecido pelos números
+    assert.equal(preset({ highlightTotals: false })["Lucro Bruto"], "normal");
+    assert.equal(preset({}, { rows: { "n:Lucro Bruto": { kind: "native", style: { preset: "normal" } } } })["Lucro Bruto"], "normal");
+    const { isTotalLabel } = require(require("node:path").join(process.env.TEST_BUILD, "engine", "matrixProcessor.js"));
+    for (const s of ["(=) EBITDA", "( = ) Lucro", "= Resultado", "3 - (=) Receita Líquida", "3.1 (=) X"]) assert.ok(isTotalLabel(s), s);
+    for (const s of ["Custos", "Meta = 10", "1.01 - Caixa"]) assert.ok(!isTotalLabel(s), s);
+});
+
+test("Conta que só repete o próprio nome vira uma linha; se foi editada, diferente ou com irmãs, continua", () => {
+    const node = (l, v, kids) => ({ level: 0, value: l, levelValues: [{ value: l }], values: { 0: { value: v, valueSourceIndex: 0 } }, ...(kids ? { children: kids.map(k => ({ ...k, level: 1 })) } : {}) });
+    const m = build({ years: [2026], months: 1, rows: [["x", () => 1]] });
+    m.rows.levels.push({ sources: [{ displayName: "Sub" }] });
+    m.rows.root.children = [node("(=) EBITDA", 50, [node("(=) EBITDA", 50)]), node("Custos", 30, [node("CMV", 30)]), node("Caixa", 9, [node("Caixa", 4), node("Banco", 5)]), node("Outros", 7, [node("", 7)])];
+    const nomes = spec => run(m, {}, spec).rows.map(r => `${r.depth}${r.label}${r.hasChildren ? "+" : ""}`);
+    const base = nomes({});
+    assert.equal(base.filter(x => x.includes("EBITDA")).join(), "0(=) EBITDA");
+    assert.equal(base.filter(x => /Custos|CMV/.test(x)).join(), "0Custos+,1CMV");
+    assert.equal(base.filter(x => /Caixa|Banco/.test(x)).length, 3);
+    assert.ok(base.includes("0Outros"));
+    const filho = run(m, {}, {}).rows.length;
+    const id = "n:(=) EBITDA › (=) EBITDA";
+    assert.equal(run(m, {}, { rows: { [id]: { kind: "native", label: "Meu nome" } } }).rows.length, filho + 1);
+});
+
+test("Colunas por ano com filtro de meses: soma só os meses escolhidos (Ano, um ano fechado, YoY e saldo)", () => {
+    // 2026: jan 100, fev 200, mar 300 · 2025: jan 10, fev 20, mar 30
+    const f = (y, m) => (y === 2026 ? 100 : 10) * (m + 1);
+    const m = build({ rows: [["Receita", f]] });
+    const jf = ["2026 › janeiro", "2026 › fevereiro"];
+    const an = { vertical: false, verticalBase: "", horizontal: false, horizontalMode: "previous", yoy: true, display: "columns", decimals: 1, sameMonths: true };
+    const um = run(m, { groupYears: true, visiblePeriods: jf, totalColumn: "none", analysis: an });
+    const t = table(um);
+    assert.equal(t.rows["Receita"][0], 300);
+    assert.equal(um.columns[0].headerNote, "jan–fev");
+    assert.equal(t.rows["Receita"][t.heads.findIndex(h => /YoY/.test(h))], 9); // 300 / 30 - 1, os mesmos meses de 2025
+    assert.equal(um.filterPeriods.length, 6); // o filtro continua oferecendo os meses
+    const dois = table(run(m, { groupYears: true, visiblePeriods: [...jf, "2025 › janeiro", "2025 › fevereiro"], totalColumn: "sum", totalsPosition: "end" }));
+    assert.deepEqual(dois.rows["Receita"], [300, 30, 330]);
+    const fechado = table(run(m, { collapsedYears: [2026], visiblePeriods: [...jf, "2025 › janeiro", "2025 › fevereiro"], totalColumn: "sum", totalsPosition: "end" }));
+    assert.deepEqual(fechado.rows["Receita"], [300, 10, 20, 330]);
+    assert.deepEqual(table(run(m, { groupYears: true, visiblePeriods: jf, monthGrouping: "last", totalColumn: "none" })).rows["Receita"], [200]);
+    // Sem filtro de mês: ano inteiro, como antes.
+    assert.deepEqual(table(run(m, { groupYears: true, visiblePeriods: null, totalColumn: "none" })).rows["Receita"], [600, 60]);
+    // Linha com regra "primeiro mês" respeita o filtro.
+    const pri = run(m, { groupYears: true, visiblePeriods: ["2026 › fevereiro", "2026 › março"], totalColumn: "none" }, { rows: { a: { kind: "calculated", label: "Ini", formula: "[Receita]", style: { preset: "normal", totalMode: "first" } } }, order: ["n:Receita", "a"] });
+    assert.deepEqual(table(pri).rows["Ini"], [200]);
+});
+
+// ---- 4.0: projeção, cenários, Total da Matriz, alertas e leituras ----
+const ins = require(path.join(process.env.TEST_BUILD, "engine", "insights.js"));
+const { normalizeSpec } = require(path.join(process.env.TEST_BUILD, "engine", "specStore.js"));
+const dre = () => {
+    const b = { rec: (y, m) => (y === 2026 ? 1000 : 800) + m * 10, cus: (y, m) => -((y === 2026 ? 400 : 380) + m * 5), des: () => -100 };
+    return [["Receita Líquida", b.rec], ["Custos", b.cus], ["(=) Lucro Bruto", (y, m) => b.rec(y, m) + b.cus(y, m)], ["Despesas", b.des], ["(=) EBITDA", (y, m) => b.rec(y, m) + b.cus(y, m) - 100]];
+};
+const parcial = { years: [2026, 2025], monthsOf: y => (y === 2026 ? MES.slice(0, 9) : MES), rows: dre() };
+const snap = (m, keys, spec = {}) => ins.snapshotOf(run(m, { visiblePeriods: keys, totalColumn: "sum", totalsPosition: "end" }, spec));
+const k = (y, ...ms) => ms.map(i => `${y} › ${MES[i]}`);
+
+test("Projeção: completa até dezembro por média, ano anterior e orçado; realizado não muda", () => {
+    const m = build(parcial);
+    const med = run(m, { projection: "avg3", totalColumn: "none" });
+    const t = table(med);
+    const col = n => med.columns.findIndex(c => c.path.join("/") === `2026/${n}`);
+    assert.equal(t.rows["Receita Líquida"][col("dezembro")], 1070); // média de 1060, 1070, 1080
+    assert.equal(t.rows["(=) EBITDA"][col("outubro")], 1070 - 435 - 100);
+    assert.equal(t.rows["Receita Líquida"][col("setembro")], 1080);
+    assert.equal(med.columns[col("outubro")].headerNote, "proj.");
+    assert.equal(med.columns.filter(c => c.projected).length, 3);
+    const ant = run(m, { projection: "lastYear", totalColumn: "none" });
+    assert.equal(table(ant).rows["Receita Líquida"][ant.columns.findIndex(c => c.path.join("/") === "2026/dezembro")], 910);
+    // O ano agrupado soma realizado + projetado e avisa no cabeçalho.
+    const ano = run(m, { projection: "avg3", groupYears: true, visiblePeriods: null, totalColumn: "none" });
+    assert.equal(table(ano).rows["Receita Líquida"][0], 9 * 1000 + 360 + 3 * 1070);
+    assert.match(ano.columns[0].headerNote, /proj/);
+    // Orçado já tem os meses futuros nas colunas: o realizado vazio recebe o orçado.
+    const pl = build({ years: [2026], measures: [{ n: "Real" }, { n: "Orçado" }], months: 12, rows: [["Receita Líquida", (y, mm, me) => (me ? 50 + mm : mm < 2 ? 10 : null)]] });
+    const r = run(pl, { projection: "plan", scenarios: { ac: "Real", pl: "Orçado", showAbs: false, showPct: false }, totalColumn: "none" });
+    const real = r.columns.map((c, i) => [c, r.rows[0].cells[i].raw]).filter(([c]) => c.valueSourceIndex === 0).map(x => x[1]);
+    assert.deepEqual(real, [10, 10, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61]);
+    // Ano fechado: nada a projetar.
+    assert.equal(run(build({ ...parcial, monthsOf: () => MES }), { projection: "avg3" }).columns.filter(c => c.projected).length, 0);
+});
+
+test("Projeção: saldo inicial e acumulado seguem a conta, não a média", () => {
+    const mov = m => 100 + m;
+    const fim = m => { let s = 500; for (let i = 0; i <= m; i++) s += mov(i); return s; };
+    const m = build({ years: [2026], months: 6, rows: [["Saldo Inicial", (y, i) => (i ? fim(i - 1) : 500)], ["Movimento", (y, i) => mov(i)], ["Saldo Final", (y, i) => fim(i)]] });
+    const r = run(m, { projection: "avg3", totalColumn: "none" });
+    const t = table(r).rows;
+    if ((r.totalizers ?? []).some(x => x.kind === "lag")) for (let i = 6; i < 12; i++) assert.equal(t["Saldo Inicial"][i], t["Saldo Final"][i - 1]);
+});
+
+test("Cenários: Base vale em todos; o cenário entra por cima e só nele; a gravação guarda a marca", () => {
+    const m = build({ years: [2026], months: 2, rows: dre() });
+    const col = "d:2026 › janeiro";
+    const id = run(m).columns[0].id;
+    const spec = { adjustments: [
+        { id: "a", rowId: "n:Despesas", columnId: id, kind: "add", value: -50 },
+        { id: "b", rowId: "n:Receita Líquida", columnId: id, kind: "add", value: 200, scenario: "opt" },
+        { id: "c", rowId: "n:Receita Líquida", columnId: id, kind: "add", value: -300, scenario: "pes" }] };
+    const v = (sim, r) => table(run(m, { simulation: sim }, spec)).rows[r][0];
+    assert.equal(col.slice(0, 2), id.slice(0, 2));
+    assert.deepEqual([v(undefined, "Receita Líquida"), v("opt", "Receita Líquida"), v("pes", "Receita Líquida")], [1000, 1200, 700]);
+    assert.deepEqual([v(undefined, "Despesas"), v("opt", "Despesas")], [-150, -150]);
+    assert.equal(v("opt", "(=) EBITDA") - v(undefined, "(=) EBITDA"), 200);
+    const s = normalizeSpec({ ...spec, alerts: [{ id: "x", rowId: "n:Despesas", op: "gt", value: 5 }, { rowId: "n:X", op: "zzz", value: 1 }] }).spec;
+    assert.deepEqual(s.adjustments.map(a => a.scenario), [undefined, "opt", "pes"]);
+    assert.equal(s.alerts.length, 1);
+});
+
+test("Matriz: a linha Total não soma as linhas (=); com a opção desligada, soma tudo", () => {
+    const m = build({ years: [2026], months: 1, rows: dre() });
+    const tot = o => { const r = run(m, { mode: "matrix", showGrandTotal: true, ...o }); return r.rows.find(x => x.id === mpTotal).cells[0].raw; };
+    const mpTotal = require(path.join(process.env.TEST_BUILD, "engine", "matrixProcessor.js")).TOTAL_ROW_ID;
+    assert.equal(tot({}), 1000 - 400 - 100);
+    assert.equal(tot({ totalSkipsTotals: false }), 500 + 600 + 500);
+    // Só linhas (=): soma elas mesmas.
+    const so = build({ years: [2026], months: 1, rows: [["(=) A", () => 5], ["(=) B", () => 7]] });
+    assert.equal(run(so, { mode: "matrix", showGrandTotal: true }).rows.find(x => x.id === mpTotal).cells[0].raw, 12);
+});
+
+test("Cascata fecha com os totais; diferença sem explicação vira Outros", () => {
+    const m = build(parcial);
+    const base = run(m, { totalColumn: "none" });
+    const s = snap(m, k(2026, 0, 1, 2));
+    const st = ins.buildWaterfall(base.rows, s, base.totalizers ?? [], normalizeSpec({}).spec);
+    assert.deepEqual(st.map(x => x.kind), ["delta", "delta", "total", "delta", "total"]);
+    st.forEach((x, i) => { if (i && x.kind === "delta") assert.equal(x.from, st[i - 1].to); });
+    assert.equal(st[4].to, s.get("n:(=) EBITDA"));
+    s.set("n:Custos", s.get("n:Custos") + 90);
+    const o = ins.buildWaterfall(base.rows, s, base.totalizers ?? [], normalizeSpec({}).spec);
+    assert.equal(o.find(x => x.kind === "other").value, -90);
+});
+
+test("Ponte: parte de um período, chega no outro e a soma das barras é a diferença", () => {
+    const m = build(parcial);
+    const base = run(m, { totalColumn: "none" });
+    const [a, b] = [snap(m, k(2025, 0, 1)), snap(m, k(2026, 0, 1))];
+    const st = ins.buildBridge(base.rows, a, b, "n:(=) EBITDA", base.totalizers ?? [], normalizeSpec({}).spec, ["2025", "2026"]);
+    assert.equal(st[0].value + st.slice(1, -1).reduce((x, y) => x + y.value, 0), st[st.length - 1].value);
+    assert.equal(st.find(x => x.label === "Receita Líquida").value, 400);
+    assert.ok(!st.some(x => x.kind === "other") && !st.some(x => x.label === "(=) Lucro Bruto"));
+    const cmp = ins.compareRows(base.rows, b, a, base.totalizers ?? []);
+    const cus = cmp.find(x => x.row.label === "Custos");
+    assert.equal(cus.diff, -40); assert.equal(cus.good, false);
+    const top = ins.topChanges(cmp, 1, base.totalizers ?? []);
+    assert.deepEqual([top.top[0].row.label, top.rest, top.restCount], ["Receita Líquida", -40, 1]);
+});
+
+test("Período de comparação: ano anterior, período anterior e meses que faltam", () => {
+    const ps = run(build(parcial)).periods;
+    assert.deepEqual(ins.referenceKeys("py", ps, k(2026, 0, 1)).keys, k(2025, 0, 1));
+    assert.deepEqual(ins.referenceKeys("prev", ps, k(2026, 0, 1)).keys, k(2025, 10, 11));
+    assert.deepEqual(ins.referenceKeys("py", ps, k(2025, 0)), { keys: [], missing: 1 });
+    assert.equal(ins.describeKeys(ps, k(2026, 0, 1, 2)), "jan a mar/2026");
+    assert.equal(ins.describeKeys(ps, k(2025, ...MES.keys())), "2025");
+});
+
+test("Contas: busca sem acento abre o grupo, zeradas e pequenas saem, totais ficam", () => {
+    const m = build({ years: [2026], months: 1, rows: [["Receita Líquida", () => 1000], ["Doações", () => 0], ["Cópias", () => -4], ["(=) Resultado", () => 996], ["(=) Zerado", () => 0]] });
+    const r = run(m, { totalColumn: "none" });
+    const nomes = f => ins.filterAccounts(r.rows, { search: "", hideZeros: false, min: 0, ...f }, r.totalizers ?? []).map(x => x.label);
+    assert.deepEqual(nomes({ search: "copia" }), ["Cópias"]);
+    assert.deepEqual(nomes({ hideZeros: true }), ["Receita Líquida", "Cópias", "(=) Resultado", "(=) Zerado"]);
+    assert.deepEqual(nomes({ min: 5 }), ["Receita Líquida", "(=) Resultado", "(=) Zerado"]);
+    assert.equal(nomes({}).length, 5);
+});
+
+test("Alertas: valor, peso na receita e mudança contra o mês anterior", () => {
+    const m = build({ years: [2026], months: 3, rows: [["Receita Líquida", (y, i) => [100, 100, 200][i]], ["Pessoal", (y, i) => [-30, -60, -60][i]]] });
+    const r = run(m, { totalColumn: "none" });
+    const ev = (op, value) => ins.evaluateAlerts(normalizeSpec({ alerts: [{ id: "a", rowId: "n:Pessoal", op, value }] }).spec, r).map(h => h.columnId);
+    const c = r.columns.map(x => x.id);
+    assert.deepEqual(ev("lt", -50), [c[1], c[2]]);
+    assert.deepEqual(ev("avgt", 40), [c[1]]);
+    assert.deepEqual(ev("var", 50), [c[1]]);
+    assert.deepEqual(ev("gt", 0), []);
+});
+
+test("Cartões e resumo: escolhe receita e totais, ou as contas pedidas", () => {
+    const m = build(parcial);
+    const r = run(m, { totalColumn: "none" });
+    const tots = r.totalizers ?? [];
+    assert.deepEqual(ins.pickCards(r.rows, "", tots, ins.revenueRow(r)).map(x => x.label), ["Receita Líquida", "(=) Lucro Bruto", "(=) EBITDA"]);
+    assert.deepEqual(ins.pickCards(r.rows, "ebitda; custos", tots).map(x => x.label), ["(=) EBITDA", "Custos"]);
+    const list = ins.compareRows(r.rows, snap(m, k(2026, 0)), snap(m, k(2025, 0)), tots);
+    const txt = ins.summaryText({ cards: ins.pickCards(r.rows, "", tots, ins.revenueRow(r)), list, tots, cur: "jan/2026", ref: "jan/2025", revenue: ins.revenueRow(r), fmt: n => String(n), alerts: [] });
+    assert.match(txt, /Receita Líquida: 1000, alta de 200 \(25,0%\)/);
+    assert.match(txt, /EBITDA: 500, alta de 180 \(56,3%\)\. Equivale a 50,0% de Receita Líquida \(antes, 40,0%\)/);
+    assert.match(txt, /pesou contra:\n- Custos: 20/);
+    assert.ok(!/undefined|NaN/.test(txt));
 });

@@ -17,7 +17,8 @@ export function exportFromModel(model: ProcessedModel, title: string): ExportTab
         columns: [
             { header: [plainText(first)], kind: "text" },
             ...model.columns.map(c => ({
-                header: c.path.map((p, i) => plainText(formatMonthLabel(p, model.monthLabel, c.path[i - 1]))),
+                // Projetado sai marcado também no Excel e no PDF: fora do visual não há itálico nem aviso.
+                header: c.path.map((p, i) => `${plainText(formatMonthLabel(p, model.monthLabel, c.path[i - 1]))}${c.projected && i === c.path.length - 1 ? (c.headerNote && c.headerNote !== "proj." ? ` (${c.headerNote})` : " (proj.)") : ""}`),
                 kind: isPercentColumn(c) ? ("percent" as const) : ("number" as const),
                 decimals: Math.max(0, Math.min(2, c.measureFormat?.decimals ?? 0))
             }))

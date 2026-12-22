@@ -63,7 +63,9 @@ export function buildBalanceLayout(
     const dataCols = model.columns.filter(c => c.kind === "data" && !c.derived && !c.isSubtotal);
     const firstMeasure = dataCols[0]?.valueSourceIndex;
     const sameMeasure = dataCols.filter(c => c.valueSourceIndex === firstMeasure);
-    const column = sameMeasure[sameMeasure.length - 1];
+    // O período mais recente pela data: na tela os anos podem estar do mais novo para o mais antigo.
+    const when = new Map(periods.map(p => [p.key, p.year === undefined ? -1 : p.year * 12 + (p.month ?? 11)]));
+    const column = sameMeasure.reduce<ColumnModel | undefined>((best, c) => (!best || (when.get(c.periodKey ?? "") ?? -1) >= (when.get(best.periodKey ?? "") ?? -1) ? c : best), undefined);
     const columnIndex = column ? model.columns.indexOf(column) : -1;
 
     const period = column ? periods.find(p => p.key === column.periodKey) : undefined;

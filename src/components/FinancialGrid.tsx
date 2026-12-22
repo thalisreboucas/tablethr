@@ -15,6 +15,8 @@ export interface FinancialGridProps {
     /** Clique no ano do cabeçalho: abre/fecha os meses daquele ano. */
     onYearToggle?: (year: number) => void;
     model: ProcessedModel;
+    /** Células que bateram numa regra de alerta ("linha|coluna" → regra). */
+    alertCells?: Map<string, string>;
     spec: FinancialSpec;
     collapsed: Set<string>;
     onToggle: (rowId: string) => void;
@@ -111,12 +113,16 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
     const [dragId, setDragId] = React.useState<string | null>(null);
     const [dropId, setDropId] = React.useState<string | null>(null);
     const [viewport, setViewport] = React.useState(600);
+    const [viewW, setViewW] = React.useState(0);
     const headerHeight = model.headerRows.length * (headerRowHeight + 2);
 
     React.useLayoutEffect(() => {
         const el = scrollRef.current;
         if (!el) return undefined;
-        const update = (): void => setViewport(el.clientHeight || 600);
+        const update = (): void => {
+            setViewport(el.clientHeight || 600);
+            setViewW(el.clientWidth);
+        };
         update();
         const ro = new ResizeObserver(update);
         ro.observe(el);
@@ -265,6 +271,9 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
         if (col.derived?.type === "total") classes.push("fs-col-total");
         if (cell.adjusted) classes.push("fs-adjusted");
         if (cell.note) classes.push("fs-has-note");
+        const alert = props.alertCells?.get(`${row.id}|${col.id}`);
+        if (alert) classes.push("fs-alert");
+        if (col.projected) classes.push("fs-projected");
         if (props.activeCell && props.activeCell.rowId === row.id && props.activeCell.colId === col.id) classes.push("fs-cell-active");
         if (props.selectedCellKeys?.has(`${row.id}|${col.id}`)) classes.push("fs-cell-multi");
         if (col.derived?.type === "av" || col.derived?.type === "ah" || col.derived?.type === "yoy") classes.push("fs-col-analysis");
@@ -317,6 +326,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                 onMouseLeave={() => props.onCellLeave?.()}
                 title={
                     [
+                        alert ? `Alerta: ${alert}` : "",
                         cell.note ? `Obs.: ${cell.note}` : "",
                         cell.adjusted
                             ? `Valor ajustado (provisão/modificação). Original: ${cell.original === null || cell.original === undefined ? "—" : cell.original.toLocaleString("pt-BR")}`
@@ -403,6 +413,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
         const st = row.style;
         const classes = ["fs-row", `fs-preset-${st.preset}`, `fs-kind-${row.kind}`];
         if (row.hasChildren && st.preset === "normal") classes.push("fs-has-children");
+        if (row.hasChildren && !collapsed.has(row.id)) classes.push("fs-open-branch");
         if (st.bold) classes.push("fs-row-bold");
         if (st.borderTop) classes.push(`fs-bt-${st.borderTop}`);
         if (st.borderBottom) classes.push(`fs-bb-${st.borderBottom}`);
@@ -580,7 +591,29 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
 
     // Larguras das colunas (também somadas para a largura da tabela: com "max-content" o
     // conteúdo do cabeçalho alargava a coluna e não deixava estreitar).
-    const labelColW = (liveW.__label ?? props.widths?.__label ?? theme.labelWidth ?? LABEL_WIDTH) as number;
+    /** AV / AH / YoY: largura que cabe o maior percentual da coluna ("▼ -104,8%" não pode sair cortado). */
+    const analysisNeed = React.useMemo(() => {
+        const need = new Map<string, number>();
+        model.columns.forEach((c, i) => {
+            if (c.derived?.type !== "av" && c.derived?.type !== "ah" && c.derived?.type !== "yoy") return;
+            const chars = model.rows.reduce((a, r) => Math.max(a, r.cells[i]?.text.length ?? 0), 0);
+            need.set(c.id, Math.min(130, Math.ceil(chars * (theme.fontSize ?? 12) * 0.56 + 20)));
+        });
+        return need;
+    }, [model, theme.fontSize]);
+    /**
+     * Coluna de contas sem largura escolhida: do tamanho do maior nome (contando as contas fechadas,
+     * para não pular ao abrir) e nunca mais de 45% do visual, para sobrar espaço para os números.
+     */
+    const autoLabelW = React.useMemo(() => {
+        const px = (theme.fontSize ?? 12) * 0.56;
+        const need = model.rows.reduce((a, r) => Math.max(a, r.label.length * px * (r.style.bold ? 1.07 : 1) + 44 + (r.style.indent ?? 0) * 16 + (r.style.indentPx ?? 0)), 0);
+        const head = (model.rowLevelNames.join(" / ").length || 5) * px + 44;
+        const max = viewW > 0 ? Math.max(130, viewW * 0.45) : 420;
+        return Math.round(Math.min(Math.max(170, need, Math.min(head, 280)), 420, max));
+    }, [model.rows, model.rowLevelNames, theme.fontSize, viewW]);
+    const labelFree = !studio && (theme.labelWidth ?? LABEL_WIDTH) === LABEL_WIDTH;
+    const labelColW = (liveW.__label ?? props.widths?.__label ?? (labelFree ? autoLabelW : theme.labelWidth ?? LABEL_WIDTH)) as number;
     const colBase = (theme.columnWidth ?? DEFAULT_COL_WIDTH) as number;
     const colW = (c: ColumnModel): number =>
         (liveW[c.id] ??
@@ -589,7 +622,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
             props.widths?.__all ??
             c.style.width ??
             (c.derived?.type === "av" || c.derived?.type === "ah" || c.derived?.type === "yoy"
-                ? Math.round(colBase * 0.62)
+                ? Math.max(Math.round(colBase * 0.62), analysisNeed.get(c.id) ?? 0)
                 : c.kind === "data" && (model.stackedCount ?? 0) > 1
                   ? Math.max(colBase, 70 + (model.stackedCount ?? 0) * 62)
                   : colBase)) as number;
@@ -647,7 +680,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
             ]
                 .filter(Boolean)
                 .join(" ")}
-            style={cssVars}
+            style={{ ...cssVars, ["--fs-label-w" as string]: `${labelColW}px` }}
             ref={scrollRef}
             onScroll={e => setScrollTop((e.target as HTMLDivElement).scrollTop)}
             onClick={e => {
@@ -684,11 +717,14 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                 const col = h.columnId ? model.columns.find(c => c.id === h.columnId) : undefined;
                                 const cls = ["fs-head"];
                                 if (h.colSpan > 1) cls.push("fs-super");
+                                // Ano: o nome acompanha a rolagem, para saber sempre de que ano são os meses.
+                                if (li === 0 && h.colSpan > 2) cls.push("fs-super-stick");
                                 if (col) cls.push("fs-num");
                                 if (col?.kind === "calculated") cls.push("fs-head-calc");
                                 const drillable = !!props.drillableHeaders && col?.kind === "data" && !col.derived && !!(col.matrixNodes?.length || col.matrixNode);
                                 if (drillable) cls.push("fs-head-drill");
                                 if (col && referencedColumnIds?.has(col.id)) cls.push("fs-col-ref");
+                                if (col?.projected) cls.push("fs-projected");
                                 if (col?.scenario) cls.push(`fs-sc-${col.scenario}`);
                                 if (col?.derived && ["dpl", "dplp", "dpy", "dpyp"].includes(col.derived.type)) cls.push("fs-sc-delta");
                                 const yearNum = li === 0 && props.onYearToggle && /^\d{4}$/.test(h.label) && model.yearGroup ? Number(h.label) : null;
@@ -720,7 +756,7 @@ export const FinancialGrid: React.FC<FinancialGridProps> = props => {
                                             {yearNum !== null ? <span className="fs-year-caret" title={yearClosed ? "Abrir os meses deste ano" : "Fechar os meses deste ano"}>{yearClosed ? "▸ " : "▾ "}</span> : null}
                                             {h.label}
                                         </span>
-                                        {col?.headerNote ? <small className="fs-head-note" title="Ano incompleto: meses que chegaram">{col.headerNote}</small> : null}
+                                        {col?.headerNote ? <small className="fs-head-note" title={col.projected ? "Valor projetado, não é realizado" : "Ano incompleto: meses que chegaram"}>{col.headerNote}</small> : null}
                                         {drillable ? <span className="fs-head-drill-mark" aria-hidden="true">↓</span> : null}
                                         {props.headerMenus && col ? (
                                             <span className={`fs-head-menu${props.headerMarks?.[col.id] ? " on" : ""}`}>

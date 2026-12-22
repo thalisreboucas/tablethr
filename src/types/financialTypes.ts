@@ -264,6 +264,8 @@ export interface ProcessOptions {
     /** Com os níveis pelo código: mostra o nome sem o código ("Ativo Circulante" em vez de "1.01 - Ativo Circulante"). */
     hideCodes?: boolean;
     showGrandTotal?: boolean;
+    /** Linhas de total "(=)" sem estilo escolhido aparecem como Subtotal (negrito e linha em cima). */
+    highlightTotals?: boolean;
     showColumnSubtotals?: boolean;
     totalColumn?: TotalColumnMode;
     /** Coluna Média (média dos períodos visíveis), independente da coluna Total. */
@@ -287,6 +289,12 @@ export interface ProcessOptions {
     visiblePeriods?: string[] | null;
     /** Aplica provisões/modificações manuais (false = ver sem ajustes). */
     applyAdjustments?: boolean;
+    /** Cenário de simulação aplicado por cima da Base. */
+    simulation?: SimulationId;
+    /** Completa os meses que faltam até dezembro. */
+    projection?: ProjectionMode;
+    /** Matriz: a linha Total não soma as linhas "(=)", que já são somas de outras. */
+    totalSkipsTotals?: boolean;
     /** Agrupa colunas de Data em Ano › Mês: soma (DRE/DFC) ou último valor (Balanço). */
     monthGrouping?: "sum" | "last" | null;
     /** Exibe os anos do mais recente para o mais antigo. */
@@ -410,6 +418,8 @@ export interface FinancialSpec {
     startCollapsed?: boolean;
     /** Provisões e valores modificados manualmente (marcados com *). */
     adjustments: Adjustment[];
+    /** Alertas por regra: a célula que bate na regra fica marcada. */
+    alerts?: AlertRule[];
     /** Observações em células de valor (aparecem ao passar o mouse). */
     notes: CellNote[];
     /** Cores pintadas em células específicas. */
@@ -449,6 +459,26 @@ export interface Adjustment {
     kind: AdjustmentKind;
     value: number;
     note?: string;
+    /** Cenário da simulação (ausente = Base, vale em todos). */
+    scenario?: SimulationId;
+}
+
+/** Cenários de simulação: cada um soma os próprios ajustes por cima dos da Base. */
+export type SimulationId = "opt" | "pes";
+export const SIMULATIONS: { id: SimulationId; label: string }[] = [
+    { id: "opt", label: "Otimista" },
+    { id: "pes", label: "Pessimista" }
+];
+
+/** Projeção até dezembro: orçado, mesmo mês do ano anterior ou média dos últimos meses. */
+export type ProjectionMode = "plan" | "lastYear" | "avg3" | "avg6" | "avg12";
+
+/** lt/gt: valor abaixo/acima · avlt/avgt: peso sobre a receita (%) · var: mudança contra o mês anterior (%). */
+export interface AlertRule {
+    id: string;
+    rowId: string;
+    op: "lt" | "gt" | "avlt" | "avgt" | "var";
+    value: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +543,8 @@ export interface ColumnModel {
     monthCount?: number;
     /** Nota curta no cabeçalho (ex.: "jan–nov" num ano incompleto). */
     headerNote?: string;
+    /** Mês projetado (não é realizado). */
+    projected?: boolean;
     /** Nó da coluna no Power BI (drill-through por célula). */
     matrixNode?: powerbi.DataViewMatrixNode;
     /** Ano › Mês completos (drill-through por célula). */
@@ -584,6 +616,8 @@ export interface ProcessedModel {
     rowSubtotalsMissing?: boolean;
     /** Períodos disponíveis para o seletor (ordem das colunas). */
     periods: PeriodInfo[];
+    /** Com colunas por ano: os meses que o filtro oferece (ausente = os mesmos de periods). */
+    filterPeriods?: PeriodInfo[];
     /** Agrupar colunas por Ano: "available" = há meses para agrupar; "grouped" = agrupado agora. */
     yearGroup?: "available" | "grouped";
     /** Anos fechados nas colunas (os demais por mês). */
@@ -595,7 +629,9 @@ export interface ProcessedModel {
     /** Existem provisões / valores modificados. */
     hasAdjustments?: boolean;
     /** Linha usada como 100% da AV (fallback: pediu Líquida e não achou, usou a Bruta). */
-    avBase?: { label: string; basis: "net" | "gross" | "custom"; fallback?: boolean };
+    avBase?: { id: string; label: string; basis: "net" | "gross" | "custom"; fallback?: boolean };
+    /** Destacar as linhas de total "(=)" (a Matriz usa pelo nome). */
+    highlightTotals?: boolean;
     /** Totalizadores "(=)" descobertos pelos números (recebem os ajustes). */
     totalizers?: { id: string; kind: "sum" | "running" | "lag"; sources: string[]; signs?: number[]; manual?: boolean }[];
     /** Quantas análises aparecem abaixo do valor (para alargar a coluna). */

@@ -95,9 +95,12 @@ add("E11", "Tamanho", "DFC: medida Saldo e nomes longos sem sobreposição", {
   width: 439,
   height: 486
 }, ["F"], async p => {
-  const expand = p.getByRole("button", { name: /Expandir/ }).first();
-  if (!(await expand.count())) throw new Error("Botão Expandir não encontrado.");
-  await expand.click();
+  // Abre todos os níveis pelas setinhas (no visual estreito o botão Expandir fica dentro de "Opções").
+  for (let i = 0; i < 40; i++) {
+    const seta = p.locator('.fs-tree-toggle[aria-label="Expandir"]').first();
+    if (!(await seta.count())) break;
+    await seta.click();
+  }
   await p.waitForTimeout(100);
   const check = await p.locator("tbody tr.fs-row").evaluateAll(rows => rows.map(row => {
     const label = row.querySelector(".fs-label-text");
@@ -154,7 +157,7 @@ for (const s of SC) for (const mode of s.modes) {
     const horiz = [...root.querySelectorAll(".fs-grid, .mx-scroll")].some(e => e.scrollWidth > e.clientWidth + 2);
     return { bad, injected, fora, rows, cortados, ths: ths2, empty, horiz };
   });
-  const log = await p.evaluate(() => window.__log.filter(l => l[0] !== "persist"));
+  const log = await p.evaluate(() => window.__log.filter(l => !["persist", "outlines", "subSelect"].includes(l[0])));
   log.forEach(l => errs.push(l.join(": ")));
   const file = `${s.id}_${mode}.png`;
   await p.locator("#visual").screenshot({ path: path.join(OUT, file) });

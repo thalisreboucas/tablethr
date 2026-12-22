@@ -15,6 +15,10 @@ export interface Scenario {
     width?: number;
     height?: number;
     viewMode?: number;
+    ignorePersist?: boolean;
+    /** Tabela das colunas (para o filtro da página) e se elas são Data. */
+    colTable?: string;
+    dateColumns?: boolean;
 }
 
 const revive = (v: any): any => (v && typeof v === "object" && "date" in v ? new Date(v.date) : v);
@@ -84,7 +88,7 @@ function build(sc: Scenario) {
         };
         colRoot.children.forEach((c: any) => fin(c, 0));
     }
-    const colLevels = [...sc.colLevels.map(n => ({ sources: [{ displayName: n, roles: { columns: true } }] })), ...(nm > 1 || !sc.cols.length ? [{ sources: sc.measures.map((m, k) => ({ displayName: m.name, queryName: "m" + k, isMeasure: true })) }] : [])];
+    const colLevels = [...sc.colLevels.map(n => ({ sources: [{ displayName: n, roles: { columns: true }, ...(sc.colTable ? { queryName: `${sc.colTable}.${n}`, type: { dateTime: !!sc.dateColumns } } : {}) }] })), ...(nm > 1 || !sc.cols.length ? [{ sources: sc.measures.map((m, k) => ({ displayName: m.name, queryName: "m" + k, isMeasure: true })) }] : [])];
     return {
         metadata: { columns: [], objects: sc.objects ?? {}, dataRoles: { drillableRoles: { rows: [1], columns: [1] } } },
         matrix: {
@@ -96,6 +100,7 @@ function build(sc: Scenario) {
 }
 
 W.__log = [];
+W.__filters = [];
 W.__run = (sc: Scenario) => {
     const el = document.getElementById("visual")!;
     const width = sc.width ?? 1400;
@@ -107,7 +112,7 @@ W.__run = (sc: Scenario) => {
     let visual: any;
     let extraOpts: any = {};
     const update = () => {
-        const dv = build({ ...sc, objects });
+        const dv = build({ ...sc, objects: JSON.parse(JSON.stringify(objects)) });
         visual.update({ dataViews: [dv], viewport: { width, height }, viewMode: sc.viewMode ?? 1, editMode: 0, type: 62, ...extraOpts });
     };
     // Modo de formatação (on-object): W.__update({ formatMode: true, subSelections: [...] })
@@ -119,9 +124,11 @@ W.__run = (sc: Scenario) => {
         eventService: { renderingStarted() {}, renderingFinished() {}, renderingFailed(_o: any, r: any) { W.__log.push(["renderingFailed", String(r)]); } },
         createSelectionManager: () => ({ select: () => Promise.resolve([]), clear: () => Promise.resolve(), registerOnSelectCallback() {}, showContextMenu: () => Promise.resolve() }),
         createSelectionIdBuilder: sid,
-        tooltipService: { enabled: () => true, show() {}, hide() {}, move() {} },
+        tooltipService: { enabled: () => true, show(o: any) { W.__tip = o.dataItems; }, hide() {}, move() {} },
         persistProperties: (p: any) => {
-            W.__log.push(["persist"]);
+            W.__log.push(["persist", JSON.stringify(p).slice(0, 300)]);
+            // Leitor num ambiente que não guarda nada: o Power BI ignora a gravação.
+            if (sc.ignorePersist) return;
             for (const m of p.merge ?? []) objects[m.objectName] = { ...(objects[m.objectName] ?? {}), ...m.properties };
             setTimeout(update, 0);
         },
@@ -130,11 +137,34 @@ W.__run = (sc: Scenario) => {
             subSelect: (x: any) => W.__log.push(["subSelect", x.customVisualObjects?.[0]?.objectName]),
             updateRegionOutlines: (o: any[]) => W.__log.push(["outlines", o.map(x => x.id + ":" + x.visibility).join(",")])
         },
+        applyJsonFilter: (f: any, _o: string, _p: string, action: number) => W.__filters.push({ f, action }),
         drill() {}, fetchMoreData: () => false, colorPalette: { getColor: () => ({ value: "#000" }) }, locale: "pt-BR"
     };
     visual = new Visual({ element: el, host } as any);
     update();
     W.__objects = () => objects;
     W.__visual = visual;
+    // Trocar de página e voltar: o Power BI destrói o visual e cria outro com os objetos gravados.
+    W.__reopen = (patch?: any) => {
+        visual.destroy();
+        el.innerHTML = "";
+        Object.assign(sc, patch ?? {});
+        visual = new Visual({ element: el, host } as any);
+        W.__visual = visual;
+        update();
+    };
+    // Indicador ou desfazer: o relatório chega com outros objetos gravados.
+    W.__setObjects = (o: any) => {
+        objects = o;
+        update();
+    };
+    W.__refresh = () => update();
+    // Filtro da página: mesmos campos, outras linhas ou colunas.
+    W.__data = (patch: any) => {
+        Object.assign(sc, patch);
+        update();
+    };
+    // Update sem dados (redimensionar), como o Power BI às vezes manda.
+    W.__resizeNoData = () => visual.update({ dataViews: [], viewport: { width, height }, viewMode: sc.viewMode ?? 1, editMode: 0, type: 4 });
 };
 window.addEventListener("error", e => W.__log.push(["error", e.message]));

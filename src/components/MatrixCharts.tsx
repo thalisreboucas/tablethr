@@ -41,6 +41,8 @@ export interface MatrixChartsProps {
     defaultBy?: TCol;
     trendSeries: { name: string; cols: TCol[] }[];
     format: (c: TCol, n: number) => string;
+    /** Tira as linhas "(=)" das somas (período, total e KPI). */
+    withoutSums: (rows: TRow[]) => TRow[];
     isPct: (c?: TCol) => boolean;
     locale: string;
     pick: { colId: string; value: string } | null;
@@ -74,14 +76,21 @@ function pointsOf(def: MatrixChartDef, p: MatrixChartsProps): { points: Point[];
     if (def.byId === PERIOD_BY) {
         const series = p.trendSeries.find(s => s.cols.some(c => c.id === valueCol?.id)) ?? p.trendSeries[0];
         if (!series) return { points: [], valueCol };
-        return {
-            valueCol: series.cols[0],
-            points: series.cols.map(c => ({ label: c.group ? `${c.label}` : c.label, value: p.rows.reduce((a, r) => a + (r.values[c.id]?.num ?? 0), 0) }))
+        // Mais de um ano na tela: "jan/26" (senão "Janeiro" aparece duas vezes, sem dizer de que ano).
+        const years = new Set(series.cols.map(c => c.group ?? ""));
+        const name = (c: TCol): string => (years.size > 1 && c.group ? `${c.label.length > 4 ? c.label.slice(0, 3).toLowerCase() : c.label}/${/^\d{4}$/.test(c.group.trim()) ? c.group.trim().slice(2) : c.group}` : c.label);
+        const pctSeries = p.isPct(series.cols[0]);
+        const valueAt = (c: TCol): number => {
+            const xs = p.withoutSums(p.rows).map(r => r.values[c.id]?.num).filter((n): n is number => typeof n === "number");
+            const sum = xs.reduce((a, b) => a + b, 0);
+            // Percentual não soma: média das linhas, como nos gráficos por conta.
+            return pctSeries && xs.length ? sum / xs.length : sum;
         };
+        return { valueCol: series.cols[0], points: series.cols.map(c => ({ label: name(c), value: valueAt(c) })) };
     }
     if (!valueCol) return { points: [] };
     const by = p.dimCols.find(c => c.id === def.byId) ?? p.defaultBy;
-    if (!by) return { points: [{ label: "Total", value: p.rows.reduce((a, r) => a + (r.values[valueCol.id]?.num ?? 0), 0) }], valueCol };
+    if (!by) return { points: [{ label: "Total", value: p.withoutSums(p.rows).reduce((a, r) => a + (r.values[valueCol.id]?.num ?? 0), 0) }], valueCol };
     const avg = p.isPct(valueCol);
     const m = new Map<string, { s: number; n: number }>();
     p.rows.forEach(r => {
@@ -448,7 +457,7 @@ const CardsView: React.FC<{ def: MatrixChartDef; p: MatrixChartsProps; fmt: (n: 
             </div>
         );
     };
-    if (def.type === "kpi" || !by) return <div className="mxc-kgrid mxc-kgrid-1">{card(def.title || "Total", srcRows, "total", false)}</div>;
+    if (def.type === "kpi" || !by) return <div className="mxc-kgrid mxc-kgrid-1">{card(def.title || "Total", p.withoutSums(srcRows), "total", false)}</div>;
     // Um cartão por item (Top N pelo valor atual).
     const groups = new Map<string, TRow[]>();
     srcRows.forEach(r => {
