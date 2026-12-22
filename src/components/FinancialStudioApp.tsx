@@ -24,11 +24,14 @@ import {
     TotalsPatch,
     TotalsPosition,
     AverageBase,
-    ShowAs, SettingCard, SettingKind } from "../types/financialTypes";
-import { cloneSpec, serializeSpec } from "../engine/specStore";
+    ShowAs,
+    ProjectionMode,
+    SIMULATIONS,
+    SimulationId, SettingCard, SettingKind } from "../types/financialTypes";
+import { cloneSpec, specKey } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
 import { StudioEditor } from "./StudioEditor";
-import { DEFAULT_PERIOD_UI, PeriodFilter, PeriodSelection, PeriodUi, defaultSelection, describeSelection, hasDatePeriods, visibleKeys } from "./PeriodPicker";
+import { DEFAULT_PERIOD_UI, PeriodFilter, PeriodSelection, PeriodUi, defaultSelection, describeSelection, hasDatePeriods, keepSelection, visibleKeys } from "./PeriodPicker";
 import { ColumnMenu, MatrixToolbar } from "./MatrixControls";
 import { MatrixChart } from "./MatrixChart";
 import { BalanceSheetView } from "./BalanceSheetView";
@@ -42,7 +45,11 @@ import { buildXlsx } from "../export/xlsx";
 import { buildPdf } from "../export/pdf";
 import { safeFileName, toBase64, toTsv } from "../export/exportTable";
 import { ViewsMenu } from "./ViewsMenu";
-import { BUILTIN_VIEWS, MatrixViewApi, SavedView, newViewId } from "../types/savedViews";
+import { useChange } from "./useChange";
+import { AccountsMenu, AlertsMenu, DEFAULT_INSIGHTS, InsightCards, InsightsData, InsightsMenu, InsightsPanel, NO_ACCOUNT_FILTER } from "./FinancialInsights";
+import { AccountFilter, accountFilterOn, describeKeys, evaluateAlerts, filterAccounts, pickCards, referenceKeys, revenueRow, snapshotOf } from "../engine/insights";
+import { parsePeriodText } from "../engine/periods";
+import { BUILTIN_VIEWS, MatrixViewApi, InsightsState, MatrixViewState, SavedView, ViewMemory, newViewId } from "../types/savedViews";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, RowExpandControl, hasDrill } from "./DrillControl";
 
 export type { DrillInfo };
@@ -63,8 +70,12 @@ export interface HostBridge {
             totalsPosition?: TotalsPosition;
             showAs?: ShowAs;
             collapsedYears?: number[];
+            projection?: ProjectionMode;
+            simulation?: SimulationId;
         }
     ) => ProcessedModel;
+    /** Filtro de período para a página toda (null = tira). Devolve o motivo quando não dá. */
+    applyPageFilter: (model: ProcessedModel | null) => string;
     save: (spec: FinancialSpec) => void;
     setStatementType: (type: StatementType) => void;
     setColumnOrder: (order: ColumnOrder) => void;
@@ -72,6 +83,11 @@ export interface HostBridge {
     setOpenEditor: (on: boolean) => void;
     setAnalysis: (patch: Partial<AnalysisOptions>) => void;
     saveMatrix: (config: MatrixConfig) => void;
+    /** Grava a tela lembrada. epoch = de qual montagem ela veio. */
+    saveMemory: (text: string, epoch: number) => void;
+    /** Esquece a tela lembrada e abre de novo no padrão do relatório. */
+    resetMemory: () => void;
+    editorState: (open: boolean) => void;
     setTotals: (patch: TotalsPatch) => void;
     /** Grava a lista de visões salvas no relatório. */
     saveViews: (views: SavedView[]) => void;
@@ -105,6 +121,15 @@ export interface HostBridge {
 
 
 export interface FinancialStudioAppProps {
+    /** Tela lembrada, lida só na montagem. */
+    memory?: ViewMemory | null;
+    memoryEpoch?: number;
+    rememberView?: boolean;
+    /** O período escolhido no visual filtra a página toda. */
+    pageFilter?: boolean;
+    /** Contas dos cartões, separadas por ; (vazio = automático). */
+    cardAccounts?: string;
+    matrixSkipTotals?: boolean;
     spec: FinancialSpec;
     theme: SpecTheme;
     statementType: StatementType;
@@ -181,7 +206,7 @@ export interface FinancialStudioAppProps {
 const NO_ANALYSIS: AnalysisOverride = { vertical: false, horizontal: false, yoy: false };
 
 /** Versão do visual mostrada no selo "Dados recebidos" (mantenha igual ao pbiviz.json). */
-const VISUAL_VERSION = "3.4";
+const VISUAL_VERSION = "4.0";
 
 const DataInfo: React.FC<{ periods: PeriodInfo[]; model: ProcessedModel; onHide?: () => void }> = ({ periods, model, onHide }) => {
     const months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -246,9 +271,17 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     loadingMore,
     settingsKey,
     drill = null,
-    settingsSchema
+    settingsSchema,
+    memory: memoryProp = null,
+    memoryEpoch = 0,
+    rememberView = true,
+    pageFilter = false,
+    cardAccounts = "",
+    matrixSkipTotals = true
 }) => {
-    const savedText = React.useMemo(() => serializeSpec({ ...spec, theme }), [spec, theme]);
+    // Outro tipo de tabela agora (DRE → Matriz): a tela lembrada não serve.
+    const [mem] = React.useState<ViewMemory | null>(() => (memoryProp && memoryProp.type === statementType ? memoryProp : null));
+    const savedText = React.useMemo(() => specKey({ ...spec, theme }), [spec, theme]);
     const [studioOpen, setStudioOpen] = React.useState(false);
     const [draft, setDraftState] = React.useState<FinancialSpec | null>(null);
 
@@ -311,6 +344,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         }
     }, [studioCapable, studioOpen]);
 
+    React.useEffect(() => bridge.editorState(studioOpen), [studioOpen]);
     React.useEffect(() => {
         if (studioOpen && !draft) setDraft(cloneSpec({ ...spec, theme }));
     }, [studioOpen, draft, spec, theme]);
@@ -339,34 +373,46 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     );
 
     // ---- AV / AH / YoY ligados pelo usuário na tabela ----
-    const [analysisOverride, setAnalysisOverride] = React.useState<AnalysisOverride | null>(null);
-    React.useEffect(() => setAnalysisOverride(null), [settingsKey]);
+    const [analysisOverride, setAnalysisOverride] = React.useState<AnalysisOverride | null>(mem?.analysis ?? null);
+    useChange(() => setAnalysisOverride(null), [settingsKey]);
     const effAnalysis = { ...analysis, ...(analysisOverride ?? {}) };
 
     // ---- Coluna Total / Média ligadas pelo usuário na tabela (como AV / AH) ----
-    const [totalsOverride, setTotalsOverride] = React.useState<{ column?: boolean; average?: boolean; position?: TotalsPosition } | null>(null);
-    React.useEffect(() => setTotalsOverride(null), [settingsKey]);
+    const [totalsOverride, setTotalsOverride] = React.useState<{ column?: boolean; average?: boolean; position?: TotalsPosition } | null>(mem?.totals ?? null);
+    useChange(() => setTotalsOverride(null), [settingsKey]);
     const effTotal = totalsOverride?.column ?? showColumnTotal;
     const effAverage = totalsOverride?.average ?? showAverageColumn;
     const effPosition = totalsOverride?.position ?? totalsPosition;
 
     // ---- Agrupar colunas por ano (dentro do visual) ----
-    const [groupYears, setGroupYears] = React.useState(groupYearsDefault);
-    React.useEffect(() => setGroupYears(groupYearsDefault), [groupYearsDefault]);
+    const [groupYears, setGroupYears] = React.useState(mem?.groupYears ?? groupYearsDefault);
+    useChange(() => setGroupYears(groupYearsDefault), [groupYearsDefault]);
     /** Anos fechados numa coluna só, com os outros abertos por mês (clique no ano). */
-    const [collapsedYears, setCollapsedYears] = React.useState<number[]>([]);
+    const [collapsedYears, setCollapsedYears] = React.useState<number[]>(mem?.collapsedYears ?? []);
     const changeGroupYears = (on: boolean): void => {
         setCollapsedYears([]);
         setGroupYears(on);
     };
     // ---- Mostrar valores como (% do total, acumulado...) ----
-    const [showAsOverride, setShowAsOverride] = React.useState<ShowAs | null>(null);
-    React.useEffect(() => setShowAsOverride(null), [settingsKey]);
+    const [showAsOverride, setShowAsOverride] = React.useState<ShowAs | null>(mem?.showAs ?? null);
+    useChange(() => setShowAsOverride(null), [settingsKey]);
     const effShowAs: ShowAs = showAsOverride ?? showAsDefault;
 
     // Ver com ou sem provisões / valores modificados (só na visualização).
-    const [showAdjustments, setShowAdjustments] = React.useState(true);
+    const [showAdjustments, setShowAdjustments] = React.useState(!mem?.withoutAdjustments);
+    // ---- Análise (cartões, cascata, ponte...), projeção e cenário ----
+    const [insights, setInsights] = React.useState<InsightsState>({ ...DEFAULT_INSIGHTS, ...(mem?.insights ?? {}) });
+    const changeInsights = (patch: Partial<InsightsState>): void => setInsights(prev => ({ ...prev, ...patch }));
+    const [accounts, setAccounts] = React.useState<AccountFilter>(mem?.accounts ?? NO_ACCOUNT_FILTER);
+    const [simulationPick, setSimulation] = React.useState<SimulationId | undefined>(mem?.simulation);
+    /** Cenários que têm algum ajuste. No editor, o escolhido vale mesmo ainda vazio. */
+    const simulations = SIMULATIONS.map(s => s.id).filter(id => (effectiveSpec.adjustments ?? []).some(a => a.scenario === id));
+    const statement = statementType !== "matrix" && statementType !== "balance";
+    const simulation = statementType !== "matrix" && simulationPick && (studioOpen || simulations.includes(simulationPick)) ? simulationPick : undefined;
+    const projection = statement ? insights.projection : undefined;
+    const extraFlags = { projection, simulation };
     const flagsNow = {
+        ...extraFlags,
         adjustments: studioOpen || showAdjustments,
         groupYears: !studioOpen && groupYears,
         // A Matriz é independente do demonstrativo: sem AV/AH/YoY nem "Mostrar como".
@@ -380,9 +426,14 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
      * todos os períodos e trocar logo depois (valores "pulando"), já escolhe o período padrão
      * aqui e desenha uma vez só. O render seguinte, com o mesmo período, reaproveita o cálculo.
      */
+    /** Sem escolha do usuário: o ano mais recente por mês, ou todos os anos quando as colunas são por ano. */
+    const autoSelection = (ps: PeriodInfo[]): PeriodSelection => (groupYears ? { years: [], months: [] } : defaultSelection(ps));
+    const firstSelection = (ps: PeriodInfo[]): PeriodSelection => (mem?.period && keepSelection(mem.period as PeriodSelection, ps)) || autoSelection(ps);
+    /** O filtro é sempre por mês, mesmo com as colunas por ano. */
+    const periodsOf = (m: ProcessedModel): PeriodInfo[] => m.filterPeriods ?? m.periods;
     const modelCache = React.useRef<{ deps: unknown[]; vpKey: string; model: ProcessedModel } | null>(null);
     const model = ((): ProcessedModel => {
-        const deps: unknown[] = [effectiveSpec, bridge, dataVersion, settingsKey, analysisOverride, studioOpen, showAdjustments, totalsOverride, groupYears, effShowAs, collapsedYears, periodPicker];
+        const deps: unknown[] = [effectiveSpec, bridge, dataVersion, settingsKey, analysisOverride, studioOpen, showAdjustments, totalsOverride, groupYears, effShowAs, collapsedYears, periodPicker, projection, simulation];
         const keyOf = (vp: string[] | null): string => (vp ? vp.join("\u0001") : "*");
         const c = modelCache.current;
         const same = !!c && c.deps.length === deps.length && c.deps.every((d, i) => d === deps[i]);
@@ -392,7 +443,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         let m: ProcessedModel;
         if (waitingFirstPick) {
             const probe = bridge.process(effectiveSpec, null, analysisNow, flagsNow);
-            vp = visibleKeys(probe.periods, defaultSelection(probe.periods));
+            vp = visibleKeys(periodsOf(probe), firstSelection(periodsOf(probe)));
             m = vp ? bridge.process(effectiveSpec, vp, analysisNow, flagsNow) : probe;
         } else {
             m = bridge.process(effectiveSpec, vp, analysisNow, flagsNow);
@@ -402,51 +453,57 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     })();
     const yoyMissing = effAnalysis.yoy && model.warnings.some(w => w.startsWith("YoY"));
 
-    const periodsKey = model.periods.map(p => p.key).join("|");
+    const filterPs = periodsOf(model);
+    const periodsKey = filterPs.map(p => p.key).join("|");
     const hadMonths = React.useRef<boolean | null>(null);
     /** O usuário escolheu o período (não é a seleção automática). */
-    const userPicked = React.useRef(false);
+    const userPicked = React.useRef(!!mem?.period);
     const pickSelection = React.useCallback((sel: PeriodSelection): void => {
         userPicked.current = true;
         setSelection(sel);
     }, []);
     React.useEffect(() => {
-        setPeriods(model.periods);
+        setPeriods(filterPs);
         // Novas datas: volta para o último ano encontrado.
         // Drill (Ano ↔ Ano › Mês): troca de nível volta para a seleção padrão do novo nível.
-        const monthsNow = model.periods.some(p => p.month !== undefined);
+        const monthsNow = filterPs.some(p => p.month !== undefined);
         const levelChanged = monthsNow !== hadMonths.current;
         hadMonths.current = monthsNow;
         setSelection(prev => {
-            const years = new Set(model.periods.map(p => p.year));
+            const years = new Set(filterPs.map(p => p.year));
+            if (!prev) return filterPs.length ? firstSelection(filterPs) : autoSelection(filterPs);
             if (levelChanged) {
                 // Mês ⇄ Ano: mantém os anos que o usuário escolheu (meses não existem no outro nível).
                 if (userPicked.current && prev && !prev.keys && prev.years.length && prev.years.every(y => years.has(y))) {
                     return { years: prev.years, months: [] };
                 }
                 if (userPicked.current && prev && !prev.keys && !prev.years.length && !prev.months.length) return prev;
-                return defaultSelection(model.periods);
+                return autoSelection(filterPs);
             }
-            if (prev && !prev.keys && prev.years.every(y => years.has(y))) return prev;
-            return defaultSelection(model.periods);
+            // O que o usuário escolheu continua, inclusive atalhos (último trimestre, YTD...).
+            return keepSelection(prev, filterPs) ?? autoSelection(filterPs);
         });
          
     }, [periodsKey]);
+    // Mês ⇄ Ano sem período escolhido: por ano mostra todos os anos; por mês volta ao mais recente.
+    useChange(() => {
+        if (!userPicked.current && !collapsedYears.length && periods.length) setSelection(autoSelection(periods));
+    }, [groupYears]);
 
-    const dirty = !!draft && serializeSpec(draft) !== savedText;
+    const dirty = !!draft && specKey(draft) !== savedText;
 
     // ---- Matriz simples: filtros, ordenação, gráfico ----
     const isMatrix = statementType === "matrix";
     /** Balanço: Consolidado (lado a lado, um mês) ou Mês a mês (tabela). O botão da barra vale na hora para quem vê. */
-    const [bsViewLocal, setBsViewLocal] = React.useState<"sides" | "table" | null>(null);
-    React.useEffect(() => setBsViewLocal(null), [balanceView]);
+    const [bsViewLocal, setBsViewLocal] = React.useState<"sides" | "table" | null>(mem?.balanceView ?? null);
+    useChange(() => setBsViewLocal(null), [balanceView]);
     const effBalanceView = bsViewLocal ?? balanceView;
     const bsSides = statementType === "balance" && effBalanceView !== "table";
     const [filters, setFilters] = React.useState<Record<string, ColumnFilter>>({});
     const [search, setSearch] = React.useState("");
     const [sort, setSort] = React.useState<SortState | null>(null);
     const [colMenu, setColMenu] = React.useState<{ col: ColumnModel; x: number; y: number } | null>(null);
-    const [mConfig, setMConfig] = React.useState<MatrixConfig>(matrixConfig);
+    const [mConfig, setMConfig] = React.useState<MatrixConfig>(!canEdit && mem?.matrixConfig ? { ...matrixConfig, ...mem.matrixConfig } : matrixConfig);
     // Matriz: cartões comparam com o mês anterior / ano anterior mesmo fora do período filtrado.
     const fullModel = React.useMemo(
         () =>
@@ -463,7 +520,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     // A Matriz sempre usa a tabela nova (o formato antigo em grade foi aposentado).
     const mxTable = statementType === "matrix";
     const matrixKey = JSON.stringify(matrixConfig);
-    React.useEffect(() => setMConfig(matrixConfig), [matrixKey]);  
+    useChange(() => setMConfig(matrixConfig), [matrixKey]);  
     const rootRef = React.useRef<HTMLDivElement>(null);
     // Fundo transparente/arredondado: tira o branco do contêiner por trás do visual.
     React.useEffect(() => {
@@ -531,9 +588,11 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     };
 
     const viewRows = React.useMemo(
-        () => (isMatrix ? applyViewOps(model, { filters, labelFilter: search, sort }) : model.rows),
-        [isMatrix, model, filters, search, sort]
+        () => (isMatrix ? applyViewOps(model, { filters, labelFilter: search, sort }) : studioOpen || bsSides ? model.rows : filterAccounts(model.rows, accounts, model.totalizers ?? [])),
+        [isMatrix, model, filters, search, sort, accounts, studioOpen, bsSides]
     );
+    /** Procurando uma conta: abre os grupos em que ela está, sem mexer no que estava aberto. */
+    const searching = !isMatrix && !studioOpen && !bsSides && !!accounts.search.trim();
     const viewModel = React.useMemo(() => (viewRows === model.rows ? model : { ...model, rows: viewRows }), [model, viewRows]);
     const headerMarks = React.useMemo(() => {
         const m: Record<string, string> = {};
@@ -547,13 +606,121 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         return Array.from({ length: Math.max(1, model.levelCount) }, (_, i) => names[i] || `Nível ${i + 1}`);
     }, [model.rowLevelNames, model.levelCount]);
 
+    // ---- Dados da Análise: todos os meses, o período atual e o de comparação ----
+    const insightView = studioOpen || !statement || !buttons.insights ? "table" : insights.view;
+    const showCards = statement && !studioOpen && !!buttons.insights && insights.cards;
+    const hasAlerts = statementType !== "matrix" && !studioOpen && !!effectiveSpec.alerts?.length;
+    const needBase = insightView !== "table" || showCards || hasAlerts;
+    const baseModel = React.useMemo(
+        () =>
+            needBase
+                ? bridge.process(effectiveSpec, null, NO_ANALYSIS, { ...extraFlags, adjustments: showAdjustments, groupYears: false, showAs: "value", totalColumn: false, averageColumn: false })
+                : null,
+        [needBase, effectiveSpec, bridge, dataVersion, settingsKey, statementType, showAdjustments, projection, simulation]
+    );
+    const alertHits = React.useMemo(
+        () => (hasAlerts && baseModel ? evaluateAlerts(effectiveSpec, baseModel).filter(h => !visiblePeriods || visiblePeriods.includes(h.periodKey ?? "")) : []),
+        [hasAlerts, baseModel, visiblePeriods]
+    );
+    const alertCells = React.useMemo(() => new Map(alertHits.map(h => [`${h.rowId}|${h.columnId}`, h.rule])), [alertHits]);
+    const insightsData = React.useMemo<InsightsData | null>(() => {
+        if (!baseModel || (insightView === "table" && !showCards)) return null;
+        const ps = periodsOf(baseModel);
+        const data = baseModel.columns.filter(c => c.kind === "data" && !c.derived && !c.isSubtotal);
+        const actualVsi = (data.find(c => c.scenario === "ac") ?? data.find(c => c.scenario !== "pl") ?? data[0])?.valueSourceIndex ?? 0;
+        const planVsi = data.find(c => c.scenario === "pl")?.valueSourceIndex;
+        // Só meses com realizado: o ano corrente é comparado com os mesmos meses.
+        const live = new Set(
+            data.filter(c => c.valueSourceIndex === actualVsi && baseModel.rows.some(r => !!r.cells[baseModel.columns.indexOf(c)]?.raw)).map(c => c.periodKey ?? "")
+        );
+        let curKeys = (visiblePeriods ?? ps.map(p => p.key)).filter(k => live.has(k));
+        const typed = insights.compare === "free" ? parsePeriodText(insights.compareText ?? "", ps) : null;
+        const mode = insights.compare === "plan" && planVsi === undefined ? "py" : insights.compare;
+        const find = (keys: string[]): { keys: string[]; missing: number } => (mode === "py" || mode === "prev" ? referenceKeys(mode, ps, keys) : { keys: [], missing: 0 });
+        let ref = find(curKeys);
+        let note = "";
+        const lastYear = Math.max(...ps.filter(p => curKeys.includes(p.key)).map(p => p.year ?? 0));
+        if ((mode === "py" || mode === "prev") && (!ref.keys.length || ref.missing)) {
+            // Vários anos na tela: compara o mais recente com o anterior.
+            const only = curKeys.filter(k => ps.find(p => p.key === k)?.year === lastYear);
+            const alt = only.length < curKeys.length ? find(only) : ref;
+            if (alt.keys.length > 0 && alt.missing < ref.missing) {
+                curKeys = only;
+                ref = alt;
+                note = `Há mais de um ano no filtro: comparando ${lastYear}.`;
+            }
+        }
+        if (typed) ref = { keys: visibleKeys(ps, typed as PeriodSelection)?.filter(k => live.has(k)) ?? [], missing: 0 };
+        if (ref.missing && ref.keys.length) note = `${note} Faltam ${ref.missing} ${ref.missing === 1 ? "mês" : "meses"} no período de comparação.`.trim();
+        const snap = (keys: string[], vsi: number): ReturnType<typeof snapshotOf> =>
+            snapshotOf(bridge.process(effectiveSpec, keys, NO_ANALYSIS, { ...extraFlags, adjustments: showAdjustments, groupYears: false, showAs: "value", totalColumn: true, averageColumn: false, totalsPosition: "end" }), vsi);
+        const cur = snap(curKeys, actualVsi);
+        const refSnap = mode === "plan" && planVsi !== undefined ? snap(curKeys, planVsi) : ref.keys.length ? snap(ref.keys, actualVsi) : null;
+        if (typed && refSnap && ref.keys.length !== curKeys.length) note = `Os períodos têm tamanhos diferentes (${curKeys.length} e ${ref.keys.length} meses).`;
+        return {
+            base: baseModel,
+            rows: baseModel.rows,
+            cur,
+            ref: refSnap,
+            curName: describeKeys(ps, curKeys) || "período",
+            refName: mode === "plan" ? "orçado" : describeKeys(ps, ref.keys) || "referência",
+            curKeys,
+            actualVsi,
+            refProblem:
+                mode === "free"
+                    ? insights.compareText
+                        ? "Não encontrei esse período nos dados. Exemplos: 2025, mar/2025, jan a jun/2025."
+                        : "Digite o período de comparação acima. Exemplos: 2025, mar/2025, jan a jun/2025."
+                    : "O relatório não trouxe o período de comparação. Tire o filtro de ano da página ou escolha outro período.",
+            note,
+            projected: data.some(c => c.projected && curKeys.includes(c.periodKey ?? "")),
+            alerts: alertHits,
+            cards: pickCards(baseModel.rows, cardAccounts, baseModel.totalizers ?? [], revenueRow(baseModel))
+        };
+    }, [baseModel, insightView === "table" && !showCards, visiblePeriods, insights.compare, insights.compareText, alertHits, cardAccounts]);
+    const pickRow = (id: string): void => {
+        const row = model.rows.find(r => r.id === id);
+        if (row?.selectionId) bridge.select(row, false);
+    };
+
+    // ---- Filtro de período para a página toda ----
+    const [pageFilterMsg, setPageFilterMsg] = React.useState("");
+    const pageKeys = visiblePeriods?.join("\u0001") ?? "";
+    React.useEffect(() => {
+        if (!pageFilter || !periodPicker || !selection) {
+            if (!pageFilter) setPageFilterMsg(bridge.applyPageFilter(null));
+            return;
+        }
+        if (studioOpen) return;
+        const all = !visiblePeriods || visiblePeriods.length >= periods.length;
+        setPageFilterMsg(bridge.applyPageFilter(all ? null : bridge.process(effectiveSpec, visiblePeriods, NO_ANALYSIS, { adjustments: false, groupYears: false, showAs: "value", totalColumn: false, averageColumn: false })));
+    }, [pageFilter, periodPicker, !!selection, pageKeys, studioOpen]);
+
     // ---- Expansão ----
     const structureKey = React.useMemo(
         () => model.rows.filter(r => r.hasChildren).map(r => `${r.id}@${r.depth}`).join("|"),
         [model.rows]
     );
     // A opção "Ao abrir o relatório" (padrão: tudo fechado) decide o estado inicial.
+    const closedByDefault = (rows: ProcessedModel["rows"]): string[] => (expandLevel <= 0 ? [] : rows.filter(r => r.hasChildren && r.depth >= expandLevel - 1).map(r => r.id));
+    /** Contas com filhas que já apareceram e o nível de abertura usado. */
+    const seenParents = React.useRef<{ level: number; ids: Set<string> } | null>(null);
     React.useEffect(() => {
+        const parents = model.rows.filter(r => r.hasChildren).map(r => r.id);
+        const seen = seenParents.current;
+        if (structureKey && seen && seen.level === expandLevel && parents.some(id => seen.ids.has(id))) {
+            // Filtro da página mudou as contas: o que o usuário abriu continua aberto; conta nova segue o padrão.
+            const fresh = closedByDefault(model.rows).filter(id => !seen.ids.has(id));
+            parents.forEach(id => seen.ids.add(id));
+            if (fresh.length) setCollapsed(prev => new Set([...prev, ...fresh]));
+            return;
+        }
+        const firstTime = !seen;
+        if (structureKey) seenParents.current = { level: expandLevel, ids: new Set(parents) };
+        if (firstTime && structureKey && mem?.open) {
+            setCollapsed(collapsedFromOpen(mem.open));
+            return;
+        }
         // Visão padrão com contas abertas guardadas: vale na primeira carga.
         const dv = !defaultApplied.current ? views.find(v => v.isDefault) : undefined;
         if (dv && structureKey) {
@@ -561,11 +728,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
             setCollapsed(collapsedFromOpen(dv.open));
             return;
         }
-        if (expandLevel <= 0) {
-            setCollapsed(new Set());
-            return;
-        }
-        setCollapsed(new Set(model.rows.filter(r => r.hasChildren && r.depth >= expandLevel - 1).map(r => r.id)));
+        setCollapsed(new Set(closedByDefault(model.rows)));
          
     }, [structureKey, expandLevel]);
 
@@ -575,9 +738,9 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const collapseAll = (): void => setCollapsed(new Set(model.rows.filter(r => r.hasChildren).map(r => r.id)));
 
     // ---- Larguras das colunas (Financeiro / Balanço em tabela) ----
-    const [widthsLocal, setWidthsLocal] = React.useState<Record<string, number> | null>(null);
+    const [widthsLocal, setWidthsLocal] = React.useState<Record<string, number> | null>(!canEdit && mem?.widths ? mem.widths : null);
     // Larguras novas vindas do relatório (desfazer, indicador): descarta a cópia local.
-    React.useEffect(() => setWidthsLocal(null), [savedWidths]);
+    useChange(() => setWidthsLocal(null), [savedWidths]);
     const finWidths = widthsLocal ?? savedWidths ?? {};
     const changeWidth = (key: string, w: number | null, all?: boolean): void => {
         const next = { ...finWidths };
@@ -598,7 +761,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const legacyMx: SavedView[] = [];
     const views: SavedView[] = [...baseViews, ...legacyMx];
     const mxStateRef = React.useRef<MatrixViewApi | null>(null);
-    const [activeViewId, setActiveViewId] = React.useState<string | null>(null);
+    const [activeViewId, setActiveViewId] = React.useState<string | null>(mem?.viewId ?? null);
     const appliedKey = React.useRef("");
     function collapsedFromOpen(open: SavedView["open"]): Set<string> {
         const parents = model.rows.filter(r => r.hasChildren).map(r => r.id);
@@ -625,6 +788,10 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     };
     const keyOf = (v: Omit<SavedView, "id" | "name" | "isDefault">): string =>
         JSON.stringify([v.total, v.average, v.position, v.analysis, v.showAs, v.groupYears, v.collapsedYears ?? [], v.open]);
+    if (mem?.viewId && !appliedKey.current) {
+        const back = views.find(v => v.id === mem.viewId);
+        if (back) appliedKey.current = keyOf(back);
+    }
     const applyView = (v: SavedView): void => {
         if (v.matrix && mxStateRef.current) mxStateRef.current.set(v.matrix);
         if (v.filterOnly) {
@@ -652,14 +819,17 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
         if (legacyMx.length) bridge.saveMatrix({ ...matrixConfig, views: [] });
     };
     // Visão padrão: aplica Total, análises, Mês/Ano e período uma vez, ao abrir.
-    const defaultApplied = React.useRef(false);
-    const defaultSettingsApplied = React.useRef(false);
+    // Com a tela lembrada, ela vale no lugar da visão padrão (a não ser que só o resto tenha mudado).
+    const skipDefaultView = !!mem && !mem.followsDefaultView;
+    const defaultApplied = React.useRef(skipDefaultView);
+    const defaultSettingsApplied = React.useRef(skipDefaultView);
     React.useEffect(() => {
         if (defaultSettingsApplied.current || studioOpen) return;
         const dv = views.find(v => v.isDefault);
         if (!dv || !model.rows.length) return;
         defaultSettingsApplied.current = true;
         applyView(dv);
+        if (mem?.period) setSelection(firstSelection(periodsOf(model)));
          
     }, [views, model.rows.length]);
 
@@ -696,8 +866,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const showFilter = periodPicker && hasDatePeriods(periods) && selection !== null;
     /** Barra recolhida: período, linhas, colunas e análises somem; fica um resumo que abre com um clique. */
     const startMin = periodUi?.collapsed === true;
-    const [filtersMin, setFiltersMin] = React.useState(startMin);
-    React.useEffect(() => setFiltersMin(startMin), [startMin]);
+    const [filtersMin, setFiltersMin] = React.useState(mem?.barMinimized ?? startMin);
+    useChange(() => setFiltersMin(startMin), [startMin]);
 
     /** Botões rápidos (Σ Total, Média, posição, AV/AH/YoY): mesmos no Financeiro e na Matriz. */
     const quickProps: QuickBarProps = {
@@ -768,6 +938,9 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const [saveDismissed, setSaveDismissed] = React.useState("");
     const saveVisible =
         saveKey !== saveDismissed && buttons.save && canEdit && !studioOpen && (!!totalsOverride || !!analysisOverride || groupYears !== groupYearsDefault || (showAsOverride !== null && showAsOverride !== showAsDefault));
+    const showInsights = statement && !studioOpen && buttons.insights !== false;
+    const showAccounts = statementType !== "matrix" && !studioOpen && !bsSides && buttons.accounts !== false;
+    const hasPlan = model.columns.some(c => c.scenario === "pl") || !!baseModel?.columns.some(c => c.scenario === "pl");
     const showAdjBtn = buttons.adjustments && model.hasAdjustments;
     const showViews = buttons.views && !studioOpen && !bsSides && !isMatrix;
     /** "Só a tabela": esconde a barra de cima, o selo e o botão Editar (o Editar do menu continua funcionando). */
@@ -777,7 +950,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
     const viewerLocked = !canEdit && !studioOpen && buttons.viewerCustomize === false;
     const showBsToggle = statementType === "balance" && !studioOpen && buttons.balanceToggle !== false;
     const topTools =
-        !viewerLocked && (showBsToggle || topDrill || (showViews && !isMatrix) || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides));
+        !viewerLocked && (showBsToggle || topDrill || (showViews && !isMatrix) || (analysisToggles && !isMatrix && !bsSides) || (buttons.exportBtn && !isMatrix && !studioOpen) || showInsights || showAccounts || alertHits.length > 0 || showAdjBtn || saveVisible || (showRowExpand && !mxTable && bsSides));
 
 
     const viewsMenu = showViews ? (
@@ -804,13 +977,112 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                 persistViews(views.filter(v => v.id !== id));
                 if (activeViewId === id) setActiveViewId(null);
             }}
-            onDefault={id => persistViews(views.map(v => ({ ...v, isDefault: v.id === id })))}
+            onDefault={id => {
+                persistViews(views.map(v => ({ ...v, isDefault: v.id === id })));
+                // A tela lembrada vale antes da visão padrão: marcar a padrão também mostra ela.
+                const v = id ? views.find(x => x.id === id) : undefined;
+                if (v && v.id !== activeViewId) applyView(v);
+            }}
+            onReset={rememberView && memoryProp ? bridge.resetMemory : undefined}
                                     />
     ) : null;
+
+    const insightTools = showInsights || showAccounts || alertHits.length ? (
+        <div className="fs-atoggles fs-ins-tools">
+            {showInsights ? (
+                <InsightsMenu
+                    state={insights}
+                    onChange={changeInsights}
+                    hasPlan={hasPlan}
+                    simulation={simulation}
+                    simulations={simulations}
+                    onSimulation={setSimulation}
+                    canEdit={canEdit}
+                />
+            ) : null}
+            {showAccounts ? <AccountsMenu filter={accounts} onChange={setAccounts} shownCount={viewRows.length} total={model.rows.length} /> : null}
+            {alertHits.length ? (
+                <AlertsMenu
+                    hits={alertHits}
+                    onPick={h => {
+                        changeInsights({ view: "table" });
+                        setAccounts({ ...NO_ACCOUNT_FILTER, search: h.row });
+                    }}
+                />
+            ) : null}
+        </div>
+    ) : null;
+    /** Numa tela da Análise os botões da tabela não têm efeito: saem da barra. */
+    const tableTools = insightView === "table";
+
+    // ---- Lembrar a tela como ela ficou ----
+    /** Só grava depois que alguém mexeu aqui dentro (abrir o relatório não muda nada nele). */
+    const touched = React.useRef(false);
+    const lastMemory = React.useRef(memoryProp ? JSON.stringify(memoryProp) : "");
+    const pendingMemory = React.useRef<string | null>(null);
+    const [mxMemory, setMxMemory] = React.useState<MatrixViewState | null>(mem?.matrix ?? null);
+    const memoryNow = ((): string | null => {
+        if (!rememberView || studioOpen || !model.rows.length || (periodPicker && hasDatePeriods(periods) && !selection)) return null;
+        const m: ViewMemory = { v: 1, type: statementType };
+        const dv = isMatrix ? undefined : views.find(v => v.isDefault);
+        const followsDv = !!dv && activeViewId === dv.id && !viewModified;
+        if (followsDv) m.followsDefaultView = true;
+        else {
+            if (totalsOverride) m.totals = totalsOverride;
+            if (analysisOverride) m.analysis = analysisOverride;
+            if (showAsOverride) m.showAs = showAsOverride;
+            if (groupYears !== groupYearsDefault) m.groupYears = groupYears;
+            if (collapsedYears.length) m.collapsedYears = collapsedYears;
+            if (activeViewId) m.viewId = activeViewId;
+            if (!isMatrix && hasTree) {
+                const known = Array.from(seenParents.current?.ids ?? []);
+                const closed = new Set(closedByDefault(model.rows));
+                const asDefault = model.rows.every(r => !r.hasChildren || collapsed.has(r.id) === closed.has(r.id));
+                const openIds = known.filter(id => !collapsed.has(id));
+                if (!asDefault) m.open = openIds.length === known.length ? "all" : openIds.length ? openIds : "none";
+            }
+        }
+        // Período igual ao padrão não é gravado: assim o relatório passa sozinho para o ano novo.
+        if (userPicked.current && selection && JSON.stringify(selection) !== JSON.stringify(defaultSelection(periods))) m.period = selection;
+        if (!showAdjustments) m.withoutAdjustments = true;
+        if (JSON.stringify({ ...DEFAULT_INSIGHTS, ...insights }) !== JSON.stringify(DEFAULT_INSIGHTS)) m.insights = insights;
+        if (accountFilterOn(accounts)) m.accounts = accounts;
+        if (simulation) m.simulation = simulation;
+        if (filtersMin !== startMin) m.barMinimized = filtersMin;
+        if (bsViewLocal && bsViewLocal !== balanceView) m.balanceView = bsViewLocal;
+        if (isMatrix && mxMemory && Object.keys(mxMemory).length) m.matrix = mxMemory;
+        if (!canEdit && widthsLocal) m.widths = widthsLocal;
+        if (!canEdit && isMatrix && JSON.stringify(mConfig) !== matrixKey) m.matrixConfig = mConfig;
+        // Nada além de tipo (e "segue a visão padrão") = padrão: não guarda nada.
+        return Object.keys(m).length <= (followsDv ? 3 : 2) && (followsDv || !dv) ? "" : JSON.stringify(m);
+    })();
+    React.useEffect(() => {
+        if (memoryNow === null || memoryNow === lastMemory.current || !touched.current) {
+            pendingMemory.current = null;
+            return undefined;
+        }
+        pendingMemory.current = memoryNow;
+        const t = window.setTimeout(() => {
+            pendingMemory.current = null;
+            lastMemory.current = memoryNow;
+            bridge.saveMemory(memoryNow, memoryEpoch);
+        }, 500);
+        return () => window.clearTimeout(t);
+    }, [memoryNow]);
+    // Saiu da página antes do meio segundo: grava na saída.
+    React.useLayoutEffect(
+        () => () => {
+            if (pendingMemory.current !== null) bridge.saveMemory(pendingMemory.current, memoryEpoch);
+        },
+        []
+    );
 
     return (
         <div
             ref={rootRef}
+            onPointerDownCapture={() => (touched.current = true)}
+            onKeyDownCapture={() => (touched.current = true)}
+            onClickCapture={() => (touched.current = true)}
             style={rootStyle}
             className={`fs-root${theme.style === "statement" ? " fs-theme-statement-root" : theme.style === "card" ? " fs-theme-card-root" : ""}${frameCustom ? " fs-frame-custom" : ""}`}
             onClick={() => colMenu && setColMenu(null)}
@@ -857,6 +1129,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             </button>
                         </div>
                     )}
+                    {filtersMin || narrow || viewerLocked ? null : insightTools}
                     {filtersMin ? null : (
                     <div className="fs-compact-wrap" ref={toolsRef}>
                     {narrow && topTools ? (
@@ -894,7 +1167,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             </div>
                         </div>
                     ) : null}
-                    {topDrill ? (
+                    {topDrill && (tableTools || insightView === "compare") ? (
                         <div className="fs-atoggles fs-drills">
                             {rowDrill ? (
                                 <DrillControl role="rows" drill={rowDrill} onDrill={bridge.drill}>
@@ -912,7 +1185,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             ) : showRowExpand ? (
                                 <RowExpandControl allCollapsed={allCollapsed} onExpand={expandAll} onCollapse={collapseAll} />
                             ) : null}
-                            {showYearGroup ? (
+                            {!tableTools ? null : showYearGroup ? (
                                 <ColumnGroupControl grouped={model.yearGroup === "grouped"} onChange={changeGroupYears} />
                             ) : colDrill ? (
                                 <DrillControl role="columns" drill={colDrill} onDrill={bridge.drill} />
@@ -976,9 +1249,10 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             </button>
                         </div>
                     ) : null}
-                    {showViews && !isMatrix ? <div className="fs-atoggles">{viewsMenu}</div> : null}
-                    {analysisToggles && !isMatrix && !bsSides ? <QuickBar {...quickProps} /> : null}
-                    {buttons.exportBtn && !isMatrix && !studioOpen ? (
+                    {narrow ? insightTools : null}
+                    {showViews && !isMatrix && tableTools ? <div className="fs-atoggles">{viewsMenu}</div> : null}
+                    {analysisToggles && !isMatrix && !bsSides && tableTools ? <QuickBar {...quickProps} /> : null}
+                    {buttons.exportBtn && !isMatrix && !studioOpen && tableTools ? (
                         <div className="fs-atoggles fs-export">
                             <ExportButton onExcel={() => exportAs("xlsx")} onPdf={() => exportAs("pdf")} />
                         </div>
@@ -993,6 +1267,11 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     <b>YoY sem dados:</b> o relatório não trouxe o ano anterior às colunas. Tire o filtro de ano da página/relatório (ou inclua o ano anterior) para o
                     visual comparar; o filtro de Ano da barra do visual pode continuar no ano atual.
                 </div>
+            ) : null}
+            {pageFilterMsg && canEdit && !studioOpen ? <div className="fs-yoy-warn">{pageFilterMsg}</div> : null}
+            {showCards && insightsData ? <InsightCards d={insightsData} onPick={r => pickRow(r.id)} /> : null}
+            {insightView !== "table" && insightsData ? (
+                <InsightsPanel d={insightsData} state={insights} spec={effectiveSpec} hasPlan={hasPlan} collapsed={collapsed} onToggle={toggleSet(setCollapsed)} onChange={changeInsights} onPick={pickRow} />
             ) : null}
             {model.rowSubtotalsMissing && canEdit && !studioOpen ? (
                 <div className="fs-yoy-warn">
@@ -1021,6 +1300,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     onConfig={updateMatrix}
                     bridge={bridge}
                     chartsAllowed={showCharts}
+                    skipTotals={matrixSkipTotals}
                     showColumnTotal={showColumnTotal}
                     showAverageColumn={showAverageColumn}
                     onTotals={bridge.setTotals}
@@ -1035,6 +1315,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     ui={matrixUi}
                     fullModel={fullModel}
                     stateRef={mxStateRef}
+                    initialState={mem?.matrix}
+                    onState={setMxMemory}
                     onYearToggle={toggleYear}
                     onDrill={bridge.drill}
                     onDrillInto={bridge.drillInto}
@@ -1081,7 +1363,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                 <BalanceSheetView
                     model={viewModel}
                     spec={effectiveSpec}
-                    periods={periods}
+                    periods={model.periods}
                     locale={locale}
                     showKpis={balanceKpis}
                     collapsed={collapsed}
@@ -1097,7 +1379,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                     onLeave={() => bridge.hideTooltip()}
                 />
             ) : null}
-            {!bsSides && !mxTable && (!isMatrix || mConfig.view !== "chart") ? (
+            {insightView === "table" && !bsSides && !mxTable && (!isMatrix || mConfig.view !== "chart") ? (
             <FinancialGrid
                 diagnostics={canEdit}
                 widths={finWidths}
@@ -1131,7 +1413,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                         : undefined
                 }
                 spec={effectiveSpec}
-                collapsed={collapsed}
+                alertCells={alertCells}
+                collapsed={searching ? emptySet : collapsed}
                 onToggle={toggleSet(setCollapsed)}
                 onExpandAll={expandAll}
                 onCollapseAll={collapseAll}
@@ -1191,6 +1474,8 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                             model={model}
                             dirty={dirty}
                             specError={specError}
+                            simulation={simulation}
+                            onSimulation={setSimulation}
                             statementType={statementType}
                             onStatementTypeChange={bridge.setStatementType}
                             columnOrder={columnOrder}
@@ -1224,6 +1509,7 @@ export const FinancialStudioApp: React.FC<FinancialStudioAppProps> = ({
                                               onConfig={updateMatrix}
                                               bridge={bridge}
                                               chartsAllowed={showCharts}
+                    skipTotals={matrixSkipTotals}
                                               showColumnTotal={showColumnTotal}
                     showAverageColumn={showAverageColumn}
                                               onTotals={bridge.setTotals}

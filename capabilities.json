@@ -153,6 +153,16 @@
         }
     ],
     "objects": {
+        "general": {
+            "displayName": "Geral",
+            "properties": {
+                "filter": {
+                    "type": {
+                        "filter": true
+                    }
+                }
+            }
+        },
         "editor": {
             "displayName": "Editar tabela",
             "properties": {
@@ -276,6 +286,16 @@
                                 "displayName": "Cronológica"
                             }
                         ]
+                    }
+                },
+                "pageFilter": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "rememberView": {
+                    "type": {
+                        "bool": true
                     }
                 },
                 "openState": {
@@ -472,6 +492,16 @@
         "totals": {
             "displayName": "Totais",
             "properties": {
+                "matrixSkipTotals": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "highlightTotals": {
+                    "type": {
+                        "bool": true
+                    }
+                },
                 "showGrandTotal": {
                     "type": {
                         "bool": true
@@ -656,6 +686,11 @@
                         ]
                     }
                 },
+                "cardAccounts": {
+                    "type": {
+                        "text": true
+                    }
+                },
                 "neutralBand": {
                     "type": {
                         "numeric": true
@@ -722,6 +757,11 @@
                     }
                 },
                 "widths": {
+                    "type": {
+                        "text": true
+                    }
+                },
+                "viewMemory": {
                     "type": {
                         "text": true
                     }
@@ -1108,6 +1148,16 @@
                     }
                 },
                 "adjustments": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "insights": {
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "accounts": {
                     "type": {
                         "bool": true
                     }

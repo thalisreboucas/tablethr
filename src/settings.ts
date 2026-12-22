@@ -252,6 +252,18 @@ class LayoutCardSettings extends FormattingSettingsCard {
         value: 0
     });
 
+    pageFilter = new formattingSettings.ToggleSwitch({
+        name: "pageFilter",
+        displayName: "Filtro de período vale para a página toda",
+        value: false
+    });
+
+    rememberView = new formattingSettings.ToggleSwitch({
+        name: "rememberView",
+        displayName: "Lembrar a tela como eu deixei",
+        value: true
+    });
+
     openState = new formattingSettings.ItemDropdown({
         name: "openState",
         displayName: "Ao abrir o relatório",
@@ -364,12 +376,14 @@ class LayoutCardSettings extends FormattingSettingsCard {
         this.statementType,
         this.codeHierarchy,
         this.codeInLabel,
+        this.rememberView,
         this.openState,
         this.groupYears,
         this.columnOrder,
         this.monthLabel,
         this.monthCapital,
         this.periodPicker,
+        this.pageFilter,
         this.showCharts,
         this.balanceView,
         this.balanceKpis,
@@ -382,6 +396,18 @@ class LayoutCardSettings extends FormattingSettingsCard {
 }
 
 class TotalsCardSettings extends FormattingSettingsCard {
+    matrixSkipTotals = new formattingSettings.ToggleSwitch({
+        name: "matrixSkipTotals",
+        displayName: "Matriz: Total não soma as linhas (=)",
+        value: true
+    });
+
+    highlightTotals = new formattingSettings.ToggleSwitch({
+        name: "highlightTotals",
+        displayName: "Destacar linhas de total (=)",
+        value: true
+    });
+
     showGrandTotal = new formattingSettings.ToggleSwitch({
         name: "showGrandTotal",
         displayName: "Linha Total (total geral)",
@@ -424,6 +450,8 @@ class TotalsCardSettings extends FormattingSettingsCard {
     name: string = "totals";
     displayName: string = "Totais";
     slices: Array<FormattingSettingsSlice> = [
+        this.highlightTotals,
+        this.matrixSkipTotals,
         this.showGrandTotal,
         this.showColumnSubtotals,
         this.totalColumn,
@@ -490,6 +518,8 @@ class AnalysisCardSettings extends FormattingSettingsCard {
     showAsPctParent = new formattingSettings.ToggleSwitch({ name: "showAsPctParent", displayName: "Opção: % do grupo", value: false });
     showAsMm3 = new formattingSettings.ToggleSwitch({ name: "showAsMm3", displayName: "Opção: Média móvel 3m", value: false });
 
+    cardAccounts = new formattingSettings.TextInput({ name: "cardAccounts", displayName: "Cartões: contas (separe com ; vazio = automático)", value: "", placeholder: "Receita Líquida; EBITDA" });
+
     neutralBand = new formattingSettings.NumUpDown({
         name: "neutralBand",
         displayName: "Faixa neutra das variações (± %, 0 = desligada)",
@@ -528,6 +558,7 @@ class AnalysisCardSettings extends FormattingSettingsCard {
         this.showAsPctRow,
         this.showAsPctParent,
         this.showAsMm3,
+        this.cardAccounts,
         this.neutralBand,
         this.boldAnalysis,
         this.toggles
@@ -640,11 +671,13 @@ class ButtonsCardSettings extends FormattingSettingsCard {
     showAs = new formattingSettings.ToggleSwitch({ name: "showAs", displayName: "Valor / Acumulado", value: true });
     exportBtn = new formattingSettings.ToggleSwitch({ name: "exportBtn", displayName: "⤓ Excel (exportar)", value: true });
     adjustments = new formattingSettings.ToggleSwitch({ name: "adjustments", displayName: "✱ Com / Sem ajustes", value: true });
+    insights = new formattingSettings.ToggleSwitch({ name: "insights", displayName: "Análise ▾ (cartões, cascata, ponte, comparar...)", value: true });
+    accounts = new formattingSettings.ToggleSwitch({ name: "accounts", displayName: "⌕ Contas (buscar, esconder zeradas)", value: true });
     balanceToggle = new formattingSettings.ToggleSwitch({ name: "balanceToggle", displayName: "Balanço: Consolidado / Mês a mês", value: true });
     save = new formattingSettings.ToggleSwitch({ name: "save", displayName: "✓ Botão \"Salvar como padrão\" (desligado = não aparece)", value: false });
     name: string = "buttons";
     displayName: string = "Botões da barra";
-    slices: Array<FormattingSettingsSlice> = [this.tableOnly, this.viewerCustomize, this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.exportBtn, this.adjustments, this.balanceToggle, this.save];
+    slices: Array<FormattingSettingsSlice> = [this.tableOnly, this.viewerCustomize, this.views, this.years, this.months, this.periodMenu, this.rows, this.columns, this.total, this.average, this.position, this.av, this.ah, this.yoy, this.showAs, this.insights, this.accounts, this.exportBtn, this.adjustments, this.balanceToggle, this.save];
 }
 
 class MatrixLookCardSettings extends FormattingSettingsCard {
@@ -755,6 +788,8 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
             exportBtn: on(b.exportBtn),
             adjustments: on(b.adjustments),
             balanceToggle: on(b.balanceToggle),
+            insights: on(b.insights),
+            accounts: on(b.accounts),
             // Desligado por padrão: só aparece se for ligado no painel.
             save: b.save.value === true,
         };
@@ -810,6 +845,11 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
 
     public get codeHierarchy(): boolean {
         return this.mode === "financial" && !!this.layout.codeHierarchy.value;
+    }
+
+    /** Período, contas abertas, análises e filtros voltam como estavam ao trocar de página ou reabrir. */
+    public get rememberView(): boolean {
+        return this.layout.rememberView.value !== false;
     }
 
     public get openState(): OpenState {
@@ -894,6 +934,23 @@ export class VisualFormattingSettingsModel extends FormattingSettingsModel {
 
     public get periodPicker(): boolean {
         return !!this.layout.periodPicker.value;
+    }
+
+    public get matrixSkipTotals(): boolean {
+        return this.totals.matrixSkipTotals.value !== false;
+    }
+
+    public get pageFilter(): boolean {
+        return this.layout.pageFilter.value === true;
+    }
+
+    /** Contas dos cartões, separadas por ; (vazio = automático). */
+    public get cardAccounts(): string {
+        return String(this.analysis.cardAccounts.value ?? "");
+    }
+
+    public get highlightTotals(): boolean {
+        return this.totals.highlightTotals.value !== false;
     }
 
     public get showGrandTotal(): boolean {

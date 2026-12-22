@@ -3,7 +3,7 @@
  * Mostrar como, Mês/Ano) e das contas abertas. Uma delas pode ser a padrão ao abrir.
  */
 
-import { ShowAs, TotalsPosition } from "./financialTypes";
+import { MatrixColumnConfig, MatrixConfig, MatrixDensity, ProjectionMode, ShowAs, SimulationId, StatementType, TotalsPosition } from "./financialTypes";
 
 export interface SavedViewPeriod {
     years: number[];
@@ -22,6 +22,73 @@ export interface MatrixViewState {
     sort?: { id: string; dir: "asc" | "desc" } | null;
     search?: string;
     hidden?: Record<string, boolean>;
+    sort2?: { id: string; dir: "asc" | "desc" } | null;
+    colSearch?: Record<string, string>;
+    order?: string[] | null;
+    widths?: Record<string, number>;
+    cfg?: Record<string, Partial<MatrixColumnConfig>>;
+    scale?: "none" | "thousands" | "millions";
+    topN?: number;
+    density?: MatrixDensity;
+    pageSize?: number;
+}
+
+export type InsightView = "table" | "waterfall" | "bridge" | "compare" | "multiples" | "summary";
+/** Menu Análise do Financeiro. */
+export interface InsightsState {
+    view: InsightView;
+    cards: boolean;
+    /** Comparar o período do filtro com: ano anterior, período anterior, orçado ou um período digitado. */
+    compare: "py" | "prev" | "plan" | "free";
+    compareText?: string;
+    projection?: ProjectionMode;
+    /** Só as N maiores variações (0 = todas as contas). */
+    top?: number;
+    /** Total explicado pela ponte (vazio = o último). */
+    target?: string;
+    /** Pequenos múltiplos: de qual grupo (vazio = linhas principais) e escala igual. */
+    group?: string;
+    sameScale?: boolean;
+}
+
+/**
+ * Tela lembrada: o que foi mexido na barra e na tabela, para o visual voltar igual depois de
+ * trocar de página ou reabrir o relatório. Só guarda o que está diferente do padrão.
+ */
+export interface ViewMemory {
+    v: 1;
+    type: StatementType;
+    /** Total, análises, Mês/Ano e contas abertas seguem a visão padrão (não foram mexidos). */
+    followsDefaultView?: boolean;
+    totals?: { column?: boolean; average?: boolean; position?: TotalsPosition };
+    analysis?: { vertical?: boolean; horizontal?: boolean; yoy?: boolean; verticalBasis?: "net" | "gross" };
+    showAs?: ShowAs;
+    groupYears?: boolean;
+    collapsedYears?: number[];
+    open?: SavedView["open"];
+    /** Período escolhido. Com atalho (ex.: último trimestre), é recalculado com os dados do dia. */
+    period?: SavedViewPeriod & { preset?: string };
+    viewId?: string;
+    withoutAdjustments?: boolean;
+    insights?: InsightsState;
+    accounts?: { search: string; hideZeros: boolean; min: number };
+    simulation?: SimulationId;
+    barMinimized?: boolean;
+    balanceView?: "sides" | "table";
+    matrix?: MatrixViewState;
+    /** Só de quem lê: larguras e opções da Matriz (quem edita grava no próprio relatório). */
+    widths?: Record<string, number>;
+    matrixConfig?: MatrixConfig;
+}
+
+export function parseMemory(text: string | undefined | null): ViewMemory | null {
+    if (!text) return null;
+    try {
+        const m = JSON.parse(text) as ViewMemory;
+        return m && typeof m === "object" && m.v === 1 ? m : null;
+    } catch {
+        return null;
+    }
 }
 
 export interface MatrixViewApi {

@@ -4,6 +4,7 @@
  * aplica a formatação contábil.
  */
 
+import { projectToYearEnd } from "./projection";
 import powerbi from "powerbi-visuals-api";
 import {
     CellValue,
@@ -378,6 +379,37 @@ const CODE_RE = /^\s*(\d+(?:[.\-/]\d+)*)/;
 function accountCode(label: string): string[] | null {
     const m = CODE_RE.exec(label);
     return m ? m[1].split(/[.\-/]/) : null;
+}
+
+/** Nome de linha de total: "(=) Lucro Bruto", "= EBITDA" (com ou sem código na frente). */
+export function isTotalLabel(label: string): boolean {
+    return /^\s*(\d+(?:[.\-/]\d+)*\s*[-–.]?\s*)?(\(\s*=\s*\)|=)/.test(label);
+}
+
+/** Nível de baixo vazio ou com o mesmo nome do de cima: abrir só repetiria a linha. */
+export function repeatsParent(child: string, parent: string): boolean {
+    const n = (t: string): string => t.trim().replace(/\s+/g, " ").toLowerCase();
+    return !n(child) || n(child) === n(parent) || /^\((vazio|em branco|blank)\)$/.test(n(child));
+}
+
+/** Períodos das colunas, na ordem, sem repetir (para o seletor). */
+function listPeriods(keys: (string | undefined)[]): PeriodInfo[] {
+    const seen = new Set<string>();
+    const out: PeriodInfo[] = [];
+    for (const key of keys) {
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        const parts = key.split(PATH_SEP);
+        const ym = parsePeriod(parts);
+        out.push({
+            key,
+            label: parts.length > 1 ? `${parts[parts.length - 1]} ${parts[0]}` : parts[0],
+            group: parts.length > 1 ? parts[0] : "",
+            year: ym.year,
+            month: ym.month
+        });
+    }
+    return out;
 }
 
 /** "1.01.02 - Contas a Receber" → "Contas a Receber" (só para exibir; o código continua montando os níveis). */
@@ -839,10 +871,37 @@ export function processMatrix(
         natives = res.rows;
         if (!res.applied) warnings.push("Hierarquia por código: nenhum código no formato 1.1.01 foi encontrado no nome das contas.");
     }
+    // ---- Projeção até dezembro (antes das provisões: dá para provisionar um mês projetado) ----
+    if (options.projection && !isMatrix && options.monthGrouping !== "last") {
+        const vsJ = matrix.valueSources || [];
+        const main = vsJ.map((x, i) => ({ x, i })).filter(o => !isAuxSource(o.x));
+        const byName = (n?: string): number => (n ? main.find(o => (o.x.displayName ?? "").trim().toLowerCase() === n.trim().toLowerCase())?.i ?? -1 : -1);
+        const planVsi = byName(options.scenarios?.pl);
+        const actual = byName(options.scenarios?.ac);
+        const res = projectToYearEnd({
+            dataCols,
+            natives,
+            mode: options.projection,
+            measureCount: main.length,
+            actualVsi: actual >= 0 ? actual : main.find(o => o.i !== planVsi)?.i ?? 0,
+            planVsi,
+            chains: inferTotalizers(natives, dataCols, spec.totals).flatMap(t => (t.kind === "sum" ? [] : [{ id: t.id, kind: t.kind, source: t.sources[0] }]))
+        });
+        if (res.from !== undefined) {
+            const sorted = sortColumnsChronologically(res.dataCols, res.natives, main.length);
+            dataCols = sorted.dataCols;
+            natives = sorted.natives;
+        }
+    }
+
     // ---- Provisões e valores modificados (sobem para as contas totalizadoras) ----
     const adjustedCells = new Map<string, Set<number>>();
     const originals = new Map<string, (number | null)[]>();
-    const adjustments = spec.adjustments ?? [];
+    // Cenário: os ajustes da Base e, por cima, os dele.
+    const adjustments = [
+        ...(spec.adjustments ?? []).filter(a => !a.scenario),
+        ...(options.simulation ? (spec.adjustments ?? []).filter(a => a.scenario === options.simulation) : [])
+    ];
     if (adjustments.length && options.applyAdjustments !== false) {
         const ids: string[] = [];
         const seen = new Set<string>();
@@ -1012,6 +1071,11 @@ export function processMatrix(
     // ---- Agrupar colunas por Ano (botão dentro do visual) ----
     let yearGroup: "available" | "grouped" | undefined;
     let collapsedOut: number[] | undefined;
+    /** Meses do seletor quando as colunas estão por ano (o filtro continua valendo por mês). */
+    let filterPeriods: PeriodInfo[] | undefined;
+    /** Colunas visíveis depois de agrupar: meses escolhidos e os anos deles. */
+    let groupedVisible: Set<string> | null = null;
+    let monthKept: Set<string> | null = null;
     /** Acumulados descobertos nos meses (no ano, com poucas colunas, nem sempre dá para descobrir). */
     let monthlyRunning = new Set<string>();
     /** Saldos/acumulados agrupados em Ano: soma dos saldos de cada mês (para a Média mensal). */
@@ -1021,15 +1085,35 @@ export function processMatrix(
     {
         const vsY = matrix.valueSources || [];
         const mcY = vsY.filter(x => !isAuxSource(x)).length;
-        const plan = planYearGroups(dataCols, mcY, vsi => vsY[vsi]?.displayName ?? "Valor");
+        const nameOf = (vsi: number): string => vsY[vsi]?.displayName ?? "Valor";
+        const grouping = !!options.groupYears || !!options.collapsedYears?.length;
+        // Filtro de meses junto com colunas por ano: o ano soma só os meses escolhidos (2026 + jan a mar =
+        // jan a mar de 2026). Os outros anos usam os mesmos meses, para AH e YoY compararem iguais.
+        const keyOfCol = (dc: DataColumnInfo): string => (mcY > 1 ? dc.path.slice(0, -1) : dc.path).join(PATH_SEP);
+        const ymOfCol = dataCols.map(dc => parsePeriod(mcY > 1 ? dc.path.slice(0, -1) : dc.path));
+        let keep: ((i: number) => boolean) | undefined;
+        if (grouping && options.visiblePeriods) {
+            const chosen = new Set(options.visiblePeriods);
+            const inFilter = dataCols.map(dc => !dc.isSubtotal && chosen.has(keyOfCol(dc)));
+            if (inFilter.some((x, i) => x && ymOfCol[i].month !== undefined)) {
+                const yearsIn = new Set(ymOfCol.filter((_, i) => inFilter[i]).map(x => x.year));
+                const monthsIn = new Set(ymOfCol.filter((_, i) => inFilter[i]).map(x => x.month));
+                const byMonth = dataCols.some((dc, i) => !dc.isSubtotal && yearsIn.has(ymOfCol[i].year) && !inFilter[i]);
+                if (byMonth) keep = i => (yearsIn.has(ymOfCol[i].year) ? inFilter[i] : monthsIn.has(ymOfCol[i].month));
+                groupedVisible = new Set([...chosen, ...Array.from(yearsIn, String)]);
+            }
+        }
+        const plan = planYearGroups(dataCols, mcY, nameOf, keep);
         if (plan) {
             yearGroup = "available";
             // Abrir/fechar um ano só: os anos escolhidos viram uma coluna, os outros seguem por mês.
             const partial =
                 !options.groupYears && options.collapsedYears?.length
-                    ? planPartialYearGroups(dataCols, mcY, vsi => vsY[vsi]?.displayName ?? "Valor", new Set(options.collapsedYears))
+                    ? planPartialYearGroups(dataCols, mcY, nameOf, new Set(options.collapsedYears), keep)
                     : null;
             if (options.groupYears || partial) {
+                filterPeriods = listPeriods(dataCols.map(dc => (dc.isSubtotal || dc.hidden ? undefined : keyOfCol(dc))));
+                if (keep) monthKept = new Set(dataCols.filter((_, i) => keep!(i)).map(keyOfCol));
                 if (options.groupYears) yearGroup = "grouped";
                 else collapsedOut = options.collapsedYears!.slice();
                 const groups = options.groupYears ? plan.groups : partial!.groups;
@@ -1120,7 +1204,9 @@ export function processMatrix(
 
     // Matriz simples: se o Power BI não mandar a linha Total (subtotais desligados), soma as contas do 1º nível.
     if (isMatrix && options.showGrandTotal !== false && !natives.some(n => n.id === TOTAL_ROW_ID)) {
-        const top = natives.filter(n => n.depth === 0 && n.hasValues && !n.manual);
+        const all = natives.filter(n => n.depth === 0 && n.hasValues && !n.manual);
+        const plain = options.totalSkipsTotals === false ? all : all.filter(n => !isTotalLabel(n.label));
+        const top = plain.length ? plain : all;
         if (top.length) {
             const values = dataCols.map((_, c) => {
                 let sum = 0;
@@ -1238,28 +1324,15 @@ export function processMatrix(
             prevAux: dc.prevAux,
             periodKey: dc.hidden ? undefined : periodPath.join(PATH_SEP),
             monthCount: dc.monthCount ?? 1,
-            headerNote: dc.note
+            headerNote: dc.note,
+            ...(dc.projected ? { projected: true } : {})
         });
     });
     const dataColumnCount = columns.length;
 
     // ---- Períodos (seletor) ----
-    const periods: PeriodInfo[] = [];
-    const seenPeriods = new Set<string>();
-    for (const c of columns) {
-        if (c.isSubtotal || !c.periodKey || seenPeriods.has(c.periodKey)) continue;
-        seenPeriods.add(c.periodKey);
-        const parts = c.periodKey.split(PATH_SEP);
-        const ym = parsePeriod(parts);
-        periods.push({
-            key: c.periodKey,
-            label: parts.length > 1 ? `${parts[parts.length - 1]} ${parts[0]}` : parts[0],
-            group: parts.length > 1 ? parts[0] : "",
-            year: ym.year,
-            month: ym.month
-        });
-    }
-    const visibleSet = options.visiblePeriods ? new Set(options.visiblePeriods) : null;
+    const periods = listPeriods(columns.map(c => (c.isSubtotal ? undefined : c.periodKey)));
+    const visibleSet = groupedVisible ?? (options.visiblePeriods ? new Set(options.visiblePeriods) : null);
     const isPeriodVisible = (c: ColumnModel): boolean =>
         c.kind !== "data" || !!c.derived || c.isSubtotal === true || !visibleSet || visibleSet.has(c.periodKey ?? "");
 
@@ -1700,11 +1773,12 @@ export function processMatrix(
     // Linha base da AV: uma linha escolhida pelo nome vence; senão Receita Líquida (padrão) ou Bruta.
     let avBaseRow = -1;
     let avBase: ProcessedModel["avBase"];
-    if (analysis?.vertical) {
+    // Achada mesmo com a AV desligada: a dica de ferramenta mostra o peso sobre a mesma linha.
+    if (analysis) {
         const custom = (analysis.verticalBase ?? "").trim();
         if (custom) {
             avBaseRow = evaluator.findRow(custom) ?? -1;
-            if (avBaseRow < 0) warnings.push(`AV: a linha base "${custom}" não foi encontrada; usando a receita.`);
+            if (avBaseRow < 0 && analysis.vertical) warnings.push(`AV: a linha base "${custom}" não foi encontrada; usando a receita.`);
         }
         const wanted: "net" | "gross" = analysis.verticalBasis === "gross" ? "gross" : "net";
         let used: "net" | "gross" | "custom" = "custom";
@@ -1726,7 +1800,7 @@ export function processMatrix(
             }
         }
         if (avBaseRow >= 0) {
-            avBase = { label: rowMeta[avBaseRow].def?.label || rowMeta[avBaseRow].native?.label || "", basis: used, ...(fallback ? { fallback: true } : {}) };
+            avBase = { id: rowMeta[avBaseRow].id, label: rowMeta[avBaseRow].def?.label || rowMeta[avBaseRow].native?.label || "", basis: used, ...(fallback ? { fallback: true } : {}) };
         }
     }
 
@@ -1786,7 +1860,7 @@ export function processMatrix(
                     const y = parsePeriod((c.periodKey ?? "").split(PATH_SEP)).year;
                     const vals: number[] = [];
                     monthly.columns.forEach((mc, mi) => {
-                        if (monthCols[mi].year === y && mc.valueSourceIndex === c.valueSourceIndex) {
+                        if (monthCols[mi].year === y && mc.valueSourceIndex === c.valueSourceIndex && (!monthKept || monthKept.has(mc.periodKey ?? ""))) {
                             const v = mrow.cells[mi]?.display;
                             if (v !== null && v !== undefined) vals.push(v * flip);
                         }
@@ -1986,14 +2060,18 @@ export function processMatrix(
             .filter(d => d.kind === "calculated" && d.parentId && nativeById.has(d.parentId))
             .map(d => d.parentId as string)
     );
+    const autoTotalIds = new Set(finalTotalizers.filter(t => t.kind === "sum").map(t => t.id));
     const rows: ProcessedRow[] = engineRows.map((er, ri) => {
         const { def, native } = rowMeta[ri];
         const childParent = !native && def?.kind === "calculated" && def.parentId ? nativeById.get(def.parentId) : undefined;
         const datasetPreset = native?.datasetPreset;
         const userStyle = def?.style;
+        // Total reconhecido pelo nome "(=)" ou pelos números: já sai destacado, sem ninguém configurar.
+        const autoTotal = options.highlightTotals !== false && !isMatrix && (er.kind === "native" || er.kind === "calculated")
+            && (isTotalLabel(def?.label || native?.label || "") || (!!native && native.depth === 0 && autoTotalIds.has(native.id)));
         const preset: RowStylePreset = isMatrix
             ? userStyle?.preset ?? (native?.id === TOTAL_ROW_ID ? "subtotal" : er.kind === "header" ? "section" : "normal")
-            : userStyle?.preset ?? datasetPreset ?? (native?.id === TOTAL_ROW_ID ? "total" : er.kind === "header" ? "section" : "normal");
+            : userStyle?.preset ?? datasetPreset ?? (native?.id === TOTAL_ROW_ID ? "total" : er.kind === "header" ? "section" : autoTotal ? "subtotal" : "normal");
         const strongPreset = preset !== "normal" || (isMatrix && !!native?.hasChildren);
         const style: ProcessedRow["style"] = {
             ...userStyle,
@@ -2161,6 +2239,23 @@ export function processMatrix(
             p = byIdRow.get(p)?.parentId;
         }
     }
+    // Conta que abre só para mostrar ela mesma ("(=) EBITDA" › "(=) EBITDA"): fica uma linha só.
+    // Se alguém já editou ou provisionou a de baixo, ela continua aparecendo.
+    if (!isMatrix) {
+        const kids = new Map<string, ProcessedRow[]>();
+        rows.forEach(r => {
+            if (r.parentId && !removed.has(r.id)) kids.set(r.parentId, [...(kids.get(r.parentId) ?? []), r]);
+        });
+        const touched = new Set([...adjustments, ...(spec.notes ?? []), ...(spec.cellStyles ?? [])].map(x => x.rowId));
+        // De baixo para cima: três níveis iguais também viram um.
+        [...rows].reverse().forEach(p => {
+            const list = (kids.get(p.id) ?? []).filter(c => !removed.has(c.id));
+            const c = list.length === 1 ? list[0] : undefined;
+            if (!c || p.kind !== "native" || c.kind !== "native" || spec.rows[c.id] || touched.has(c.id)) return;
+            if ((kids.get(c.id) ?? []).some(x => !removed.has(x.id)) || !repeatsParent(c.nativeLabel ?? c.label, p.nativeLabel ?? p.label)) return;
+            if (p.cells.every((v, i) => v.raw === c.cells[i].raw)) removed.add(c.id);
+        });
+    }
     const visibleRows = rows.filter(r => !removed.has(r.id));
     const visibleParents = new Set(visibleRows.map(r => r.parentId).filter((x): x is string => !!x));
     visibleRows.forEach(r => {
@@ -2195,6 +2290,7 @@ export function processMatrix(
         warnings: Array.from(new Set(warnings)),
         rowSubtotalsMissing,
         periods,
+        ...(filterPeriods ? { filterPeriods } : {}),
         yearGroup,
         collapsedYears: collapsedOut,
         showAs: options.showAs && options.showAs !== "value" ? options.showAs : undefined,
@@ -2202,6 +2298,7 @@ export function processMatrix(
         hasAdjustments: adjustments.length > 0,
         ...(avBase ? { avBase } : {}),
         totalizers: finalTotalizers,
+        highlightTotals: options.highlightTotals !== false,
         stackedCount: stacked && analysis ? [analysis.vertical, analysis.horizontal, analysis.yoy].filter(Boolean).length : 0,
         levelCount: natives.reduce((m, n) => (n.id === TOTAL_ROW_ID ? m : Math.max(m, n.depth + 1)), 0)
     };

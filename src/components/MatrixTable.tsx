@@ -48,7 +48,9 @@ import { MatrixCharts, PERIOD_BY } from "./MatrixCharts";
 import type { MatrixEditorApi } from "./StudioEditor";
 import { ColumnGroupControl, DrillControl, DrillInfo, DrillRole, DrillType, hasDrill } from "./DrillControl";
 import { QuickBar, QuickBarProps } from "./QuickBar";
-import type { MatrixViewApi } from "../types/savedViews";
+import type { MatrixViewApi, MatrixViewState } from "../types/savedViews";
+import { useChange } from "./useChange";
+import { isTotalLabel } from "../engine/matrixProcessor";
 import { DEFAULT_MATRIX_UI, MatrixUi } from "../types/barButtons";
 import { HeaderIcon, IconPicker } from "./HeaderIcon";
 import { EXPORT_BLOCKED_MSG, ExportButton, copyText } from "./ExportButton";
@@ -76,6 +78,10 @@ export interface MatrixTableProps {
     viewsSlot?: React.ReactNode;
     /** Ler e aplicar o estado da Matriz numa visão salva. */
     stateRef?: React.MutableRefObject<MatrixViewApi | null>;
+    /** Tela lembrada: como a tabela estava da última vez (lida só na montagem). */
+    initialState?: MatrixViewState;
+    /** Avisa o que está diferente do padrão, para lembrar. */
+    onState?: (s: MatrixViewState) => void;
     model: ProcessedModel;
     config: MatrixConfig;
     theme: SpecTheme;
@@ -88,6 +94,8 @@ export interface MatrixTableProps {
     chart?: React.ReactNode;
     /** Painel de formatação: gráficos permitidos no visual todo. */
     chartsAllowed?: boolean;
+    /** A linha Total e os gráficos por período não somam as linhas "(=)". */
+    skipTotals?: boolean;
     /** Coluna Total (soma dos períodos) — opção do painel de formatação. */
     showColumnTotal?: boolean;
     /** Coluna Média (média dos períodos) — opção do painel de formatação. */
@@ -172,35 +180,36 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         : uiRaw;
 
     // ---- Estado da visualização ----
-    const [search, setSearch] = React.useState("");
-    const [colSearch, setColSearch] = React.useState<Record<string, string>>({});
+    const [init] = React.useState<MatrixViewState>(props.initialState ?? {});
+    const [search, setSearch] = React.useState(init.search ?? "");
+    const [colSearch, setColSearch] = React.useState<Record<string, string>>(init.colSearch ?? {});
     /** null = automático (níveis do campo Linhas); lista = escolhido pelo usuário (pode ser vazia). */
-    const [groupBy, setGroupBy] = React.useState<string[] | null>(config.groupBy ?? null);
-    const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(new Set());
-    const [groupsAllOpen, setGroupsAllOpen] = React.useState(false);
+    const [groupBy, setGroupBy] = React.useState<string[] | null>(init.groupBy !== undefined ? init.groupBy : config.groupBy ?? null);
+    const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(new Set(init.collapsedGroups ?? []));
+    const [groupsAllOpen, setGroupsAllOpen] = React.useState(!!init.groupsAllOpen);
     /** Filtro vindo do clique numa barra do gráfico. */
     const [pick, setPick] = React.useState<{ colId: string; value: string } | null>(null);
     const [insightLocal, setInsightLocal] = React.useState<NonNullable<MatrixConfig["insight"]>>(config.insight ?? {});
     const insightKey = JSON.stringify(config.insight ?? {});
     React.useEffect(() => setInsightLocal(config.insight ?? {}), [insightKey]);  
-    const [display, setDisplay] = React.useState<"matrix" | "table" | "stepped">(config.display ?? "matrix");
-    React.useEffect(() => setDisplay(config.display ?? "matrix"), [config.display]);
+    const [display, setDisplay] = React.useState<"matrix" | "table" | "stepped">(init.display ?? config.display ?? "matrix");
+    useChange(() => setDisplay(config.display ?? "matrix"), [config.display]);
     const chartsOn = props.chartsAllowed !== false && config.showCharts !== false && ui.chart && !ui.tableOnly;
-    const [sort, setSort] = React.useState<{ id: string; dir: "asc" | "desc" } | null>(null);
-    const [filter, setFilter] = React.useState<FilterGroup | undefined>(undefined);
-    const [formula, setFormula] = React.useState("");
+    const [sort, setSort] = React.useState<{ id: string; dir: "asc" | "desc" } | null>(init.sort ?? null);
+    const [filter, setFilter] = React.useState<FilterGroup | undefined>(init.filter as FilterGroup | undefined);
+    const [formula, setFormula] = React.useState(init.formula ?? "");
     const [viewId, setViewId] = React.useState<string>("");
     const [page, setPage] = React.useState(0);
-    const [pageSizeSel, setPageSize] = React.useState(config.pageSize);
+    const [pageSizeSel, setPageSize] = React.useState(init.pageSize ?? config.pageSize);
     // Sem rodapé (ou "Só a tabela") não há paginação: todas as linhas, com rolagem.
     const showFoot = !ui.tableOnly && ui.footer !== false && config.paging !== false;
     const pageSize = showFoot ? pageSizeSel : 0;
-    const [density, setDensity] = React.useState<MatrixDensity>(config.density);
+    const [density, setDensity] = React.useState<MatrixDensity>(init.density ?? config.density);
     const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
-    const [localHidden, setLocalHidden] = React.useState<Record<string, boolean>>({});
+    const [localHidden, setLocalHidden] = React.useState<Record<string, boolean>>(init.hidden ?? {});
     const [colMenu, setColMenu] = React.useState<{ id: string; x: number; y: number } | null>(null);
     /** Linha de busca embaixo dos cabeçalhos: aparece sob demanda (menu da coluna) ou quando há busca. */
-    const [colSearchOn, setColSearchOn] = React.useState(false);
+    const [colSearchOn, setColSearchOn] = React.useState(Object.values(init.colSearch ?? {}).some(Boolean));
     /** Painel "Campos" (Linhas › Colunas › Valores), como a lista de campos da Tabela Dinâmica. */
     const [fieldsOpen, setFieldsOpen] = React.useState(false);
     const dragField = React.useRef<{ id: string; zone: "groups" | "dims" | "values" } | null>(null);
@@ -214,16 +223,16 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const [naming, setNaming] = React.useState<string | null>(null);
     const [exportOk, setExportOk] = React.useState(false);
     // Interação: larguras arrastadas, ordem das colunas, escala, Top N, 2ª ordenação, notas, seleção de células.
-    const [localWidths, setLocalWidths] = React.useState<Record<string, number>>({});
-    const [colOrder, setColOrder] = React.useState<string[] | null>(config.columnOrder ?? null);
+    const [localWidths, setLocalWidths] = React.useState<Record<string, number>>(init.widths ?? {});
+    const [colOrder, setColOrder] = React.useState<string[] | null>(init.order !== undefined ? init.order : config.columnOrder ?? null);
     const orderKey = (config.columnOrder ?? []).join("|");
-    React.useEffect(() => setColOrder(config.columnOrder ?? null), [orderKey]);  
-    const [scale, setScale] = React.useState<"none" | "thousands" | "millions">(config.numberScale ?? "none");
-    React.useEffect(() => setScale(config.numberScale ?? "none"), [config.numberScale]);
-    const [topN, setTopN] = React.useState<number>(config.topN ?? 0);
-    React.useEffect(() => setTopN(config.topN ?? 0), [config.topN]);
-    const [sort2, setSort2] = React.useState<{ id: string; dir: "asc" | "desc" } | null>(null);
-    const [localCfg, setLocalCfg] = React.useState<Record<string, Partial<MatrixColumnConfig>>>({});
+    useChange(() => setColOrder(config.columnOrder ?? null), [orderKey]);  
+    const [scale, setScale] = React.useState<"none" | "thousands" | "millions">(init.scale ?? config.numberScale ?? "none");
+    useChange(() => setScale(config.numberScale ?? "none"), [config.numberScale]);
+    const [topN, setTopN] = React.useState<number>(init.topN ?? config.topN ?? 0);
+    useChange(() => setTopN(config.topN ?? 0), [config.topN]);
+    const [sort2, setSort2] = React.useState<{ id: string; dir: "asc" | "desc" } | null>(init.sort2 ?? null);
+    const [localCfg, setLocalCfg] = React.useState<Record<string, Partial<MatrixColumnConfig>>>(init.cfg ?? {});
     const [notesOpen, setNotesOpen] = React.useState(false);
     const [sel, setSel] = React.useState<{ r: number; c: number; r2: number; c2: number } | null>(null);
     const [toast, setToast] = React.useState("");
@@ -259,10 +268,10 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         return () => ro.disconnect();
     }, []);
 
-    React.useEffect(() => setPageSize(config.pageSize), [config.pageSize]);
+    useChange(() => setPageSize(config.pageSize), [config.pageSize]);
     const groupKey = config.groupBy ? config.groupBy.join("|") || "∅" : "auto";
-    React.useEffect(() => setGroupBy(config.groupBy ?? null), [groupKey]);  
-    React.useEffect(() => setDensity(config.density), [config.density]);
+    useChange(() => setGroupBy(config.groupBy ?? null), [groupKey]);  
+    useChange(() => setDensity(config.density), [config.density]);
     React.useEffect(() => {
         let alive = true;
         props.bridge
@@ -274,6 +283,31 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         };
          
     }, []);
+
+    // Lembrar a tela: só o que está diferente do padrão do relatório.
+    const memory: MatrixViewState = {};
+    const differs = (a: unknown, b: unknown): boolean => JSON.stringify(a) !== JSON.stringify(b);
+    if (search.trim()) memory.search = search;
+    if (Object.values(colSearch).some(t => t.trim())) memory.colSearch = colSearch;
+    if (filter) memory.filter = filter;
+    if (formula.trim()) memory.formula = formula;
+    if (differs(groupBy, config.groupBy ?? null)) memory.groupBy = groupBy;
+    if (groupsAllOpen) memory.groupsAllOpen = true;
+    if (collapsedGroups.size) memory.collapsedGroups = Array.from(collapsedGroups);
+    if (display !== (config.display ?? "matrix")) memory.display = display;
+    if (sort) memory.sort = sort;
+    if (sort2) memory.sort2 = sort2;
+    if (Object.keys(localHidden).length) memory.hidden = localHidden;
+    if (differs(colOrder, config.columnOrder ?? null)) memory.order = colOrder;
+    // Quem edita já grava larguras e ajustes de coluna no relatório.
+    if (!canEdit && Object.keys(localWidths).length) memory.widths = localWidths;
+    if (!canEdit && Object.keys(localCfg).length) memory.cfg = localCfg;
+    if (scale !== (config.numberScale ?? "none")) memory.scale = scale;
+    if (topN !== (config.topN ?? 0)) memory.topN = topN;
+    if (density !== config.density) memory.density = density;
+    if (pageSizeSel !== config.pageSize) memory.pageSize = pageSizeSel;
+    const memoryKey = JSON.stringify(memory);
+    React.useEffect(() => props.onState?.(memory), [memoryKey]);
 
     const hiddenOf = (c: TCol): boolean => localHidden[c.id] ?? !!c.cfg.hidden;
     if (props.stateRef) {
@@ -488,7 +522,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     type Item =
         | { kind: "group"; key: string; depth: number; col: TCol; value: TValue | undefined; rows: TRow[] }
         | { kind: "gsub"; key: string; depth: number; col: TCol; value: TValue | undefined; rows: TRow[] }
-        | { kind: "row"; row: TRow; depth: number };
+        | { kind: "row"; row: TRow; depth: number; solo?: boolean };
+    const isSolo = (rs: TRow[], level: number, name: string): boolean => {
+        const leafCol = visibleCols[0];
+        return rs.length === 1 && level + 1 === activeGroups.length && !!leafCol && leafCol.kind === "text" && (rs[0].values[leafCol.id]?.display ?? "").trim().toLowerCase() === name.trim().toLowerCase();
+    };
     const items = React.useMemo<Item[]>(() => {
         if (!activeGroups.length) {
             if (topN > 0 && rankColId && sorted.length > topN) {
@@ -516,6 +554,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             arrangeBuckets(buckets, level).forEach(([k, rs]) => {
                 const key = `${prefix}${k}`;
                 const value = k.startsWith("Outros (") && level === 0 && topN > 0 ? { text: k, num: null, date: null, display: k } : rs[0].values[col.id];
+                // Grupo de uma linha só com o mesmo nome: mostra a linha direto, com cara de grupo.
+                if (isSolo(rs, level, k)) {
+                    out.push({ kind: "row", row: rs[0], depth: level, solo: true });
+                    return;
+                }
                 out.push({ kind: "group", key, depth: level, col, value, rows: rs });
                 const open = groupsAllOpen ? !collapsedGroups.has(key) : collapsedGroups.has(key);
                 if (!open) return;
@@ -785,7 +828,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     const heatColor = (c: TCol, n: number | null | undefined): string | undefined => {
         const st = heatStats.get(c.id);
         if (!st || n === null || n === undefined || n === 0) return undefined;
-        if (n > 0) return st.max > 0 ? `rgba(60, 88, 180, ${(0.06 + 0.38 * (n / st.max)).toFixed(3)})` : undefined;
+        if (n > 0) return st.max > 0 ? `rgba(0, 0, 0, ${(0.06 + 0.38 * (n / st.max)).toFixed(3)})` : undefined;
         return st.min < 0 ? `rgba(192, 57, 43, ${(0.06 + 0.34 * (n / st.min)).toFixed(3)})` : undefined;
     };
     /** Fora do padrão: mais de 2 desvios-padrão da média da coluna (linhas na tela). */
@@ -829,11 +872,34 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
     };
 
     // ---- Larguras e colunas fixas ----
+    const numW = config.rowNumbers ? 40 : 0;
+    const lead = (config.expandable ? 28 : 0) + numW;
     const baseWidth = (c: TCol): number => localWidths[c.id] || c.cfg.width || DEFAULT_WIDTH[c.type] || 140;
     // Na Matriz a primeira coluna também mostra os grupos: fica mais larga.
     // 1ª coluna com grupos: larga por padrão, mas o usuário pode estreitar arrastando.
     const widthOf = (c: TCol): number =>
-        activeGroups.length && c.id === visibleCols[0]?.id && !localWidths[c.id] && !c.cfg.width ? Math.max(baseWidth(c), 240 + activeGroups.length * 18) : baseWidth(c);
+        activeGroups.length && c.id === visibleCols[0]?.id && !localWidths[c.id] && !c.cfg.width
+            ? // Visual estreito: no máximo 45% da largura, para os números aparecerem.
+              Math.max(140, Math.min(Math.max(baseWidth(c), 240 + activeGroups.length * 18), Math.round(viewW * 0.45) - lead))
+            : baseWidth(c);
+    /** Linha Total: sem as linhas "(=)", que já são somas de outras (senão conta em dobro). Só com elas na tela, soma elas. */
+    const isSumRow = (r: TRow): boolean => data.columns.some(c => c.source === "level" && isTotalLabel(r.values[c.id]?.display ?? ""));
+    const withoutSums = (rows: TRow[]): TRow[] => {
+        if (props.skipTotals === false) return rows;
+        const plain = rows.filter(r => !isSumRow(r));
+        return plain.length ? plain : rows;
+    };
+    const forTotal = React.useMemo(() => withoutSums(sorted), [sorted, data.columns, props.skipTotals]);
+    const isTotalName = (t?: string): boolean => model.highlightTotals !== false && !!t && isTotalLabel(t);
+    /** Tabela: nome igual ao da linha de cima fica apagado, para o olho achar onde o grupo muda. */
+    const repeatsAbove = (ri: number, c: TCol): boolean => {
+        if (activeGroups.length || c.source !== "level" || ri <= 0) return false;
+        const cur = items[ri];
+        const up = items[ri - 1];
+        const lvl = visibleCols.filter(x => x.source === "level");
+        if (cur?.kind !== "row" || up?.kind !== "row" || lvl.length < 2 || lvl[lvl.length - 1].id === c.id) return false;
+        return lvl.slice(0, lvl.findIndex(x => x.id === c.id) + 1).every(x => cur.row.values[x.id]?.display === up.row.values[x.id]?.display);
+    };
     /** Largura que cabe o conteúdo (cabeçalho + valores na tela), como o duplo clique do Excel. */
     const fitWidth = (c: TCol): number => {
         const sample = sorted.slice(0, 400);
@@ -856,8 +922,6 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             props.onConfig({ columns: cols });
         }
     };
-    const numW = config.rowNumbers ? 40 : 0;
-    const lead = (config.expandable ? 28 : 0) + numW;
     const hasLead = lead > 0;
     const rowNo = new Map(sorted.map((r, i) => [r.id, i + 1]));
     const stickyLeft: Record<string, number> = {};
@@ -956,11 +1020,12 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
             });
             arrangeBuckets(buckets, level).forEach(([k, b]) => {
                 rows.push({ level, kind: "group", bold: true, cells: groupCells(k, b, level) });
+                if (isSolo(b, level, k)) return;
                 walk(b, level + 1);
             });
         };
         walk(sorted, 0);
-        if (config.showTotalRow && sorted.length) rows.push({ kind: "total", bold: true, cells: groupCells("Total", sorted, null) });
+        if (config.showTotalRow && sorted.length) rows.push({ kind: "total", bold: true, cells: groupCells("Total", forTotal, null) });
         const title = config.title || model.rowLevelNames[0] || "Tabela";
         const table: ExportTable = {
             title,
@@ -993,7 +1058,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
         const nums = data.columns.filter(c => c.kind === "number" && c.model && c.model.valueSourceIndex === firstNumeric?.model?.valueSourceIndex);
         const totalCol = nums.find(c => c.model?.derived?.type === "total") ?? (nums.length === 1 ? nums[0] : undefined);
         if (totalCol && totalCol.type !== "percent" && totalCol.model?.measureFormat?.type !== "percent") {
-            const sum = filtered.reduce((s, r) => s + (r.values[totalCol.id]?.num ?? 0), 0);
+            const sum = (props.skipTotals === false ? filtered : withoutSums(filtered)).reduce((s, r) => s + (r.values[totalCol.id]?.num ?? 0), 0);
             const name = (totalCol.model && model.measureNames?.[totalCol.model.valueSourceIndex]) || "total";
             parts.push(`${formatTotal(totalCol, sum)} em ${name}`);
         }
@@ -2086,7 +2151,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                     {notes.length ? (
                         <span className="mx-popwrap" onClick={e => e.stopPropagation()}>
                             <button type="button" className={`mx-btn${notesOpen ? " on" : ""}`} title="Notas escritas nas células" onClick={() => setNotesOpen(o => !o)}>
-                                💬 {notes.length}
+                                ✎ {notes.length}
                             </button>
                             {notesOpen ? (
                                 <div className="mx-pop mx-pop-right mx-notes" ref={flipRef}>
@@ -2258,6 +2323,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                             trendSeries={trendSeries}
                             format={formatTotal}
                             isPct={isPct}
+                            withoutSums={withoutSums}
                             locale={locale}
                             pick={pick}
                             onPick={(colId, value) => setPick(pick && pick.colId === colId && pick.value === value ? null : { colId, value })}
@@ -2316,7 +2382,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                             let span = 1;
                                             while (i + span < visibleCols.length && visibleCols[i + span].group === c.group) span++;
                                             return (
-                                                <th key={`g:${c.id}`} colSpan={span} className="mx-th-group">
+                                                <th key={`g:${c.id}`} colSpan={span} className={`mx-th-group${span > 2 ? " mx-th-stick" : ""}`} style={{ ["--mx-first-w" as string]: `${lead + (visibleCols[0] && visibleCols[0].id !== c.id ? widthOf(visibleCols[0]) : 0)}px` } as React.CSSProperties}>
                                                     {props.onYearToggle && !editor && props.model.yearGroup && /^\d{4}$/.test(c.group) ? (
                                                         <span
                                                             className="mx-year-toggle"
@@ -2370,7 +2436,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         {hasLead ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
                                         {visibleCols.map((c, i) => {
                                             const pinned = stickyLeft[c.id] !== undefined;
-                                            const sum = sumOf(c, sorted);
+                                            const sum = sumOf(c, forTotal);
                                             const pctText = analysisOf(c, sorted, null);
                                             return (
                                                 <td
@@ -2378,7 +2444,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                     className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${i > 0 && !pctText && sum !== null && sum < 0 && theme.negativeRed !== false ? " mx-neg" : ""}`}
                                                     style={pinned ? { left: stickyLeft[c.id] } : undefined}
                                                 >
-                                                    {i === 0 ? "Total" : pctText ?? (sum !== null ? formatTotal(c, sum) : "")}
+                                                    {i === 0 ? <span title={forTotal.length < sorted.length ? "Sem as linhas (=), que já são somas de outras" : undefined}>Total</span> : pctText ?? (sum !== null ? formatTotal(c, sum) : "")}
                                                 </td>
                                             );
                                         })}
@@ -2398,7 +2464,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         const open = isSub ? true : isGroupOpen(item.key);
                                         const noNums = !isSub && open && config.subtotalPos === "bottom";
                                         return (
-                                            <tr key={`${isSub ? "s" : "g"}:${item.key}`} className={`mx-group mx-group-d${item.depth}${isSub ? " mx-gsub" : ""}`} onClick={() => !isSub && toggleGroup(item.key)}>
+                                            <tr key={`${isSub ? "s" : "g"}:${item.key}`} className={`mx-group mx-group-d${item.depth}${isSub ? " mx-gsub" : ""}${isTotalName(item.value?.display) ? " mx-eq" : ""}`} onClick={() => !isSub && toggleGroup(item.key)}>
                                                 {hasLead ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
                                                 <td
                                                     colSpan={groupSpan}
@@ -2440,7 +2506,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                     return (
                                         <React.Fragment key={r.id}>
                                             <tr
-                                                className={`${props.selectedIds.has(r.id) ? "mx-checked" : ""}${open ? " mx-open" : ""}${editor?.activeRowId === r.id ? " mx-active-row" : ""}${editor ? " mx-editable" : ""}`}
+                                                className={`${item.solo ? `mx-group mx-solo mx-group-d${item.depth} ` : ""}${isTotalName(r.values[visibleCols[0]?.id]?.display) ? "mx-eq " : ""}${props.selectedIds.has(r.id) ? "mx-checked" : ""}${open ? " mx-open" : ""}${editor?.activeRowId === r.id ? " mx-active-row" : ""}${editor ? " mx-editable" : ""}`}
                                                 style={rowStyleOf(r)}
                                                 onClick={e => {
                                                     if (editor) editor.pickRow(r.id);
@@ -2477,11 +2543,11 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                     const pinned = stickyLeft[c.id] !== undefined;
                                                     const v = r.values[c.id];
                                                     const style = cellStyle(c, r);
-                                                    const indent = ci === 0 && item.depth ? { paddingLeft: 10 + item.depth * 18 } : undefined;
+                                                    const indent = ci === 0 && (item.depth || item.solo) ? { paddingLeft: 10 + item.depth * 18 + (item.solo ? 14 : 0) } : undefined;
                                                     return (
                                                         <td
                                                             key={c.id}
-                                                            className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${c.source === "level" && c.level === 0 && !activeGroups.length ? " mx-primary" : ""}${v?.note ? " mx-has-note" : ""}${editor?.activeCell && c.model && editor.activeCell.rowId === r.id && editor.activeCell.colId === c.model.id ? " mx-active-cell" : ""}${inSel(ri, ci) ? " mx-sel" : ""}${findCls(ri, ci)}${isOutlier(c, r) ? " mx-outlier" : ""}`}
+                                                            className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${c.source === "level" && c.level === 0 && !activeGroups.length ? " mx-primary" : ""}${repeatsAbove(ri, c) ? " mx-repeat" : ""}${v?.note ? " mx-has-note" : ""}${editor?.activeCell && c.model && editor.activeCell.rowId === r.id && editor.activeCell.colId === c.model.id ? " mx-active-cell" : ""}${inSel(ri, ci) ? " mx-sel" : ""}${findCls(ri, ci)}${isOutlier(c, r) ? " mx-outlier" : ""}`}
                                                             style={{ ...(pinned ? { left: stickyLeft[c.id] } : {}), ...indent, ...style }}
                                                             title={v?.note ? `Nota: ${v.note}` : c.kind === "text" && v?.display ? v.display : undefined}
                                                             onMouseDown={e => pickCell(ri, ci, e.shiftKey)}
@@ -2561,7 +2627,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                         {hasLead ? <td className="mx-sticky" style={{ left: 0 }} /> : null}
                                         {visibleCols.map((c, i) => {
                                             const pinned = stickyLeft[c.id] !== undefined;
-                                            const sum = sumOf(c, sorted);
+                                            const sum = sumOf(c, forTotal);
                                             const pctText = analysisOf(c, sorted, null);
                                             return (
                                                 <td
@@ -2569,7 +2635,7 @@ export const MatrixTable: React.FC<MatrixTableProps> = props => {
                                                     className={`mx-align-${alignOf(c)}${pinned ? " mx-sticky" : ""}${i > 0 && !pctText && sum !== null && sum < 0 && theme.negativeRed !== false ? " mx-neg" : ""}`}
                                                     style={pinned ? { left: stickyLeft[c.id] } : undefined}
                                                 >
-                                                    {i === 0 ? "Total" : pctText ?? (sum !== null ? formatTotal(c, sum) : "")}
+                                                    {i === 0 ? <span title={forTotal.length < sorted.length ? "Sem as linhas (=), que já são somas de outras" : undefined}>Total</span> : pctText ?? (sum !== null ? formatTotal(c, sum) : "")}
                                                 </td>
                                             );
                                         })}

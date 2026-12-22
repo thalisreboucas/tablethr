@@ -20,6 +20,8 @@ export interface ViewsMenuProps {
     onRename: (id: string, name: string) => void;
     onDelete: (id: string) => void;
     onDefault: (id: string | null) => void;
+    /** Esquece o que ficou lembrado e volta ao padrão do relatório (ausente = nada lembrado). */
+    onReset?: () => void;
 }
 
 export const ViewsMenu: React.FC<ViewsMenuProps> = props => {
@@ -130,6 +132,11 @@ export const ViewsMenu: React.FC<ViewsMenuProps> = props => {
                             ) : null}
                         </div>
                     ))}
+                    {props.onReset ? (
+                        <button type="button" className="fs-link-btn fs-views-reset" title="Esquece período, contas abertas e análises lembrados neste visual" onClick={props.onReset}>
+                            ↺ Voltar ao padrão do relatório
+                        </button>
+                    ) : null}
                     {canSave ? (
                         <div className="fs-views-new">
                             <div className="fs-views-title">Salvar a tela atual</div>

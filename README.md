@@ -4,7 +4,7 @@
 
 # tablethr: Financial Studio e Matrix Grid
 
-> **⬇ [Baixar a última versão (v<!-- versao -->3.0<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
+> **⬇ [Baixar a última versão (v<!-- versao -->4.0<!-- /versao -->)](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** · no Power BI, **… → Importar um visual de um arquivo**
 
 Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes com cara de relatório financeiro (padrão IBCS). Linhas calculadas com fórmulas estilo Excel, provisões e simulações direto na célula, análises vertical e horizontal, gráficos e exportação para Excel e PDF. Tudo configurado dentro do visual, sem uma medida DAX para cada linha.
 
@@ -26,6 +26,7 @@ Visual personalizado do Power BI para DRE, DFC, Balanço Patrimonial e matrizes 
 | **Matriz · Degraus · Tabela** | Três formatos num clique. Em Degraus os níveis ficam numa coluna só, recuados |
 | **Painel Campos** | Linhas › Colunas › Valores, como na Tabela Dinâmica: arraste para agrupar, reordenar, mostrar ou esconder |
 | **Visões salvas** | Guarda Total, Média, análises, período e contas abertas com um nome, para trocar de leitura num clique |
+| **Tela lembrada** | Período, contas abertas, análises, filtros e ordenação voltam como estavam ao trocar de página ou reabrir o relatório |
 | **Publicação** | "Só a tabela", bordas Mínimas / Linhas / Grade, paginação opcional e "Leitores podem personalizar" para travar o relatório |
 | **Spec JSON** | A configuração inteira vira um JSON que pode ser copiado entre relatórios |
 | **Exportação** | Excel (.xlsx) e PDF direto do visual |
@@ -45,6 +46,45 @@ O formato do filtro fica em **Formatar → Layout → Filtro: formato** (ou na a
 No formato Texto valem, por exemplo: `2026`, `2025, 2026`, `2024 a 2026`, `mar/2026`, `março de 2026`, `03/2026`, `jan-jun 2026`, `jan, mar 2026`, `1T2026`, `2º semestre 2025`, `nov/2025 a fev/2026` e `todos`. Sem ano, vale o último ano dos dados. Um período que o visual não entende, ou um ano que não existe nos dados, deixa a caixa vermelha e mantém o filtro anterior.
 
 A setinha ▾ à esquerda do filtro minimiza a barra: fica só um resumo do período escolhido, que abre de novo com um clique.
+
+## Tela lembrada
+
+O visual volta como foi deixado: período, contas abertas, Total e Média, AV / AH / YoY, Mês / Ano, filtros minimizados e, na Matriz, formato, busca, filtros, ordenação e agrupamento.
+
+| Quem | Trocar de página | Fechar e abrir de novo |
+|---|---|---|
+| Quem edita | Volta igual | Volta igual, se o relatório foi salvo |
+| Quem lê o relatório publicado | Volta igual | Abre como o autor salvou |
+
+- O que o autor deixa na tela ao salvar é o que os leitores veem ao abrir. Para abrir sempre no padrão, desligue **Formatar → Tipo de tabela → Lembrar a tela como eu deixei**.
+- Para esquecer o que ficou lembrado: **☰ Visões → Voltar ao padrão do relatório** (na Matriz, **⚙ Opções** e o filtro de período).
+- Período não escolhido segue os dados: em janeiro o relatório passa sozinho para o ano novo. Atalhos como Últ. trimestre são recalculados.
+- A tela lembrada vale antes da visão padrão (★). Marcar uma visão como padrão também mostra ela na hora.
+
+## Análise
+
+No Financeiro (DRE e DFC), o botão **Análise ▾** da barra troca a tabela por outra leitura dos mesmos dados:
+
+| Tela | O que mostra |
+|---|---|
+| Cascata | Da receita ao resultado, conta por conta. O que a tabela não explica aparece como "Outros" |
+| Ponte | O que levou um total de um período ao outro. Escolha qual total explicar |
+| Comparar | Dois períodos, ou real e orçado, com barras, diferença e %. Marque "Só as 10 maiores variações" para focar |
+| Múltiplos | Um gráfico pequeno por conta. Clique num grupo para ver as contas de dentro |
+| Resumo | Texto pronto para ata ou conselho, com botão de copiar |
+
+No mesmo menu:
+
+- **Cartões no topo**: receita, lucro bruto, EBITDA e resultado, com variação e peso na receita. Para escolher as contas, use *Análises AV/AH/YoY › Cartões: contas* no painel de formatação, separando com `;`.
+- **Comparar com**: ano anterior (os mesmos meses), período anterior, orçado (quando a medida está em *Cenários*) ou um período digitado, como `jan a mar/2025`.
+- **Completar até dezembro**: preenche os meses que faltam com a média dos últimos 3, 6 ou 12 meses, o ano anterior ou o orçado. Os meses saem em itálico com "proj.", na tela e na exportação.
+- **Cenário**: Base, Otimista e Pessimista. No Editar, clique numa célula, escolha o cenário e provisione. O ajuste do cenário soma por cima da Base.
+
+**⌕ Contas** busca uma conta pelo nome, esconde as zeradas e as menores que um valor. Os totais ficam e não mudam.
+
+**Alertas**: no Editar, clique no nome da conta e abra *Alertas*. As regras são valor abaixo ou acima, peso na receita e mudança contra o mês anterior.
+
+**Filtro da página**: em *Tipo de tabela › Filtro de período vale para a página toda*, o período escolhido no visual filtra os outros visuais. Precisa de colunas de Ano e Mês (ou Data) de uma tabela calendário; a hierarquia automática de datas não serve.
 
 ## Balanço Patrimonial
 
@@ -70,16 +110,38 @@ A AV % usa a **Receita Líquida** como 100% por padrão. Ao lado do botão AV % 
 
 Quando o plano não tem Receita Líquida, a AV usa a primeira conta e o botão s/ Líquida mostra um "!" (o motivo aparece ao passar o mouse). Para usar outra linha qualquer, escreva o nome em **AV: outra linha base**: ela vence a escolha Líquida / Bruta.
 
+## Editor
+
+O painel da direita tem quatro abas fixas e uma busca que procura em todas as opções:
+
+| Aba | Para que serve | Quando grava |
+|---|---|---|
+| Seleção | Nome, tipo, cores, números e regras da linha, coluna ou célula clicada. Sem nada clicado, mostra por onde começar | Ao clicar em Salvar |
+| Estilo | A tabela inteira: tema, números, letra, linhas, cores, barra de botões, fundo e borda | Ao clicar em Salvar |
+| Opções | O que aparece e como o relatório se comporta (período, botões, totais, análises) | Na hora |
+| Cálculo | Como cada linha chega no valor | Ao clicar em Salvar |
+
+- Um ponto preto no título da seção avisa que algo ali foi personalizado.
+- **Copiar aparência / Colar** leva tipo, cores, letra, bordas e formato de uma linha para outra (ou para várias marcadas com Ctrl). Sinal e regra da coluna Total não são copiados.
+- **Estilo → Usar este estilo em outro relatório** copia um código com o estilo inteiro para colar em outro visual.
+- **Voltar tudo ao estilo padrão** devolve o preto e branco sem mexer em linhas, fórmulas e provisões.
+
+## Linhas de total
+
+Linhas com "(=)" no nome, ou que o visual reconhece como total pelos números, aparecem em negrito com uma linha em cima, sem configurar nada. Um tipo escolhido no editor ou a medida **Estilo da linha** valem mais. Para desligar: **Formatar → Totais → Destacar linhas de total (=)**.
+
+Quando uma conta abre só para mostrar outra com o mesmo nome (comum em planos de contas com níveis completados), o visual mostra uma linha só. Se a conta de baixo já foi editada ou provisionada, ela continua aparecendo.
+
 ## Provisões e valores ajustados
 
 No editor, clique numa célula de valor. O painel à direita oferece quatro ações:
 
 | Ação | Efeito |
 |---|---|
-| Provisionar (+) | Soma o valor ao que veio dos dados |
-| Trocar valor | Substitui o valor da célula |
+| Provisionar | Soma o valor ao que veio dos dados |
+| Trocar | Substitui o valor da célula |
 | Ajustar % | Aplica um percentual sobre o valor atual |
-| Dividir (÷) | Divide um total em partes iguais entre os meses escolhidos. Os centavos que sobram vão para o último mês |
+| Dividir | Divide um total em partes iguais entre os meses escolhidos. Os centavos que sobram vão para o último mês |
 
 Numa **linha com fórmula** valem Provisionar e Dividir: a provisão soma por cima do resultado da fórmula (a célula fica com *), entra nas fórmulas que usam a linha e nos totais abaixo. Trocar valor e Ajustar % ficam de fora, porque brigariam com a fórmula.
 
@@ -97,7 +159,7 @@ O botão **✱ Com / Sem ajustes** na barra alterna entre os valores ajustados e
 
 ## Tela de cálculo
 
-No editor, o botão **🧮 Cálculo** mostra como cada linha chega no valor:
+No editor, a aba **Cálculo** mostra como cada linha chega no valor:
 
 | Linha | O que aparece |
 |---|---|
@@ -108,7 +170,7 @@ No editor, o botão **🧮 Cálculo** mostra como cada linha chega no valor:
 | Linha nova sem fórmula | Valores digitados e onde eles somam |
 | Conta do Power BI | Valor do Power BI e, se houver, "+ provisões" |
 
-Uma linha com cara de total cuja composição não foi reconhecida fica destacada em laranja: provisões acima dela não chegam lá. Para corrigir, clique em **Definir composição** (ou **Corrigir composição**), marque cada linha com +, − ou "não entra" e salve. O painel confere a composição contra os valores do total mês a mês antes de salvar. **Voltar ao automático** apaga a composição definida à mão.
+Uma linha com cara de total cuja composição não foi reconhecida fica destacada com fundo cinza e faixa preta: provisões acima dela não chegam lá. Para corrigir, clique em **Definir composição** (ou **Corrigir composição**), marque cada linha com +, − ou "não entra" e salve. O painel confere a composição contra os valores do total mês a mês antes de salvar. **Voltar ao automático** apaga a composição definida à mão.
 
 ## Fórmulas
 
@@ -195,7 +257,7 @@ A pasta [`examples/`](examples) tem os dados das telas acima:
    | Data (Ano › Mês) / Colunas | `Data` (hierarquia Ano › Mês) |
    | Valores | `Soma de Valor` |
 
-4. Abra o editor (**Formatar → Editar tabela → Abrir tela de edição**), vá em **Outras opções**, cole o conteúdo de `spec-dre-exemplo.json`, clique em **Importar** e depois em **Salvar**.
+4. Abra o editor (**Formatar → Editar tabela → Abrir tela de edição**), vá em **Opções → Avançado → Modelo JSON**, cole o conteúdo de `spec-dre-exemplo.json`, clique em **Importar** e depois em **Salvar**.
 
 O spec de exemplo cria estas linhas:
 
@@ -247,7 +309,7 @@ SWITCH (
 
 ### Visual pronto
 
-Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->3.0<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
+Baixe **[tablethr-latest.pbiviz](https://github.com/thalisreboucas/tablethr/raw/main/dist/tablethr-latest.pbiviz)** (versão <!-- versao -->4.0<!-- /versao -->) e importe no Power BI. O link aponta sempre para a última versão; a pasta `dist/` guarda também a anterior com o número no nome.
 
 ### Compilar a partir do código
 
@@ -287,6 +349,18 @@ tests/                     # testes do motor e de usabilidade
 ```
 
 ## Histórico
+
+**4.0** · Análise do Financeiro: Cascata, Ponte, Comparar (períodos livres e real x orçado), Múltiplos, Resumo em texto e Cartões. Projeção até dezembro, cenários Otimista e Pessimista, alertas por regra, busca de contas, esconder zeradas e pequenas, e filtro de período para a página toda. A linha Total da Matriz não soma mais as linhas "(=)", que contavam em dobro (dá para voltar em *Totais*). A lista de provisões pode ser copiada para o Excel.
+
+**3.7** · Leitura das tabelas: linhas de total "(=)" já saem em destaque, o ano do cabeçalho acompanha a rolagem, a conta que só repetia o próprio nome vira uma linha só, a coluna de contas se ajusta ao nome (no máximo 45% do visual), a coluna Total ganha um tom de fundo e a faixa "Agrupado por" não é mais cortada. Na Tabela, o grupo repetido fica apagado. Com meses no filtro, as colunas por **Ano** somam só os meses escolhidos (antes somavam o ano inteiro e perdiam a escolha). Balanço Consolidado com vários anos mostra o mês mais recente.
+
+**3.6** · Editor reorganizado em quatro abas (Seleção, Estilo, Opções e Cálculo), com seções que abrem e fecham e busca única. Temas com miniatura, tipo de linha com prévia, copiar e colar aparência entre linhas, levar o estilo para outro relatório e voltar ao padrão. Na célula, mudar o valor vem primeiro. Salvar e Fechar não saem mais da tela em visuais estreitos, e os meses alinham com os números.
+
+**3.5.1** · Preto e branco em todo o visual: avisos, seleção, ajustes, cenários, setas, barras e mapa de calor saem do azul, laranja e verde. Vermelho só em negativos, quedas, erros e excluir. Percentuais negativos da AH e da YoY não saem mais cortados.
+
+**3.5** · O visual lembra a tela como foi deixada (período, contas abertas, análises, filtros e ordenação). Filtro da página não fecha mais as contas abertas. Atalhos de período continuam quando chegam dados novos. A dica de ferramenta usa a mesma base da AV %. Redimensionar logo após salvar não desfaz mais a mudança. Gráfico da Matriz por período mostra o ano quando há mais de um e não soma percentuais.
+
+**3.1 a 3.4** · Barra inteira minimizável, linha nova dentro do plano de contas, AV sobre Receita Líquida ou Bruta, Balanço Consolidado / Mês a mês, código escondido no nome da conta e formato de índice.
 
 **3.0** · Tela de cálculo no editor, com composição de total definida à mão. Provisão em linha com fórmula. DFC: saldo do mês reconhecido com o saldo inicial no bloco e saldo inicial seguindo o acumulado do mês anterior. Criar linha não liga mais o modo fórmula (a linha nova seleciona no primeiro clique). Opções do editor (AV, AH, YoY, botões da barra) mudam na hora. O aviso "Carregando dados" não fica mais preso. O filtro minimizado fica na mesma linha dos botões.
 

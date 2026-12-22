@@ -6,10 +6,14 @@
  * - painel da direita só com as propriedades do item selecionado.
  */
 
+import { describeAlert } from "../engine/insights";
+import { copyText as copyToClipboard } from "./ExportButton";
 import * as React from "react";
 import { HexField } from "./HexField";
+import { isTotalLabel } from "../engine/matrixProcessor";
 import {
     CalculatedColumnDefinition,
+    DEFAULT_THEME,
     ColumnModel,
     BorderStyle,
     BarAppearance,
@@ -36,13 +40,39 @@ import {
     OpenState,
     SignFlipMode,
     StatementType,
-    TotalsPatch
+    TotalsPatch,
+    AlertRule,
+    SIMULATIONS,
+    SimulationId
 } from "../types/financialTypes";
 import { FORMAT_OPTIONS, formatKey } from "../engine/formatter";
 import { PT_FUNCTION_NAMES, SUPPORTED_FUNCTIONS, collectReferences, validateFormula } from "../engine/formulaParser";
 import { cloneSpec, newId, nextCode, normalizeBar, normalizeFrame, normalizeSpec, serializeSpec } from "../engine/specStore";
 import { FinancialGrid } from "./FinancialGrid";
 import { barClassName, withTransparency } from "../engine/appearance";
+
+type PanelTab = "sel" | "style" | "opts" | "calc";
+/** Nomes dos cartões do painel de formatação, como aparecem na aba Opções. */
+const CARD_NAMES: Record<string, string> = {
+    editor: "Botão Editar e diagnóstico",
+    layout: "Tabela e período",
+    buttons: "Botões que aparecem na barra",
+    totals: "Total e Média",
+    analysis: "Análises AV / AH / YoY",
+    scenarios: "Real × Orçado × Ano anterior",
+    matrixLook: "Números da Matriz",
+    matrixUi: "Barra e cabeçalho da Matriz",
+    subTotals: "Subtotais vindos do Power BI"
+};
+const CARD_HINTS: Record<string, string> = {
+    layout: "tipo, abertura, filtro",
+    buttons: "mostrar ou esconder",
+    totals: "onde ficam",
+    analysis: "base, casas, acumulado",
+    scenarios: "medidas",
+    subTotals: "consulta"
+};
+const LOOK_CODE = "THR-ESTILO:";
 
 type Selection = { type: "row"; id: string } | { type: "column"; id: string } | { type: "cell"; rowId: string; colId: string } | null;
 
@@ -61,6 +91,9 @@ export interface StudioEditorProps {
     settings?: SettingCard[];
     onSetting?: (objectName: string, name: string, kind: SettingKind, value: string | number | boolean) => void;
     draft: FinancialSpec;
+    /** Cenário em edição (vazio = Base) e na prévia. */
+    simulation?: SimulationId;
+    onSimulation?: (s?: SimulationId) => void;
     model: ProcessedModel;
     dirty: boolean;
     /** O modelo salvo não pôde ser lido. */
@@ -275,6 +308,24 @@ const SwatchPicker: React.FC<{ value?: string; fallback: string; onChange: (v: s
     </div>
 );
 
+/** Nome à esquerda, controle à direita: cabe mais opção por tela e alinha tudo. */
+const Line: React.FC<{ label: string; title?: string; children: React.ReactNode }> = ({ label, title, children }) => (
+    <div className="fs-prop fs-line" title={title}>
+        <div className="fs-prop-label">{label}</div>
+        <div className="fs-prop-value">{children}</div>
+    </div>
+);
+
+/** Miniatura do tema: mostra o resultado em vez de só o nome. */
+const ThemeSample: React.FC<{ t: Partial<FinancialSpec["theme"]> }> = ({ t }) => (
+    <span className={`fs-theme-sample${t.style === "card" ? " card" : ""}`} aria-hidden="true">
+        <span style={{ background: t.headerBackground, color: t.headerTextColor, borderColor: t.style === "bw" ? t.headerBackground : t.accentColor }}><i>Conta</i><i>Jan</i></span>
+        <span style={{ color: t.textColor, borderColor: t.gridLineColor }}><i>Receita</i><i>980</i></span>
+        <span style={{ color: t.textColor, borderColor: t.gridLineColor }}><i>Custos</i><i style={{ color: t.negativeColor }}>(410)</i></span>
+        <span className="tot" style={{ background: t.kpiBackground, color: t.textColor, borderColor: t.gridLineColor }}><i>Lucro</i><i>570</i></span>
+    </span>
+);
+
 /** Régua de 0–100% (ou px) com o valor ao lado. */
 const Slider: React.FC<{ value: number; min: number; max: number; step?: number; unit: string; onChange: (v: number) => void; muted?: boolean }> = ({ value, min, max, step = 1, unit, onChange, muted }) => (
     <div className="fs-ap-slider">
@@ -332,46 +383,79 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     onDiscard,
     onClose,
     matrixEditor,
+    simulation,
+    onSimulation,
     balancePreview,
     panelBar = { color: "bw", shape: "square" },
     settings = [],
     onSetting
 }) => {
     const [selection, setSelection] = React.useState<Selection>(null);
-    /** Painel "Aparência" (barra de botões, fundo e borda) aberto à direita. */
-    const [appearanceOpen, setAppearanceOpen] = React.useState(false);
-    /** Aba do painel: "__look" = Aparência; senão, o cartão do painel de formatação. */
-    const [cfgTab, setCfgTab] = React.useState<string>("__look");
+    /** Aba do painel da direita. */
+    const [tab, setTab] = React.useState<PanelTab>("sel");
+    /** Seções abertas ou fechadas à mão (as outras seguem o padrão de cada uma). */
+    const [secs, setSecs] = React.useState<Record<string, boolean>>({});
+    /** Aparência copiada de uma linha, para colar em outras. */
+    const [styleClip, setStyleClip] = React.useState<{ from: string; style: RowStyle } | null>(null);
+    const [lookPaste, setLookPaste] = React.useState<string | null>(null);
+    const [lookMsg, setLookMsg] = React.useState<{ kind: "ok" | "err"; text: string } | null>(null);
     /** Busca no painel da direita (como a busca do painel Formatar do Power BI). */
     const [cfgQuery, setCfgQuery] = React.useState("");
     /** Tela de cálculo: como cada linha é composta (e composição de total definida à mão). */
-    const [calcOpen, setCalcOpen] = React.useState(false);
     const [calcEdit, setCalcEdit] = React.useState<string | null>(null);
     const [calcPick, setCalcPick] = React.useState<Record<string, 0 | 1 | -1>>({});
     // Selecionou algo na tabela: o painel volta a mostrar a seleção.
     React.useEffect(() => {
-        if (selection) setCalcOpen(false);
+        if (selection) setTab("sel");
     }, [selection]);
     const generalRef = React.useRef<HTMLDivElement>(null);
     const propsRef = React.useRef<HTMLDivElement>(null);
-    /** Abre a aba do painel ligada à área clicada na prévia (data-cfg) e pisca a aba. */
+    /** Opções do painel de formatação que valem para este tipo de tabela. O que a aba Estilo já tem fica só lá. */
+    const cards = React.useMemo(() => {
+        const skip = statementType === "matrix" ? ["grid", "analysis"] : ["grid", "matrixLook", "matrixUi"];
+        return settings
+            .filter(c => !skip.includes(c.name))
+            .map(c => ({ ...c, displayName: CARD_NAMES[c.name] ?? c.displayName, slices: c.slices.filter(sl => sl.name !== "openEditor") }))
+            .filter(c => c.slices.length)
+            // O menos usado (botão Editar, diagnóstico) fica por último.
+            .sort((a, b) => Number(a.name === "editor") - Number(b.name === "editor"));
+    }, [settings, statementType]);
+    /** Abre a seção ligada à área clicada na prévia (data-cfg), rola até ela e pisca. */
     const openCfgCard = (name: string): void => {
+        const isCard = cards.some(c => c.name === name);
+        const id = isCard ? `opt:${name}` : "bar";
         setSelection(null);
         setMulti(null);
         setCfgQuery("");
-        setCfgTab(settings.some(c => c.name === name) ? name : "__look");
-        setAppearanceOpen(true);
+        setTab(isCard ? "opts" : "style");
+        setSecs(o => ({ ...o, [id]: true }));
         window.setTimeout(() => {
-            const el = propsRef.current?.querySelector(".fs-cfg, .fs-ap");
-            el?.classList.remove("fs-cfg-flash");
-            void (el as HTMLElement | undefined)?.offsetWidth;
-            el?.classList.add("fs-cfg-flash");
+            const el = propsRef.current?.querySelector<HTMLElement>(`[data-sec="${id}"]`);
+            if (!el) return;
+            el.scrollIntoView({ block: "nearest" });
+            el.classList.remove("fs-cfg-flash");
+            void el.offsetWidth;
+            el.classList.add("fs-cfg-flash");
         }, 30);
     };
-    // Clicar numa linha, coluna ou célula volta para as propriedades dela.
-    React.useEffect(() => {
-        if (selection) setAppearanceOpen(false);
-    }, [selection]);
+    /** Seção que abre e fecha. Na busca fica sempre aberta; o ponto avisa que algo foi mudado ali. */
+    const sec = (id: string, title: string, body: () => React.ReactNode, o: { open?: boolean; changed?: boolean; hint?: string } = {}): React.ReactNode => {
+        const open = !!cfgQuery.trim() || (secs[id] ?? !!o.open);
+        return (
+            <section key={id} className={`fs-sec${open ? " open" : ""}`} data-sec={id}>
+                <button type="button" className="fs-sec-head" aria-expanded={open} onClick={() => setSecs(x => ({ ...x, [id]: !open }))}>
+                    <span>
+                        {title}
+                        {o.changed ? <i className="fs-sec-dot" title="Tem algo personalizado aqui" /> : null}
+                    </span>
+                    {!open && o.hint ? <small>{o.hint}</small> : null}
+                    <b aria-hidden="true">▸</b>
+                </button>
+                {open ? <div className="fs-sec-body">{body()}</div> : null}
+            </section>
+        );
+    };
+
     /** Balanço: editar vendo o formato lado a lado (padrão) ou a tabela por mês. */
     const [bsPreview, setBsPreview] = React.useState<"sides" | "table">("sides");
     const showBsPreview = statementType === "balance" && !!balancePreview && bsPreview === "sides";
@@ -384,7 +468,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     const [suggestions, setSuggestions] = React.useState<Suggestion[]>([]);
     const [suggestIndex, setSuggestIndex] = React.useState(0);
     const [menu, setMenu] = React.useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
-    const [openMenu, setOpenMenu] = React.useState<"row" | "col" | null>(null);
+    const [openMenu, setOpenMenu] = React.useState<"row" | "col" | "view" | null>(null);
     const [confirm, setConfirm] = React.useState<null | { title: string; body: string; label: string; action: () => void }>(null);
     const [showAdvanced, setShowAdvanced] = React.useState(false);
     const [jsonText, setJsonText] = React.useState("");
@@ -455,6 +539,29 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                 def.style = merged;
             }
         });
+
+    /** Só aparência: sinal e regra da coluna Total mexem no número e não entram em copiar, colar e limpar. */
+    const lookOnly = (st: RowStyle | undefined): RowStyle => {
+        const out = { ...(st ?? { preset: "normal" as RowStylePreset }) };
+        delete out.signFlip;
+        delete out.totalMode;
+        return out;
+    };
+    /** null = limpar: a linha volta ao automático (total em destaque, estilo da medida). */
+    const setRowLook = (row: ProcessedRow, look: RowStyle | null): void =>
+        update(s => {
+            for (const r of rowTargets(row)) {
+                const def = rowDef(s, r);
+                const { signFlip, totalMode } = def.style ?? {};
+                if (!look && !signFlip && !totalMode) {
+                    delete def.style;
+                    continue;
+                }
+                def.style = { ...(look ?? { preset: isTotalLabel(r.label) ? "subtotal" : "normal" }), ...(signFlip ? { signFlip } : {}), ...(totalMode ? { totalMode } : {}) };
+            }
+        });
+    const copyRowLook = (row: ProcessedRow): void =>
+        setStyleClip({ from: row.label, style: { ...lookOnly(draft.rows[row.id]?.style ?? { preset: row.style.preset }) } });
 
     /** Liga/desliga AV, AH e YoY de forma independente (grava as três juntas). */
     const toggleAnalysis = (key: "vertical" | "horizontal" | "yoy"): void => {
@@ -924,6 +1031,11 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             items.push({ label: row.style.bold ? "Tirar negrito" : "Negrito", action: () => patchRowStyle(row, { bold: !row.style.bold }) });
             items.push({ label: "", separator: true });
         }
+        if (row.kind !== "separator") {
+            items.push({ label: "Copiar aparência", action: () => copyRowLook(row) });
+            if (styleClip) items.push({ label: `Colar aparência de "${styleClip.from}"`, action: () => setRowLook(row, styleClip.style) });
+            items.push({ label: "", separator: true });
+        }
         const ct = childrenToggle(row);
         if (ct.show) {
             items.push({
@@ -994,9 +1106,64 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         </select>
     );
 
+    // ---- Alertas por regra ----
+    const [alertOp, setAlertOp] = React.useState<AlertRule["op"]>("lt");
+    const [alertValue, setAlertValue] = React.useState("");
+    const renderAlerts = (row: ProcessedRow): React.ReactNode => {
+        const own = (draft.alerts ?? []).filter(a => a.rowId === row.id);
+        const n = parseNumber(alertValue);
+        const add = (): void => {
+            if (n === undefined) return;
+            update(s => {
+                s.alerts = [...(s.alerts ?? []), { id: newId("al"), rowId: row.id, op: alertOp, value: n }];
+            });
+            setAlertValue("");
+        };
+        return (
+            <>
+                <Prop label="Avisar quando o mês ficar">
+                    <select className="fs-input" value={alertOp} onChange={e => setAlertOp(e.target.value as AlertRule["op"])}>
+                        <option value="lt">Abaixo de (valor)</option>
+                        <option value="gt">Acima de (valor)</option>
+                        <option value="avlt">Com menos de X% da receita</option>
+                        <option value="avgt">Com mais de X% da receita</option>
+                        <option value="var">Mais de X% diferente do mês anterior</option>
+                    </select>
+                </Prop>
+                <Prop label={alertOp === "lt" || alertOp === "gt" ? "Valor (em linha de %, digite o percentual)" : "Percentual"}>
+                    <input className="fs-input" aria-label="Limite do alerta" value={alertValue} placeholder={alertOp === "lt" || alertOp === "gt" ? "50.000" : "15"} onChange={e => setAlertValue(e.target.value)} onKeyDown={e => e.key === "Enter" && add()} />
+                </Prop>
+                <button type="button" className="fs-btn" disabled={n === undefined} onClick={add}>
+                    Criar alerta
+                </button>
+                {own.map(a => (
+                    <div key={a.id} className="fs-list-item">
+                        <span className="fs-list-label">{describeAlert(a)}</span>
+                        <button
+                            type="button"
+                            className="fs-remove"
+                            title="Remover"
+                            onClick={() =>
+                                update(s => {
+                                    s.alerts = (s.alerts ?? []).filter(x => x.id !== a.id);
+                                    if (!s.alerts.length) delete s.alerts;
+                                })
+                            }
+                        >
+                            ×
+                        </button>
+                    </div>
+                ))}
+                <div className="fs-hint">Na tabela, a célula ganha uma marca e a barra mostra quantos alertas há no período.</div>
+            </>
+        );
+    };
+
     const renderRowProps = (row: ProcessedRow): React.ReactNode => {
         const def = draft.rows[row.id];
         const st = row.style;
+        /** O que foi mudado à mão nesta linha (o resto vem do tema). */
+        const own: Partial<RowStyle> = def?.style ?? {};
         return (
             <>
                 <div className="fs-props-title">
@@ -1046,27 +1213,6 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                         ＋ Nova conta dentro desta
                     </button>
                 ) : null}
-                {row.kind === "calculated" || row.kind === "native" ? (
-                    <Prop label="Contas de baixo">
-                        <select
-                            className="fs-input"
-                            value={def?.informative ? "info" : ""}
-                            title="Informativa: a linha aparece, mas não entra nos intervalos das fórmulas abaixo (ex.: SUM(R1:R20)). Quem precisar dela pode citar direto pelo código."
-                            onChange={e =>
-                                update(s => {
-                                    for (const r of rowTargets(row)) {
-                                        const d = rowDef(s, r);
-                                        if (e.target.value === "info") d.informative = true;
-                                        else delete d.informative;
-                                    }
-                                })
-                            }
-                        >
-                            <option value="">Entra nas somas (padrão)</option>
-                            <option value="info">Só informativa (não impacta as de baixo)</option>
-                        </select>
-                    </Prop>
-                ) : null}
                 {statementType === "balance" && row.kind !== "separator" ? (
                     <Prop label="Lado no balanço">
                         <select
@@ -1092,111 +1238,52 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                 ) : null}
                 {row.kind !== "separator" ? (
                     <>
-                        <Prop label="Estilo">
-                            <div className="fs-seg">
+                        <Prop label="Tipo da linha">
+                            <div className="fs-presets">
                                 {PRESETS.map(p => (
-                                    <button
-                                        key={p.key}
-                                        type="button"
-                                        className={st.preset === p.key ? "active" : ""}
-                                        onClick={() => patchRowStyle(row, { preset: p.key, bold: undefined })}
-                                    >
+                                    <button key={p.key} type="button" className={`fs-preset-pick p-${p.key}${st.preset === p.key ? " active" : ""}`} onClick={() => patchRowStyle(row, { preset: p.key, bold: undefined })}>
                                         {p.label}
                                     </button>
                                 ))}
                             </div>
                         </Prop>
-                        <Prop label="Texto">
-                            <div className="fs-inline">
-                                <button type="button" className={`fs-toggle${st.bold ? " active" : ""}`} onClick={() => patchRowStyle(row, { bold: !st.bold })}>
-                                    <b>N</b>
+                        <div className="fs-prop fs-quick">
+                            <button type="button" className={`fs-toggle${st.bold ? " active" : ""}`} title="Negrito" aria-pressed={!!st.bold} onClick={() => patchRowStyle(row, { bold: !st.bold })}>
+                                <b>N</b>
+                            </button>
+                            <button type="button" className={`fs-toggle${st.italic ? " active" : ""}`} title="Itálico" aria-pressed={!!st.italic} onClick={() => patchRowStyle(row, { italic: !st.italic })}>
+                                <i>I</i>
+                            </button>
+                            <span className="fs-quick-sep" />
+                            <button type="button" className="fs-toggle" title="Diminuir recuo" disabled={!(st.indent ?? 0)} onClick={() => patchRowStyle(row, { indent: Math.max(0, (st.indent ?? 0) - 1) })}>
+                                ⇤
+                            </button>
+                            <button type="button" className="fs-toggle" title="Aumentar recuo" disabled={(st.indent ?? 0) >= 5} onClick={() => patchRowStyle(row, { indent: Math.min(5, (st.indent ?? 0) + 1) })}>
+                                ⇥
+                            </button>
+                            <span className="fs-quick-sep" />
+                            <button type="button" className="fs-link" title="Copia tipo, cores, letra, bordas e formato desta linha" onClick={() => copyRowLook(row)}>
+                                Copiar aparência
+                            </button>
+                            {styleClip ? (
+                                <button type="button" className="fs-link" title={`Aparência de "${styleClip.from}"`} onClick={() => setRowLook(row, styleClip.style)}>
+                                    Colar
                                 </button>
-                                <button type="button" className={`fs-toggle${st.italic ? " active" : ""}`} onClick={() => patchRowStyle(row, { italic: !st.italic })}>
-                                    <i>I</i>
-                                </button>
-                                <span className="fs-inline-label">Recuo</span>
-                                <select className="fs-input fs-input-sm" value={st.indent ?? 0} onChange={e => patchRowStyle(row, { indent: Number(e.target.value) })}>
-                                    {[0, 1, 2, 3, 4, 5].map(n => (
-                                        <option key={n} value={n}>
-                                            {n}
-                                        </option>
-                                    ))}
-                                </select>
-                                <span className="fs-inline-label" title="Espaço extra à esquerda do nome, em pixels">+</span>
-                                <input
-                                    type="number"
-                                    className="fs-input fs-input-sm fs-input-px"
-                                    min={0}
-                                    max={300}
-                                    step={1}
-                                    value={st.indentPx ?? 0}
-                                    title="Espaço extra à esquerda do nome, em pixels"
-                                    onChange={e => {
-                                        const v = Math.max(0, Math.min(300, Math.round(Number(e.target.value) || 0)));
-                                        patchRowStyle(row, { indentPx: v || undefined });
-                                    }}
-                                />
-                                <span className="fs-inline-label">px</span>
-                            </div>
-                        </Prop>
-                        <Prop label="Letra">
-                            <div className="fs-inline">
-                                <select
-                                    className="fs-input fs-input-sm fs-font-select"
-                                    value={st.fontFamily ?? ""}
-                                    style={st.fontFamily ? { fontFamily: st.fontFamily } : undefined}
-                                    onChange={e => patchRowStyle(row, { fontFamily: e.target.value || undefined })}
-                                >
-                                    <option value="">Fonte padrão</option>
-                                    {FONT_FAMILIES.map(f => (
-                                        <option key={f} value={f} style={{ fontFamily: f }}>
-                                            {f}
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
-                                    className="fs-input fs-input-sm"
-                                    value={st.fontSize ?? ""}
-                                    onChange={e => patchRowStyle(row, { fontSize: e.target.value ? Number(e.target.value) : undefined })}
-                                >
-                                    <option value="">Tamanho padrão</option>
-                                    {[9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24].map(n => (
-                                        <option key={n} value={n}>
-                                            {n} px
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        </Prop>
-                        <Prop label="Cores">
-                            <div className="fs-inline">
-                                <span className="fs-inline-label">Texto</span>
-                                <ColorInput title="Cor do texto" value={st.textColor} fallback="#000000" onChange={v => patchRowStyle(row, { textColor: v })} />
-                                <span className="fs-inline-label">Fundo</span>
-                                <ColorInput title="Cor de fundo" value={st.backgroundColor} fallback="#FFFFFF" onChange={v => patchRowStyle(row, { backgroundColor: v })} />
-                            </div>
-                        </Prop>
-                        <Prop label="Bordas">
-                            <div className="fs-inline">
-                                <span className="fs-inline-label">Acima</span>
-                                <select className="fs-input fs-input-sm" value={st.borderTop ?? ""} onChange={e => patchRowStyle(row, { borderTop: (e.target.value || undefined) as BorderStyle | undefined })}>
-                                    <option value="">Padrão</option>
-                                    <option value="none">Nenhuma</option>
-                                    <option value="thin">Fina</option>
-                                    <option value="thick">Grossa</option>
-                                    <option value="double">Dupla</option>
-                                </select>
-                                <span className="fs-inline-label">Abaixo</span>
-                                <select className="fs-input fs-input-sm" value={st.borderBottom ?? ""} onChange={e => patchRowStyle(row, { borderBottom: (e.target.value || undefined) as BorderStyle | undefined })}>
-                                    <option value="">Padrão</option>
-                                    <option value="none">Nenhuma</option>
-                                    <option value="thin">Fina</option>
-                                    <option value="thick">Grossa</option>
-                                    <option value="double">Dupla</option>
-                                </select>
-                            </div>
-                        </Prop>
-                        <Prop label="Formato">
+                            ) : null}
+                        </div>
+                        {sec("row:cores", "Cores", () => (
+                            <>
+                                <Line label="Texto">
+                                    <ColorInput title="Cor do texto" value={st.textColor} fallback="#000000" onChange={v => patchRowStyle(row, { textColor: v })} />
+                                </Line>
+                                <Line label="Fundo">
+                                    <ColorInput title="Cor de fundo" value={st.backgroundColor} fallback="#FFFFFF" onChange={v => patchRowStyle(row, { backgroundColor: v })} />
+                                </Line>
+                            </>
+                        ), { open: true, changed: !!(own.textColor || own.backgroundColor) })}
+                        {sec("row:num", "Números", () => (
+                            <>
+                        <Prop label="Mostrar como">
                             {formatSelect(formatKey(def?.style?.format), key => patchRowStyle(row, { format: FORMAT_OPTIONS.find(o => o.value === key)?.spec }))}
                         </Prop>
                         <Prop label="Prefixo e casas decimais">
@@ -1226,19 +1313,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 </select>
                             </div>
                         </Prop>
-                        <Prop label="Vazios nesta linha">
-                            <select
-                                className="fs-input fs-input-sm"
-                                value={st.blankStyle ?? ""}
-                                onChange={e => patchRowStyle(row, { blankStyle: (e.target.value || undefined) as RowStyle["blankStyle"] })}
-                            >
-                                <option value="">Padrão da tabela</option>
-                                <option value="blank">Em branco</option>
-                                <option value="dash">-</option>
-                                <option value="zero">0</option>
-                            </select>
-                        </Prop>
-                        <Prop label="Negativos nesta linha">
+                        <Prop label="Negativos">
                             <div className="fs-inline">
                                 <select
                                     className="fs-input fs-input-sm"
@@ -1268,7 +1343,110 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 ) : null}
                             </div>
                         </Prop>
-                        <Prop label="Sinal">
+                        <Prop label="Valores vazios">
+                            <select
+                                className="fs-input fs-input-sm"
+                                value={st.blankStyle ?? ""}
+                                onChange={e => patchRowStyle(row, { blankStyle: (e.target.value || undefined) as RowStyle["blankStyle"] })}
+                            >
+                                <option value="">Padrão da tabela</option>
+                                <option value="blank">Em branco</option>
+                                <option value="dash">-</option>
+                                <option value="zero">0</option>
+                            </select>
+                        </Prop>
+                            </>
+                        ), { hint: "formato, R$, casas, negativos", changed: !!own.format || own.prefix !== undefined || own.decimals !== undefined || !!own.negativeStyle || own.negativeRed !== undefined || !!own.blankStyle })}
+                        {sec("row:letra", "Letra, espaço e bordas", () => (
+                            <>
+                        <Prop label="Letra">
+                            <div className="fs-inline">
+                                <select
+                                    className="fs-input fs-input-sm fs-font-select"
+                                    value={st.fontFamily ?? ""}
+                                    style={st.fontFamily ? { fontFamily: st.fontFamily } : undefined}
+                                    onChange={e => patchRowStyle(row, { fontFamily: e.target.value || undefined })}
+                                >
+                                    <option value="">Fonte padrão</option>
+                                    {FONT_FAMILIES.map(f => (
+                                        <option key={f} value={f} style={{ fontFamily: f }}>
+                                            {f}
+                                        </option>
+                                    ))}
+                                </select>
+                                <select
+                                    className="fs-input fs-input-sm"
+                                    value={st.fontSize ?? ""}
+                                    onChange={e => patchRowStyle(row, { fontSize: e.target.value ? Number(e.target.value) : undefined })}
+                                >
+                                    <option value="">Tamanho padrão</option>
+                                    {[9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24].map(n => (
+                                        <option key={n} value={n}>
+                                            {n} px
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        </Prop>
+                                <Line label="Espaço à esquerda" title="Espaço extra à esquerda do nome, em pixels">
+                                    <input
+                                        type="number"
+                                        className="fs-input fs-input-sm fs-input-px"
+                                        min={0}
+                                        max={300}
+                                        value={st.indentPx ?? 0}
+                                        onChange={e => {
+                                            const v = Math.max(0, Math.min(300, Math.round(Number(e.target.value) || 0)));
+                                            patchRowStyle(row, { indentPx: v || undefined });
+                                        }}
+                                    />
+                                    <span className="fs-inline-label">px</span>
+                                </Line>
+                                <Line label="Borda de cima">
+                                    <select className="fs-input fs-input-sm" value={st.borderTop ?? ""} onChange={e => patchRowStyle(row, { borderTop: (e.target.value || undefined) as BorderStyle | undefined })}>
+                                        <option value="">Padrão</option>
+                                        <option value="none">Nenhuma</option>
+                                        <option value="thin">Fina</option>
+                                        <option value="thick">Grossa</option>
+                                        <option value="double">Dupla</option>
+                                    </select>
+                                </Line>
+                                <Line label="Borda de baixo">
+                                    <select className="fs-input fs-input-sm" value={st.borderBottom ?? ""} onChange={e => patchRowStyle(row, { borderBottom: (e.target.value || undefined) as BorderStyle | undefined })}>
+                                        <option value="">Padrão</option>
+                                        <option value="none">Nenhuma</option>
+                                        <option value="thin">Fina</option>
+                                        <option value="thick">Grossa</option>
+                                        <option value="double">Dupla</option>
+                                    </select>
+                                </Line>
+                            </>
+                        ), { hint: "fonte, tamanho, recuo", changed: !!(own.fontFamily || own.fontSize || own.indentPx || own.borderTop || own.borderBottom) })}
+                        {row.kind === "native" || row.kind === "calculated" ? sec("row:alerta", "Alertas", () => renderAlerts(row), { hint: "avisar quando passar do limite", changed: !!draft.alerts?.some(a => a.rowId === row.id) }) : null}
+                        {sec("row:calc", "Como entra nas contas", () => (
+                            <>
+                {row.kind === "calculated" || row.kind === "native" ? (
+                    <Prop label="Nas fórmulas abaixo">
+                        <select
+                            className="fs-input"
+                            value={def?.informative ? "info" : ""}
+                            title="Informativa: a linha aparece, mas não entra nos intervalos das fórmulas abaixo (ex.: SUM(R1:R20)). Quem precisar dela pode citar direto pelo código."
+                            onChange={e =>
+                                update(s => {
+                                    for (const r of rowTargets(row)) {
+                                        const d = rowDef(s, r);
+                                        if (e.target.value === "info") d.informative = true;
+                                        else delete d.informative;
+                                    }
+                                })
+                            }
+                        >
+                            <option value="">Entra nas somas (padrão)</option>
+                            <option value="info">Só informativa (não impacta as de baixo)</option>
+                        </select>
+                    </Prop>
+                ) : null}
+                        <Prop label="Sinal do valor">
                             <select
                                 className="fs-input"
                                 value={st.signFlip}
@@ -1279,7 +1457,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 <option value="calculation">Inverter na exibição e no cálculo</option>
                             </select>
                         </Prop>
-                        <Prop label="Coluna Total">
+                        <Prop label="Na coluna Total">
                             <select
                                 className="fs-input"
                                 value={st.totalMode ?? ""}
@@ -1292,6 +1470,13 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 <option value="average">Média</option>
                             </select>
                         </Prop>
+                            </>
+                        ), { hint: "sinal, coluna Total", changed: !!def?.informative || (!!own.signFlip && own.signFlip !== "none") || !!own.totalMode })}
+                        {Object.keys(lookOnly(own as RowStyle)).some(k => k !== "preset") || (own.preset && own.preset !== "normal") ? (
+                            <button type="button" className="fs-link fs-clear" title="Tira tipo, cores, letra, bordas e formato. Sinal e regra da coluna Total ficam." onClick={() => setRowLook(row, null)}>
+                                ↺ Limpar a aparência desta linha
+                            </button>
+                        ) : null}
                     </>
                 ) : null}
                 <div className="fs-props-actions">
@@ -1473,6 +1658,10 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         return [col.id];
     };
 
+    /** O que for escrito agora vai para o cenário escolhido (Base não marca nada). */
+    const inScenario = simulation ? { scenario: simulation } : {};
+    const scenarioName = (id?: SimulationId): string => SIMULATIONS.find(x => x.id === id)?.label ?? "Base";
+
     const applyAdjustment = (row: ProcessedRow, col: ColumnModel): void => {
         let v = parseNumber(adjValue);
         if (v === undefined) return;
@@ -1488,13 +1677,14 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             values[values.length - 1] = Math.round(((v as number) - part * (targets.length - 1)) * 100) / 100;
         }
         update(s => {
-            const others = s.adjustments.filter(a => !(a.rowId === row.id && targets.includes(a.columnId)));
+            const others = s.adjustments.filter(a => !(a.rowId === row.id && targets.includes(a.columnId) && a.scenario === simulation));
             const added: Adjustment[] = targets.map((t, i) => ({
                 id: newId("adj"),
                 rowId: row.id,
                 columnId: t,
                 kind: adjKind === "split" || (row.kind === "calculated" && !isManualRow(row)) ? "add" : adjKind,
                 value: values[i],
+                ...inScenario,
                 ...(adjNote.trim() ? { note: adjNote.trim() } : adjKind === "split" ? { note: `dividido em ${targets.length}` } : {})
             }));
             s.adjustments = [...others, ...added];
@@ -1525,8 +1715,8 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     const setCellValue = (row: ProcessedRow, col: ColumnModel, value: number): void => {
         const v = row.style.signFlip === "display" ? -value : value;
         update(s => {
-            const others = s.adjustments.filter(a => !(a.rowId === row.id && a.columnId === col.id));
-            s.adjustments = [...others, { id: newId("adj"), rowId: row.id, columnId: col.id, kind: "set", value: v }];
+            const others = s.adjustments.filter(a => !(a.rowId === row.id && a.columnId === col.id && a.scenario === simulation));
+            s.adjustments = [...others, { id: newId("adj"), rowId: row.id, columnId: col.id, kind: "set", value: v, ...inScenario }];
         });
     };
 
@@ -1560,7 +1750,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                 const col = model.columns.find(c => c.id === cId);
                 if (!isEditableCell(row, col) || !row) continue;
                 const v = row.style.signFlip === "display" ? -value : value;
-                s.adjustments = [...s.adjustments.filter(a => !(a.rowId === rId && a.columnId === cId)), { id: newId("adj"), rowId: rId, columnId: cId, kind: "set", value: v }];
+                s.adjustments = [...s.adjustments.filter(a => !(a.rowId === rId && a.columnId === cId && a.scenario === simulation)), { id: newId("adj"), rowId: rId, columnId: cId, kind: "set", value: v, ...inScenario }];
             }
         });
 
@@ -1817,32 +2007,6 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                         ) : null}
                     </div>
                 </div>
-                <Prop label="Observação desta célula (aparece ao passar o mouse)">
-                    <textarea
-                        className="fs-input fs-note-input"
-                        rows={3}
-                        value={draft.notes.find(n => n.rowId === row.id && n.columnId === col.id)?.text ?? ""}
-                        placeholder="ex.: valor inclui multa de atraso do fornecedor X"
-                        onChange={e => setNote(row.id, col.id, e.target.value)}
-                    />
-                </Prop>
-                <Prop label="Cor só desta célula">
-                    <div className="fs-cellpaint">
-                        <span className="fs-hint">Fundo</span>
-                        <ColorInput title="Fundo da célula" value={paintOf(row.id, col.id)?.background} fallback="#FFF4CC" onChange={v => patchCellPaint(row.id, col.id, { background: v })} />
-                        <span className="fs-hint">Texto</span>
-                        <ColorInput title="Texto da célula" value={paintOf(row.id, col.id)?.color} fallback="#000000" onChange={v => patchCellPaint(row.id, col.id, { color: v })} />
-                        <label className="fs-check">
-                            <input
-                                type="checkbox"
-                                checked={!!paintOf(row.id, col.id)?.bold}
-                                onChange={e => patchCellPaint(row.id, col.id, { bold: e.target.checked ? true : undefined })}
-                            />
-                            Negrito
-                        </label>
-                    </div>
-                </Prop>
-                <div className="fs-sep-line" />
                 {row.kind !== "native" && row.kind !== "calculated" ? null : (
                     <>
                         {fxOnly ? (
@@ -1858,12 +2022,12 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                         <Prop label="O que fazer">
                             <div className="fs-seg">
                                 <button type="button" className={shownKind === "add" ? "active" : ""} onClick={() => setAdjKind("add")}>
-                                    Provisionar (+)
+                                    Provisionar
                                 </button>
                                 {fxOnly ? null : (
                                     <>
                                         <button type="button" className={adjKind === "set" ? "active" : ""} onClick={() => setAdjKind("set")}>
-                                            Trocar valor
+                                            Trocar
                                         </button>
                                         <button type="button" className={adjKind === "pct" ? "active" : ""} onClick={() => setAdjKind("pct")}>
                                             Ajustar %
@@ -1879,7 +2043,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                         if (adjScope === "one") setAdjScope("next");
                                     }}
                                 >
-                                    Dividir (÷)
+                                    Dividir
                                 </button>
                             </div>
                         </Prop>
@@ -1914,14 +2078,23 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 })()}
                             </div>
                         ) : null}
-                        <Prop label="Observação (opcional)">
+                        <Prop label="Cenário">
+                            <div className="fs-seg">
+                                {[undefined, ...SIMULATIONS.map(x => x.id)].map(id => (
+                                    <button key={id ?? "base"} type="button" className={simulation === id ? "active" : ""} title={id ? `Só no cenário ${scenarioName(id)}, por cima da Base. A prévia passa a mostrar ele.` : "Vale em todos os cenários"} onClick={() => onSimulation?.(id)}>
+                                        {scenarioName(id)}
+                                    </button>
+                                ))}
+                            </div>
+                        </Prop>
+                        <Prop label="Motivo (opcional)">
                             <input className="fs-input" value={adjNote} placeholder="ex.: provisão 13º" onChange={e => setAdjNote(e.target.value)} />
                         </Prop>
                         <button type="button" className="fs-btn fs-btn-primary" disabled={parseNumber(adjValue) === undefined} onClick={() => applyAdjustment(row, col)}>
                             Aplicar
                         </button>
                         <div className="fs-hint" style={{ marginTop: 8 }}>
-                            Células ajustadas ficam com *. Esta mudança também atualiza:
+                            A célula fica com *. Também atualiza:
                         </div>
                         <ul className="fs-affects">
                             {affectedBy(row).map(id => (
@@ -1931,6 +2104,29 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                         </ul>
                     </>
                 )}
+                {sec("cel:nota", "Observação", () => (
+                    <textarea
+                        className="fs-input fs-note-input"
+                        rows={3}
+                        value={draft.notes.find(n => n.rowId === row.id && n.columnId === col.id)?.text ?? ""}
+                        placeholder="ex.: valor inclui multa de atraso do fornecedor X"
+                        onChange={e => setNote(row.id, col.id, e.target.value)}
+                    />
+                ), { hint: "aparece ao passar o mouse", changed: draft.notes.some(n => n.rowId === row.id && n.columnId === col.id) })}
+                {sec("cel:cor", "Cor só desta célula", () => (
+                    <>
+                        <Line label="Fundo">
+                            <ColorInput title="Fundo da célula" value={paintOf(row.id, col.id)?.background} fallback="#F2F2F2" onChange={v => patchCellPaint(row.id, col.id, { background: v })} />
+                        </Line>
+                        <Line label="Texto">
+                            <ColorInput title="Texto da célula" value={paintOf(row.id, col.id)?.color} fallback="#000000" onChange={v => patchCellPaint(row.id, col.id, { color: v })} />
+                        </Line>
+                        <label className="fs-check">
+                            <input type="checkbox" checked={!!paintOf(row.id, col.id)?.bold} onChange={e => patchCellPaint(row.id, col.id, { bold: e.target.checked ? true : undefined })} />
+                            Negrito
+                        </label>
+                    </>
+                ), { hint: "fundo, texto, negrito", changed: !!paintOf(row.id, col.id) })}
                 {rowAdjs.length ? (
                     <>
                         <div className="fs-props-sub fs-section-row">
@@ -1943,6 +2139,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             <div key={a.id} className="fs-list-item">
                                 <span className="fs-list-label" title={a.note ?? ""}>
                                     {colLabel(a.columnId)} · {kindLabel[a.kind]} {fmtAdj(a)}
+                                    {a.scenario ? ` · ${scenarioName(a.scenario)}` : ""}
                                     {a.note ? ` · ${a.note}` : ""}
                                 </span>
                                 <button type="button" className="fs-remove" title="Remover" onClick={() => removeAdjustments(x => x.id === a.id)}>
@@ -1958,6 +2155,20 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
 
 
     // ---- Tela de cálculo ----
+    const [adjCopied, setAdjCopied] = React.useState("");
+    /** Provisões em colunas separadas por tabulação: cola direto no Excel ou numa carga para o banco. */
+    const copyAdjustments = (): void => {
+        const clean = (t: string): string => t.replace(/[\t\r\n]+/g, " ").trim();
+        const kinds: Record<AdjustmentKind, string> = { add: "Provisão", set: "Valor fixo", pct: "Ajuste %" };
+        const lines = draft.adjustments.map(a =>
+            [rowsById.get(a.rowId)?.label ?? a.rowId, a.columnId.replace(/^d:/, ""), kinds[a.kind], a.value.toLocaleString("pt-BR", { useGrouping: false, maximumFractionDigits: 6 }), scenarioName(a.scenario), a.note ?? ""].map(clean).join("\t")
+        );
+        copyToClipboard(["Conta\tPeríodo\tTipo\tValor\tCenário\tMotivo", ...lines].join("\r\n")).then(ok => {
+            setAdjCopied(ok ? "Copiado, cole no Excel" : "O Power BI não permitiu copiar aqui");
+            window.setTimeout(() => setAdjCopied(""), 3500);
+        });
+    };
+
     const GRAND_TOTAL = "n:__grandtotal";
     const labelOfId = (id: string): string => rowsById.get(id)?.label ?? rowsById.get(id.replace(/^fx:/, ""))?.label ?? id.replace(/^n:/, "");
     const signed = (ids: string[], signs?: number[]): string =>
@@ -2131,7 +2342,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                             className="fs-calc-name"
                                             title="Abrir a linha"
                                             onClick={() => {
-                                                setCalcOpen(false);
+                                                setTab("sel");
                                                 setSelection({ type: "row", id: r.id });
                                             }}
                                         >
@@ -2223,466 +2434,386 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     };
 
     React.useLayoutEffect(() => {
-        const root = generalRef.current;
+        const root = generalRef.current?.querySelector<HTMLElement>("[data-group]");
         if (!root) return;
         const q = normText(cfgQuery);
-        const items = Array.from(root.querySelectorAll<HTMLElement>(".fs-prop, .fs-cfg-row, .fs-check, label"));
-        items.forEach(el => el.classList.toggle("fs-search-hidden", !!q && !normText(el.textContent ?? "").includes(q)));
-        root.querySelectorAll<HTMLElement>(".fs-howto, .fs-props-title, .fs-hint").forEach(el => el.classList.toggle("fs-search-hidden", !!q));
-        // Subtítulo fica se algum item até o próximo subtítulo ficou visível.
-        root.querySelectorAll<HTMLElement>(".fs-props-sub").forEach(sub => {
-            if (!q) return sub.classList.remove("fs-search-hidden");
-            let n = sub.nextElementSibling as HTMLElement | null;
-            let any = false;
-            while (n && !n.classList.contains("fs-props-sub")) {
-                const own = n.matches(".fs-prop, .fs-cfg-row, .fs-check, label") ? !n.classList.contains("fs-search-hidden") : !!n.querySelector(".fs-prop:not(.fs-search-hidden), .fs-cfg-row:not(.fs-search-hidden), label:not(.fs-search-hidden)");
-                if (own) any = true;
-                n = n.nextElementSibling as HTMLElement | null;
-            }
-            sub.classList.toggle("fs-search-hidden", !any);
+        const has = (el: Element): boolean => normText(el.textContent ?? "").includes(q);
+        let any = false;
+        root.querySelectorAll<HTMLElement>(".fs-sec").forEach(el => {
+            // Bateu o título da seção: mostra ela inteira. Senão, só as opções que batem.
+            const whole = has(el.querySelector(".fs-sec-head span") as Element);
+            let show = whole;
+            el.querySelectorAll<HTMLElement>(".fs-prop, .fs-check").forEach(it => {
+                const ok = whole || has(it);
+                it.classList.toggle("fs-search-hidden", !ok);
+                if (ok) show = true;
+            });
+            el.classList.toggle("fs-search-hidden", !show);
+            if (show) any = true;
         });
+        root.classList.toggle("fs-search-hidden", !any);
+        generalRef.current?.querySelector(".fs-search-none")?.classList.toggle("fs-search-hidden", any);
     });
 
+    /** Busca nas duas abas de uma vez. */
     const renderSearch = (): React.ReactNode => {
         const q = normText(cfgQuery);
-        const hits = settings
+        const hits = cards
             .map(c => ({ card: c, slices: c.slices.filter(sl => normText(sl.displayName).includes(q) || normText(c.displayName).includes(q)) }))
             .filter(x => x.slices.length);
-        const lookHit = ["barra", "moldura", "botoes", "botao", "fundo", "borda", "transparencia", "aparencia"].some(w => w.includes(q) || q.includes(w));
         return (
-            <div className="fs-search-results">
-                {lookHit ? (
-                    <button type="button" className="fs-btn fs-ap-btn" onClick={() => openCfgCard("__look")}>
-                        🎨 Barra e moldura do visual
-                    </button>
-                ) : null}
+            <div className="fs-search-results" ref={generalRef}>
+                <div className="fs-search-group" data-group>
+                    <div className="fs-search-card">Estilo</div>
+                    {renderStyle()}
+                </div>
+                {hits.length ? <div className="fs-search-card">Opções</div> : null}
                 {hits.map(({ card, slices }) => (
                     <div key={card.name}>
-                        <div className="fs-search-card">{card.displayName}</div>
+                        <div className="fs-props-sub">{card.displayName}</div>
                         {slices.map(sl => renderSetting(card, sl))}
                     </div>
                 ))}
-                <div ref={generalRef}>{renderEmptyProps()}</div>
-                {!hits.length && !lookHit ? <div className="fs-search-none">Nada no painel de formatação com "{cfgQuery}". Veja acima o que achamos nas opções da tabela.</div> : null}
+                {hits.length ? null : <div className="fs-search-none">Nenhuma opção com "{cfgQuery}". Tente outra palavra, como "negativos" ou "largura".</div>}
             </div>
         );
     };
 
-    const renderConfig = (): React.ReactNode => {
-        const card = settings.find(c => c.name === cfgTab);
+    const THEMES: [ThemeStyle, string][] = [["minimal", "Minimalista"], ["bw", "Cabeçalho escuro"], ["card", "Cartão"], ["statement", "Demonstrativo"]];
+
+    /** Código do estilo da tabela inteira (tema, cores, números, barra e moldura), para colar em outro relatório. */
+    const pasteLook = (): void => {
+        try {
+            const raw = JSON.parse((lookPaste ?? "").trim().replace(new RegExp(`^${LOOK_CODE}`), "")) as Record<string, unknown>;
+            if (!raw || typeof raw !== "object" || typeof raw.style !== "string") throw new Error("formato");
+            const theme = normalizeSpec({ theme: raw }).spec.theme;
+            update(s => (s.theme = theme));
+            setLookPaste(null);
+            setLookMsg({ kind: "ok", text: "Estilo aplicado. Confira e clique em Salvar." });
+        } catch {
+            setLookMsg({ kind: "err", text: "Código não reconhecido. Copie de novo no outro relatório." });
+        }
+    };
+
+    /** Aba Estilo: a tabela inteira. */
+    const renderStyle = (): React.ReactNode => {
+        const t = draft.theme;
+        const base = { ...DEFAULT_THEME, ...applyThemeStyle(t.style) };
+        const shapeNow = bar.shape ?? panelBar.shape;
+        const colorNow = bar.color ?? panelBar.color;
+        const frameBg = withTransparency(frame.background ?? "#FFFFFF", frame.backgroundTransparency ?? 0);
+        const diff = (...keys: (keyof FinancialSpec["theme"])[]): boolean => keys.some(k => JSON.stringify(t[k]) !== JSON.stringify(base[k]));
         return (
             <>
-                <div className="fs-cfg-tabs" role="tablist">
-                    <button type="button" role="tab" className={cfgTab === "__look" || !card ? "active" : ""} onClick={() => setCfgTab("__look")}>
-                        🎨 Barra e moldura
-                    </button>
-                    {settings.map(c => (
-                        <button key={c.name} type="button" role="tab" className={cfgTab === c.name ? "active" : ""} onClick={() => setCfgTab(c.name)}>
-                            {c.displayName}
+                <div className="fs-tab-note">Vale para a tabela inteira. Fica gravado ao clicar em <b>Salvar</b>.</div>
+                {sec("tema", "Tema", () => (
+                    <Prop label="Escolha um ponto de partida">
+                        <div className="fs-themes">
+                            {THEMES.map(([k, l]) => (
+                                <button key={k} type="button" className={`fs-theme-pick${t.style === k ? " active" : ""}`} aria-pressed={t.style === k} onClick={() => setTheme(applyThemeStyle(k))}>
+                                    <ThemeSample t={applyThemeStyle(k)} />
+                                    {l}
+                                </button>
+                            ))}
+                        </div>
+                    </Prop>
+                ), { open: true })}
+                {sec("num", "Números", () => (
+                    <>
+                        <Prop label="Moeda">
+                            <div className="fs-seg">
+                                {[["", "Nenhum"], ["R$ ", "R$"], ["US$ ", "US$"], ["€ ", "€"]].map(([v, l]) => (
+                                    <button key={l} type="button" className={(draft.theme.valuePrefix ?? "") === v ? "active" : ""} onClick={() => setTheme({ valuePrefix: v })}>
+                                        {l}
+                                    </button>
+                                ))}
+                            </div>
+                        </Prop>
+                        <Prop label="Casas decimais">
+                            <div className="fs-seg">
+                                {[-1, 0, 1, 2, 3].map(n => (
+                                    <button key={n} type="button" className={(draft.theme.valueDecimals ?? -1) === n ? "active" : ""} onClick={() => setTheme({ valueDecimals: n })}>
+                                        {n < 0 ? "Padrão" : n}
+                                    </button>
+                                ))}
+                            </div>
+                        </Prop>
+                        <Prop label="Negativos">
+                            <div className="fs-seg">
+                                <button type="button" className={draft.theme.negativeStyle !== "minus" ? "active" : ""} onClick={() => setTheme({ negativeStyle: "parens" })}>
+                                    (1.234)
+                                </button>
+                                <button type="button" className={draft.theme.negativeStyle === "minus" ? "active" : ""} onClick={() => setTheme({ negativeStyle: "minus" })}>
+                                    -1.234
+                                </button>
+                            </div>
+                        </Prop>
+                        <Prop label="Valores vazios">
+                            <div className="fs-seg">
+                                {([["blank", "Em branco"], ["dash", "-"], ["zero", "0"]] as const).map(([v, l]) => (
+                                    <button key={v} type="button" className={(draft.theme.blankStyle ?? "blank") === v ? "active" : ""} onClick={() => setTheme({ blankStyle: v })}>
+                                        {l}
+                                    </button>
+                                ))}
+                            </div>
+                        </Prop>
+                        <div className="fs-inline">
+                            <label className="fs-check">
+                                <input type="checkbox" checked={draft.theme.negativeRed !== false} onChange={e => setTheme({ negativeRed: e.target.checked })} />
+                                Negativos em vermelho
+                            </label>
+                            {draft.theme.negativeRed !== false ? (
+                                <ColorInput title="Cor dos negativos" value={(draft.theme.negativeColor || "#C0392B").toUpperCase() === "#C0392B" ? undefined : draft.theme.negativeColor} fallback="#C0392B" onChange={v => setTheme({ negativeColor: v ?? "#C0392B" })} />
+                            ) : null}
+                        </div>
+                    </>
+                ), { open: true, changed: diff("valuePrefix", "valueDecimals", "negativeStyle", "blankStyle", "negativeRed", "negativeColor") })}
+                {sec("letra", "Letra", () => (
+                    <>
+                        <Prop label="Fonte">
+                            <select
+                                className="fs-input"
+                                value={draft.theme.fontFamily || "Segoe UI"}
+                                style={{ fontFamily: draft.theme.fontFamily || "Segoe UI" }}
+                                onChange={e => setTheme({ fontFamily: e.target.value })}
+                            >
+                                {FONT_FAMILIES.map(f => (
+                                    <option key={f} value={f} style={{ fontFamily: f }}>
+                                        {f}
+                                    </option>
+                                ))}
+                            </select>
+                        </Prop>
+                        <Prop label={`Tamanho da fonte: ${draft.theme.fontSize}px`}>
+                            <input type="range" min={9} max={18} step={1} value={draft.theme.fontSize} onChange={e => setTheme({ fontSize: Number(e.target.value) })} />
+                        </Prop>
+                        <label className="fs-check">
+                            <input type="checkbox" checked={draft.theme.headerUppercase} onChange={e => setTheme({ headerUppercase: e.target.checked })} />
+                            Cabeçalho em caixa alta
+                        </label>
+                    </>
+                ), { hint: "fonte, tamanho", changed: diff("fontFamily", "fontSize", "headerUppercase") })}
+                {sec("linhas", "Linhas e espaço", () => (
+                    <>
+                        <Prop label="Linhas horizontais">
+                            <div className="fs-seg">
+                                {([["thin", "Finas"], ["zebra", "Zebrado"], ["none", "Nenhuma"]] as [HorizontalLines, string][]).map(([k, l]) => (
+                                    <button key={k} type="button" className={draft.theme.horizontalLines === k ? "active" : ""} onClick={() => setTheme({ horizontalLines: k })}>
+                                        {l}
+                                    </button>
+                                ))}
+                            </div>
+                        </Prop>
+                        <label className="fs-check">
+                            <input type="checkbox" checked={draft.theme.verticalLines} onChange={e => setTheme({ verticalLines: e.target.checked })} />
+                            Linhas verticais entre colunas
+                        </label>
+                        <Prop label={`Largura das colunas: ${draft.theme.columnWidth}px`}>
+                            <input type="range" min={60} max={240} step={4} value={draft.theme.columnWidth} onChange={e => setTheme({ columnWidth: Number(e.target.value) })} />
+                        </Prop>
+                        <Prop label={`Largura da coluna de contas: ${draft.theme.labelWidth}px`}>
+                            <input type="range" min={140} max={520} step={10} value={draft.theme.labelWidth} onChange={e => setTheme({ labelWidth: Number(e.target.value) })} />
+                        </Prop>
+                        <Prop label="Altura das linhas">
+                            <div className="fs-seg">
+                                {([["compact", "Compacta"], ["normal", "Normal"], ["comfortable", "Espaçosa"]] as [FinancialSpec["theme"]["density"], string][]).map(([k, l]) => (
+                                    <button key={k} type="button" className={draft.theme.density === k ? "active" : ""} onClick={() => setTheme({ density: k })}>
+                                        {l}
+                                    </button>
+                                ))}
+                            </div>
+                        </Prop>
+                    </>
+                ), { hint: "grade, larguras, altura", changed: diff("horizontalLines", "verticalLines", "columnWidth", "labelWidth", "density") })}
+                {sec("cores", "Cores da tabela", () => (
+                    <>
+                    <Line label="Texto">
+                        <ColorInput title="Texto" value={t.textColor.toLowerCase() === base.textColor.toLowerCase() ? undefined : t.textColor} fallback={base.textColor} onChange={v => setTheme({ textColor: v ?? base.textColor })} />
+                    </Line>
+                    <Line label="Fundo">
+                        <ColorInput title="Fundo" value={t.backgroundColor.toLowerCase() === base.backgroundColor.toLowerCase() ? undefined : t.backgroundColor} fallback={base.backgroundColor} onChange={v => setTheme({ backgroundColor: v ?? base.backgroundColor })} />
+                    </Line>
+                    <Line label="Fundo do cabeçalho">
+                        <ColorInput title="Fundo do cabeçalho" value={t.headerBackground.toLowerCase() === base.headerBackground.toLowerCase() ? undefined : t.headerBackground} fallback={base.headerBackground} onChange={v => setTheme({ headerBackground: v ?? base.headerBackground })} />
+                    </Line>
+                    <Line label="Texto do cabeçalho">
+                        <ColorInput title="Texto do cabeçalho" value={t.headerTextColor.toLowerCase() === base.headerTextColor.toLowerCase() ? undefined : t.headerTextColor} fallback={base.headerTextColor} onChange={v => setTheme({ headerTextColor: v ?? base.headerTextColor })} />
+                    </Line>
+                    <Line label="Fundo do Destaque">
+                        <ColorInput title="Fundo do Destaque" value={t.kpiBackground.toLowerCase() === base.kpiBackground.toLowerCase() ? undefined : t.kpiBackground} fallback={base.kpiBackground} onChange={v => setTheme({ kpiBackground: v ?? base.kpiBackground })} />
+                    </Line>
+                    <Line label="Linhas de Total">
+                        <ColorInput title="Linhas de Total" value={t.accentColor.toLowerCase() === base.accentColor.toLowerCase() ? undefined : t.accentColor} fallback={base.accentColor} onChange={v => setTheme({ accentColor: v ?? base.accentColor })} />
+                    </Line>
+                    <Line label="Linhas da grade">
+                        <ColorInput title="Linhas da grade" value={t.gridLineColor.toLowerCase() === base.gridLineColor.toLowerCase() ? undefined : t.gridLineColor} fallback={base.gridLineColor} onChange={v => setTheme({ gridLineColor: v ?? base.gridLineColor })} />
+                    </Line>
+                        <button type="button" className="fs-link" onClick={() => setTheme(applyThemeStyle(t.style))}>
+                            ↺ Voltar às cores do tema
                         </button>
-                    ))}
-                </div>
-                {card ? (
-                    <div className="fs-cfg">
-                        <div className="fs-props-title">{card.displayName}</div>
-                        <div className="fs-hint">As mesmas opções do painel de formatação. Mudam na hora e ficam salvas no relatório.</div>
-                        {card.slices.map(sl => renderSetting(card, sl))}
+                    </>
+                ), { hint: "texto, cabeçalho, totais", changed: diff("textColor", "backgroundColor", "headerBackground", "headerTextColor", "kpiBackground", "accentColor", "gridLineColor") })}
+                {sec("bar", "Barra de botões", () => (
+                    <div className="fs-ap">
+                        <div className="fs-ap-preview">
+                            <BarSample full cls={barClassName(draft.theme.bar, panelBar.color, panelBar.shape)} />
+                        </div>
+
+                        <Prop label="Cores prontas">
+                        <div className="fs-ap-grid">
+                            {BAR_COLOR_CHOICES.map(([k, l]) => (
+                                <button key={l} type="button" className={`fs-ap-card${bar.color === k ? " active" : ""}`} onClick={() => setBar({ color: k })}>
+                                    <BarSample cls={`fs-bar fs-color-${k ?? panelBar.color} fs-shape-${shapeNow}`} />
+                                    <span>{l}</span>
+                                </button>
+                            ))}
+                        </div>
+                        </Prop>
+
+                        <Prop label="Formato dos botões">
+                        <div className="fs-ap-grid">
+                            {BAR_SHAPE_CHOICES.map(([k, l]) => (
+                                <button key={l} type="button" className={`fs-ap-card${bar.shape === k ? " active" : ""}`} onClick={() => setBar({ shape: k })}>
+                                    <BarSample cls={`fs-bar fs-color-${colorNow} fs-shape-${k ?? panelBar.shape}`} />
+                                    <span>{l}</span>
+                                </button>
+                            ))}
+                        </div>
+                        </Prop>
+
+                        <div className="fs-props-sub">Cores da barra</div>
+                        <Prop label="Fundo da barra">
+                            <SwatchPicker title="Fundo da barra" value={bar.background} fallback="#FFFFFF" onChange={v => setBar({ background: v })} />
+                        </Prop>
+                        <Prop label="Transparência da barra">
+                            <Slider value={bar.backgroundTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setBar({ backgroundTransparency: v || undefined })} />
+                        </Prop>
+                        <Prop label="Fundo dos botões">
+                            <SwatchPicker title="Fundo dos botões" value={bar.buttonBackground} fallback="#FFFFFF" onChange={v => setBar({ buttonBackground: v })} />
+                        </Prop>
+                        <Prop label="Transparência dos botões">
+                            <Slider value={bar.buttonTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setBar({ buttonTransparency: v || undefined })} />
+                        </Prop>
+                        <Prop label="Texto dos botões">
+                            <SwatchPicker title="Texto dos botões" value={bar.buttonText} fallback="#444444" onChange={v => setBar({ buttonText: v })} />
+                        </Prop>
+                        <Prop label="Botão ligado: fundo">
+                            <SwatchPicker title="Fundo do botão ligado" value={bar.activeBackground} fallback="#111111" onChange={v => setBar({ activeBackground: v })} />
+                        </Prop>
+                        <Prop label="Botão ligado: texto">
+                            <SwatchPicker title="Texto do botão ligado" value={bar.activeText} fallback="#FFFFFF" onChange={v => setBar({ activeText: v })} />
+                        </Prop>
+
+                        <div className="fs-props-sub">Borda dos botões</div>
+                        <Prop label="Cor da borda">
+                            <SwatchPicker title="Cor da borda dos botões" value={bar.borderColor} fallback="#D0D0D0" onChange={v => setBar({ borderColor: v })} />
+                        </Prop>
+                        <Prop label="Espessura">
+                            <Slider value={bar.borderWidth ?? 1} min={0} max={4} unit="px" muted={bar.borderWidth === undefined} onChange={v => setBar({ borderWidth: v })} />
+                        </Prop>
+                        <Prop label="Arredondamento">
+                            <Slider value={bar.radius ?? 3} min={0} max={24} unit="px" muted={bar.radius === undefined} onChange={v => setBar({ radius: v })} />
+                        </Prop>
+                        {draft.theme.bar ? (
+                            <button type="button" className="fs-link" onClick={() => setBar(null)}>
+                                ↺ Voltar a barra ao padrão do painel
+                            </button>
+                        ) : null}
+
                     </div>
-                ) : (
-                    renderAppearance()
-                )}
+                ), { hint: "cores e formato", changed: !!t.bar })}
+                {sec("frame", "Fundo e borda do visual", () => (
+                    <div className="fs-ap">
+                        <div className="fs-ap-frame-preview">
+                            <div
+                                className="fs-ap-frame-box"
+                                style={{
+                                    background: frameBg,
+                                    border: frame.borderWidth ? `${frame.borderWidth}px solid ${frame.borderColor ?? "#D0D0D0"}` : "1px dashed #C9CBD0",
+                                    borderRadius: frame.radius ?? 0
+                                }}
+                            >
+                                <div className="fs-ap-frame-row" style={{ background: withTransparency(draft.theme.backgroundColor, frame.tableTransparency ?? 0) }}>
+                                    <span>Receita Líquida</span>
+                                    <b>1.409.883</b>
+                                </div>
+                                <div className="fs-ap-frame-row" style={{ background: withTransparency(draft.theme.backgroundColor, frame.tableTransparency ?? 0) }}>
+                                    <span>(-) Deduções</span>
+                                    <b>(84.432)</b>
+                                </div>
+                            </div>
+                        </div>
+                        <Prop label="Fundo do visual">
+                            <SwatchPicker title="Fundo do visual" value={frame.background} fallback="#FFFFFF" onChange={v => setFrame({ background: v })} />
+                        </Prop>
+                        <Prop label="Transparência do fundo">
+                            <Slider value={frame.backgroundTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setFrame({ backgroundTransparency: v || undefined })} />
+                        </Prop>
+                        <Prop label="Transparência da tabela">
+                            <Slider value={frame.tableTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setFrame({ tableTransparency: v || undefined })} />
+                        </Prop>
+                        <Prop label="Cor da borda">
+                            <SwatchPicker title="Cor da borda do visual" value={frame.borderColor} fallback="#D0D0D0" onChange={v => setFrame({ borderColor: v })} />
+                        </Prop>
+                        <Prop label="Espessura da borda">
+                            <Slider value={frame.borderWidth ?? 0} min={0} max={8} unit="px" onChange={v => setFrame({ borderWidth: v || undefined })} />
+                        </Prop>
+                        <Prop label="Cantos arredondados">
+                            <Slider value={frame.radius ?? 0} min={0} max={32} unit="px" onChange={v => setFrame({ radius: v || undefined })} />
+                        </Prop>
+                        {draft.theme.frame ? (
+                            <button type="button" className="fs-link" onClick={() => setFrame(null)}>
+                                ↺ Voltar fundo e borda ao padrão
+                            </button>
+                        ) : null}
+                    </div>
+                ), { hint: "moldura, transparência", changed: !!t.frame })}
+                {sec("levar", "Usar este estilo em outro relatório", () => (
+                    <>
+                        <div className="fs-hint">Copie o código aqui e cole nesta mesma seção do outro relatório. Leva tema, cores, números, letra, barra e moldura.</div>
+                        <div className="fs-inline">
+                            <button
+                                type="button"
+                                className="fs-btn"
+                                onClick={() => copyText(LOOK_CODE + JSON.stringify(t), null).then(ok => setLookMsg(ok ? { kind: "ok", text: "Estilo copiado." } : { kind: "err", text: "Não foi possível copiar aqui." }))}
+                            >
+                                Copiar estilo
+                            </button>
+                            <button type="button" className="fs-btn" onClick={() => { setLookMsg(null); setLookPaste(lookPaste === null ? "" : null); }}>
+                                Colar estilo
+                            </button>
+                        </div>
+                        {lookPaste !== null ? (
+                            <>
+                                <textarea className="fs-input fs-note-input" rows={3} autoFocus value={lookPaste} placeholder="Cole aqui o código copiado" onChange={e => setLookPaste(e.target.value)} />
+                                <button type="button" className="fs-btn fs-btn-primary" disabled={!lookPaste.trim()} onClick={pasteLook}>
+                                    Aplicar estilo
+                                </button>
+                            </>
+                        ) : null}
+                        {lookMsg ? <div className={`fs-msg fs-msg-${lookMsg.kind}`}>{lookMsg.text}</div> : null}
+                    </>
+                ))}
+                <button
+                    type="button"
+                    className="fs-link fs-clear"
+                    onClick={() =>
+                        setConfirm({
+                            title: "Voltar ao estilo padrão",
+                            body: "Tema, cores, números, letra, barra e moldura voltam ao preto e branco padrão. Linhas, fórmulas e provisões ficam como estão. Dá para desfazer.",
+                            label: "Voltar ao padrão",
+                            action: () => update(s => (s.theme = { ...DEFAULT_THEME }))
+                        })
+                    }
+                >
+                    ↺ Voltar tudo ao estilo padrão
+                </button>
             </>
         );
     };
 
-    const renderAppearance = (): React.ReactNode => {
-        const shapeNow = bar.shape ?? panelBar.shape;
-        const colorNow = bar.color ?? panelBar.color;
-        const frameBg = withTransparency(frame.background ?? "#FFFFFF", frame.backgroundTransparency ?? 0);
-        return (
-            <div className="fs-ap">
-                <div className="fs-props-title">🎨 Barra e moldura</div>
-                <div className="fs-hint">Ajuste os botões e a moldura do visual. As mudanças aparecem na hora; clique em Salvar para manter.</div>
-
-                <div className="fs-props-sub">Prévia da barra</div>
-                <div className="fs-ap-preview">
-                    <BarSample full cls={barClassName(draft.theme.bar, panelBar.color, panelBar.shape)} />
-                </div>
-
-                <div className="fs-props-sub">Cores prontas</div>
-                <div className="fs-ap-grid">
-                    {BAR_COLOR_CHOICES.map(([k, l]) => (
-                        <button key={l} type="button" className={`fs-ap-card${bar.color === k ? " active" : ""}`} onClick={() => setBar({ color: k })}>
-                            <BarSample cls={`fs-bar fs-color-${k ?? panelBar.color} fs-shape-${shapeNow}`} />
-                            <span>{l}</span>
-                        </button>
-                    ))}
-                </div>
-
-                <div className="fs-props-sub">Formato dos botões</div>
-                <div className="fs-ap-grid">
-                    {BAR_SHAPE_CHOICES.map(([k, l]) => (
-                        <button key={l} type="button" className={`fs-ap-card${bar.shape === k ? " active" : ""}`} onClick={() => setBar({ shape: k })}>
-                            <BarSample cls={`fs-bar fs-color-${colorNow} fs-shape-${k ?? panelBar.shape}`} />
-                            <span>{l}</span>
-                        </button>
-                    ))}
-                </div>
-
-                <div className="fs-props-sub">Cores da barra</div>
-                <Prop label="Fundo da barra">
-                    <SwatchPicker title="Fundo da barra" value={bar.background} fallback="#FFFFFF" onChange={v => setBar({ background: v })} />
-                </Prop>
-                <Prop label="Transparência da barra">
-                    <Slider value={bar.backgroundTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setBar({ backgroundTransparency: v || undefined })} />
-                </Prop>
-                <Prop label="Fundo dos botões">
-                    <SwatchPicker title="Fundo dos botões" value={bar.buttonBackground} fallback="#FFFFFF" onChange={v => setBar({ buttonBackground: v })} />
-                </Prop>
-                <Prop label="Transparência dos botões">
-                    <Slider value={bar.buttonTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setBar({ buttonTransparency: v || undefined })} />
-                </Prop>
-                <Prop label="Texto dos botões">
-                    <SwatchPicker title="Texto dos botões" value={bar.buttonText} fallback="#444444" onChange={v => setBar({ buttonText: v })} />
-                </Prop>
-                <Prop label="Botão ligado: fundo">
-                    <SwatchPicker title="Fundo do botão ligado" value={bar.activeBackground} fallback="#111111" onChange={v => setBar({ activeBackground: v })} />
-                </Prop>
-                <Prop label="Botão ligado: texto">
-                    <SwatchPicker title="Texto do botão ligado" value={bar.activeText} fallback="#FFFFFF" onChange={v => setBar({ activeText: v })} />
-                </Prop>
-
-                <div className="fs-props-sub">Borda dos botões</div>
-                <Prop label="Cor da borda">
-                    <SwatchPicker title="Cor da borda dos botões" value={bar.borderColor} fallback="#D0D0D0" onChange={v => setBar({ borderColor: v })} />
-                </Prop>
-                <Prop label="Espessura">
-                    <Slider value={bar.borderWidth ?? 1} min={0} max={4} unit="px" muted={bar.borderWidth === undefined} onChange={v => setBar({ borderWidth: v })} />
-                </Prop>
-                <Prop label="Arredondamento">
-                    <Slider value={bar.radius ?? 3} min={0} max={24} unit="px" muted={bar.radius === undefined} onChange={v => setBar({ radius: v })} />
-                </Prop>
-                {draft.theme.bar ? (
-                    <button type="button" className="fs-link" onClick={() => setBar(null)}>
-                        ↺ Voltar a barra ao padrão do painel
-                    </button>
-                ) : null}
-
-                <div className="fs-props-sub">Fundo e borda do visual</div>
-                <div className="fs-ap-frame-preview">
-                    <div
-                        className="fs-ap-frame-box"
-                        style={{
-                            background: frameBg,
-                            border: frame.borderWidth ? `${frame.borderWidth}px solid ${frame.borderColor ?? "#D0D0D0"}` : "1px dashed #C9CBD0",
-                            borderRadius: frame.radius ?? 0
-                        }}
-                    >
-                        <div className="fs-ap-frame-row" style={{ background: withTransparency(draft.theme.backgroundColor, frame.tableTransparency ?? 0) }}>
-                            <span>Receita Líquida</span>
-                            <b>1.409.883</b>
-                        </div>
-                        <div className="fs-ap-frame-row" style={{ background: withTransparency(draft.theme.backgroundColor, frame.tableTransparency ?? 0) }}>
-                            <span>(-) Deduções</span>
-                            <b>(84.432)</b>
-                        </div>
-                    </div>
-                </div>
-                <Prop label="Fundo do visual">
-                    <SwatchPicker title="Fundo do visual" value={frame.background} fallback="#FFFFFF" onChange={v => setFrame({ background: v })} />
-                </Prop>
-                <Prop label="Transparência do fundo">
-                    <Slider value={frame.backgroundTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setFrame({ backgroundTransparency: v || undefined })} />
-                </Prop>
-                <Prop label="Transparência da tabela">
-                    <Slider value={frame.tableTransparency ?? 0} min={0} max={100} step={5} unit="%" onChange={v => setFrame({ tableTransparency: v || undefined })} />
-                </Prop>
-                <Prop label="Cor da borda">
-                    <SwatchPicker title="Cor da borda do visual" value={frame.borderColor} fallback="#D0D0D0" onChange={v => setFrame({ borderColor: v })} />
-                </Prop>
-                <Prop label="Espessura da borda">
-                    <Slider value={frame.borderWidth ?? 0} min={0} max={8} unit="px" onChange={v => setFrame({ borderWidth: v || undefined })} />
-                </Prop>
-                <Prop label="Cantos arredondados">
-                    <Slider value={frame.radius ?? 0} min={0} max={32} unit="px" onChange={v => setFrame({ radius: v || undefined })} />
-                </Prop>
-                {draft.theme.frame ? (
-                    <button type="button" className="fs-link" onClick={() => setFrame(null)}>
-                        ↺ Voltar fundo e borda ao padrão
-                    </button>
-                ) : null}
-            </div>
-        );
-    };
-
-    const renderEmptyProps = (): React.ReactNode => (
+    const renderAdvanced = (): React.ReactNode => (
         <>
-            <details className="fs-tip">
-            <summary>💡 Como editar</summary>
-            {matrixEditor ? (
-                <ul className="fs-howto">
-                    <li><b>▾</b> no cabeçalho de cada coluna: renomear, ícone, ordenar, agrupar e <b>Personalizar coluna</b> (tipo, largura, cores e regras).</li>
-                    <li><b>⚙</b> na barra da tabela: título, linhas por página, busca por coluna, gráficos, total e exportar.</li>
-                    <li><b>Matriz · Degraus · Tabela</b> muda o formato; <b>Campos</b> escolhe níveis, colunas e a ordem.</li>
-                    <li>Clique na barra ou no rodapé da prévia para abrir as opções deles.</li>
-                    <li>Essas opções ficam salvas na hora. O tema abaixo vale ao clicar em <b>Salvar</b>.</li>
-                </ul>
-            ) : showBsPreview ? (
-                <ul className="fs-howto">
-                    <li><b>Clique</b> numa conta da prévia para editar nome, cores, letra e o <b>Lado no balanço</b>.</li>
-                    <li>Para fórmulas, provisões e observações por mês, troque para <b>Tabela</b> no topo.</li>
-                </ul>
-            ) : (
-                <ul className="fs-howto">
-                    <li><b>Clique</b> numa linha ou cabeçalho para editar.</li>
-                    <li><b>Botão direito</b> para inserir linha/coluna, ocultar ou excluir.</li>
-                    <li><b>Duplo clique</b> numa linha calculada abre a fórmula.</li>
-                    <li>Com a barra <b>fx</b> ativa, clique nas linhas para montar a conta.</li>
-                </ul>
-            )}
-            </details>
-            {draft.calculatedColumns.length ? (
-                <>
-                    <div className="fs-props-sub">Colunas calculadas</div>
-                    {draft.calculatedColumns.map(c => (
-                        <div key={c.id} className="fs-list-item" onClick={() => setSelection({ type: "column", id: c.id })}>
-                            <span className="fs-code">{c.code}</span>
-                            <span className="fs-list-label">{c.label}</span>
-                            <button
-                                type="button"
-                                className="fs-remove"
-                                title="Excluir"
-                                onClick={e => {
-                                    e.stopPropagation();
-                                    deleteColumn(c.id);
-                                }}
-                            >
-                                ×
-                            </button>
-                        </div>
-                    ))}
-                </>
-            ) : null}
-            {model.allColumns.some(c => c.style.hidden) ? (
-                <>
-                    <div className="fs-props-sub">Colunas ocultas</div>
-                    {model.allColumns
-                        .filter(c => c.style.hidden)
-                        .map(c => (
-                            <div key={c.id} className="fs-list-item">
-                                <span className="fs-list-label">{c.path.join(" › ")}</span>
-                                <button type="button" className="fs-link" onClick={() => patchColumnStyle(c.id, { hidden: undefined })}>
-                                    mostrar
-                                </button>
-                            </div>
-                        ))}
-                </>
-            ) : null}
-            {draft.notes.length ? (
-                <>
-                    <div className="fs-props-sub fs-section-row">
-                        <span>Observações ({draft.notes.length})</span>
-                        <button
-                            type="button"
-                            className="fs-link"
-                            onClick={() =>
-                                setConfirm({
-                                    title: "Remover observações",
-                                    body: "Remover todas as observações das células?",
-                                    label: "Remover",
-                                    action: () => update(s => (s.notes = []))
-                                })
-                            }
-                        >
-                            remover todas
-                        </button>
-                    </div>
-                    {draft.notes.map(n => (
-                        <div
-                            key={`${n.rowId}|${n.columnId}`}
-                            className="fs-list-item"
-                            onClick={() => model.columns.some(c => c.id === n.columnId) && setSelection({ type: "cell", rowId: n.rowId, colId: n.columnId })}
-                        >
-                            <span className="fs-list-label" title={n.text}>
-                                <b>{rowsById.get(n.rowId)?.label ?? n.rowId.replace(/^n:/, "")}</b> · {colLabel(n.columnId)}: {n.text}
-                            </span>
-                            <button
-                                type="button"
-                                className="fs-remove"
-                                title="Remover"
-                                onClick={e => {
-                                    e.stopPropagation();
-                                    setNote(n.rowId, n.columnId, "");
-                                }}
-                            >
-                                ×
-                            </button>
-                        </div>
-                    ))}
-                </>
-            ) : null}
-            {draft.adjustments.length ? (
-                <>
-                    <div className="fs-props-sub fs-section-row">
-                        <span>Provisões e valores modificados ({draft.adjustments.length})</span>
-                        <button
-                            type="button"
-                            className="fs-link"
-                            onClick={() =>
-                                setConfirm({
-                                    title: "Remover ajustes",
-                                    body: "Remover todas as provisões e valores modificados?",
-                                    label: "Remover",
-                                    action: () => removeAdjustments(() => true)
-                                })
-                            }
-                        >
-                            remover todos
-                        </button>
-                    </div>
-                    <div className="fs-hint">Clique numa célula de valor para provisionar ou modificar.</div>
-                </>
-            ) : matrixEditor || showBsPreview ? null : (
-                <div className="fs-hint" style={{ marginTop: 10 }}>
-                    <b>Provisionar ou escrever uma observação:</b> clique numa célula de valor.
-                </div>
-            )}
-            {(model.totalizers ?? []).length ? (
-                <>
-                    <div className="fs-props-sub">Totalizadores reconhecidos ({(model.totalizers ?? []).length})</div>
-                    <div className="fs-hint">Recebem automaticamente as provisões e valores modificados.</div>
-                    <ul className="fs-affects">
-                        {(model.totalizers ?? []).map(t => (
-                            <li key={t.id} title={t.sources.map(x => rowsById.get(x)?.label ?? x).join(t.kind === "sum" ? " + " : "")}>
-                                <b>{rowsById.get(t.id)?.label ?? t.id}</b>
-                                {" = "}
-                                {t.kind === "running"
-                                    ? `mês anterior + ${rowsById.get(t.sources[0])?.label ?? ""}`
-                                    : t.sources.map(x => rowsById.get(x)?.label ?? x).join(" + ")}
-                            </li>
-                        ))}
-                    </ul>
-                </>
-            ) : null}
-            <div className="fs-props-sub">Aparência da tabela</div>
-            <Prop label="Tema">
-                <div className="fs-seg">
-                    {([["minimal", "Minimalista"], ["bw", "Cabeçalho escuro"], ["statement", "Demonstrativo"], ["card", "Cartão"]] as [ThemeStyle, string][]).map(([k, l]) => (
-                        <button key={k} type="button" className={draft.theme.style === k ? "active" : ""} onClick={() => setTheme(applyThemeStyle(k))}>
-                            {l}
-                        </button>
-                    ))}
-                </div>
-            </Prop>
-            <Prop label="Linhas horizontais">
-                <div className="fs-seg">
-                    {([["thin", "Finas"], ["zebra", "Zebrado"], ["none", "Nenhuma"]] as [HorizontalLines, string][]).map(([k, l]) => (
-                        <button key={k} type="button" className={draft.theme.horizontalLines === k ? "active" : ""} onClick={() => setTheme({ horizontalLines: k })}>
-                            {l}
-                        </button>
-                    ))}
-                </div>
-            </Prop>
-            <label className="fs-check">
-                <input type="checkbox" checked={draft.theme.verticalLines} onChange={e => setTheme({ verticalLines: e.target.checked })} />
-                Linhas verticais entre colunas
-            </label>
-            <label className="fs-check">
-                <input type="checkbox" checked={draft.theme.headerUppercase} onChange={e => setTheme({ headerUppercase: e.target.checked })} />
-                Cabeçalho em caixa alta
-            </label>
-            <Prop label="Fonte">
-                <select
-                    className="fs-input"
-                    value={draft.theme.fontFamily || "Segoe UI"}
-                    style={{ fontFamily: draft.theme.fontFamily || "Segoe UI" }}
-                    onChange={e => setTheme({ fontFamily: e.target.value })}
-                >
-                    {FONT_FAMILIES.map(f => (
-                        <option key={f} value={f} style={{ fontFamily: f }}>
-                            {f}
-                        </option>
-                    ))}
-                </select>
-            </Prop>
-            <Prop label="Moeda / prefixo dos valores">
-                <div className="fs-seg">
-                    {[["", "Nenhum"], ["R$ ", "R$"], ["US$ ", "US$"], ["€ ", "€"]].map(([v, l]) => (
-                        <button key={l} type="button" className={(draft.theme.valuePrefix ?? "") === v ? "active" : ""} onClick={() => setTheme({ valuePrefix: v })}>
-                            {l}
-                        </button>
-                    ))}
-                </div>
-            </Prop>
-            <Prop label="Casas decimais dos valores">
-                <div className="fs-seg">
-                    {[-1, 0, 1, 2, 3].map(n => (
-                        <button key={n} type="button" className={(draft.theme.valueDecimals ?? -1) === n ? "active" : ""} onClick={() => setTheme({ valueDecimals: n })}>
-                            {n < 0 ? "Padrão" : n}
-                        </button>
-                    ))}
-                </div>
-            </Prop>
-            <Prop label="Negativos">
-                <div className="fs-seg">
-                    <button type="button" className={draft.theme.negativeStyle !== "minus" ? "active" : ""} onClick={() => setTheme({ negativeStyle: "parens" })}>
-                        (1.234)
-                    </button>
-                    <button type="button" className={draft.theme.negativeStyle === "minus" ? "active" : ""} onClick={() => setTheme({ negativeStyle: "minus" })}>
-                        -1.234
-                    </button>
-                </div>
-            </Prop>
-            <Prop label="Valores vazios">
-                <div className="fs-seg">
-                    {([["blank", "Em branco"], ["dash", "-"], ["zero", "0"]] as const).map(([v, l]) => (
-                        <button key={v} type="button" className={(draft.theme.blankStyle ?? "blank") === v ? "active" : ""} onClick={() => setTheme({ blankStyle: v })}>
-                            {l}
-                        </button>
-                    ))}
-                </div>
-            </Prop>
-            <div className="fs-inline">
-                <label className="fs-check">
-                    <input type="checkbox" checked={draft.theme.negativeRed !== false} onChange={e => setTheme({ negativeRed: e.target.checked })} />
-                    Negativos em vermelho
-                </label>
-                {draft.theme.negativeRed !== false ? (
-                    <ColorInput title="Cor dos negativos" value={draft.theme.negativeColor} fallback="#C0392B" onChange={v => setTheme({ negativeColor: v ?? "#C0392B" })} />
-                ) : null}
-            </div>
-            <Prop label="Cor das bordas">
-                <ColorInput title="Cor das bordas" value={draft.theme.gridLineColor} fallback="#EDEDED" onChange={v => setTheme({ gridLineColor: v ?? "#EDEDED" })} />
-            </Prop>
-            <Prop label={`Largura das colunas: ${draft.theme.columnWidth}px`}>
-                <input type="range" min={60} max={240} step={4} value={draft.theme.columnWidth} onChange={e => setTheme({ columnWidth: Number(e.target.value) })} />
-            </Prop>
-            <Prop label={`Largura da coluna de contas: ${draft.theme.labelWidth}px`}>
-                <input type="range" min={140} max={520} step={10} value={draft.theme.labelWidth} onChange={e => setTheme({ labelWidth: Number(e.target.value) })} />
-            </Prop>
-            <Prop label="Altura das linhas">
-                <div className="fs-seg">
-                    {([["compact", "Compacta"], ["normal", "Normal"], ["comfortable", "Espaçosa"]] as [FinancialSpec["theme"]["density"], string][]).map(([k, l]) => (
-                        <button key={k} type="button" className={draft.theme.density === k ? "active" : ""} onClick={() => setTheme({ density: k })}>
-                            {l}
-                        </button>
-                    ))}
-                </div>
-            </Prop>
-            <Prop label={`Tamanho da fonte: ${draft.theme.fontSize}px`}>
-                <input type="range" min={9} max={18} step={1} value={draft.theme.fontSize} onChange={e => setTheme({ fontSize: Number(e.target.value) })} />
-            </Prop>
-            <div className="fs-props-sub">Barra e moldura do visual</div>
-            <div className="fs-hint">Personalize separadamente os botões, o fundo e a borda do visual.</div>
-            <button type="button" className="fs-ap-open" onClick={() => setAppearanceOpen(true)}>
-                <span className="fs-ap-open-icon">🎨</span>
-                <span>
-                    <b>Personalizar barra e moldura</b>
-                    <small>Botões, cores, fundo, transparência e borda</small>
-                </span>
-            </button>
-
-            <div className="fs-props-sub">Outras opções</div>
             <label className="fs-check">
                 <input type="checkbox" checked={draft.masterDetail.enabled} onChange={e => update(s => (s.masterDetail.enabled = e.target.checked))} />
                 Detalhe ao clicar na linha (mini-gráfico)
@@ -2756,12 +2887,179 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         </>
     );
 
+    /** Aba Opções: o que aparece e como o relatório se comporta. */
+    const renderOptions = (): React.ReactNode => (
+        <>
+            <div className="fs-tab-note">O que aparece e como o relatório se comporta. <b>Muda e grava na hora.</b></div>
+            {cards.map(c => sec(`opt:${c.name}`, c.displayName, () => c.slices.map(sl => renderSetting(c, sl)), { hint: CARD_HINTS[c.name] }))}
+            {sec("adv", "Avançado", renderAdvanced, { hint: "detalhe, códigos, modelo JSON" })}
+        </>
+    );
+
+    /** Aba Seleção sem nada selecionado: por onde começar. */
+    const renderStart = (): React.ReactNode => {
+        const firstRow = model.rows.find(r => r.kind === "native" && r.hasValues);
+        const firstCol = model.columns.find(c => c.kind === "data" && !c.derived && !c.isSubtotal);
+        const go = (label: string, hint: string, action: () => void): React.ReactNode => (
+            <button key={label} type="button" className="fs-start" onClick={action}>
+                <b>{label}</b>
+                <small>{hint}</small>
+            </button>
+        );
+        return (
+            <>
+                <div className="fs-props-title">Clique na tabela para editar</div>
+                <div className="fs-hint">{matrixEditor ? "Ou comece por aqui:" : "Nome da conta, cabeçalho do mês ou um valor. Ou comece por aqui:"}</div>
+                <div className="fs-starts">
+                    {matrixEditor || showBsPreview ? null : (
+                        <>
+                            {go("Criar uma linha", "Com fórmula ou com valores digitados", () => insertRowAt("calculated", undefined, "below"))}
+                            {firstRow && firstCol ? go("Lançar uma provisão", "Escolha a célula, digite o valor e os meses", () => setSelection({ type: "cell", rowId: firstRow.id, colId: firstCol.id })) : null}
+                        </>
+                    )}
+                    {go("Mudar o estilo", "Tema, números, letra, cores e barra", () => setTab("style"))}
+                    {go("Escolher o que aparece", "Períodos, botões, totais e análises", () => setTab("opts"))}
+                </div>
+                {draft.calculatedColumns.length ? (
+                    <>
+                        <div className="fs-props-sub">Colunas calculadas</div>
+                        {draft.calculatedColumns.map(c => (
+                            <div key={c.id} className="fs-list-item" onClick={() => setSelection({ type: "column", id: c.id })}>
+                                <span className="fs-code">{c.code}</span>
+                                <span className="fs-list-label">{c.label}</span>
+                                <button
+                                    type="button"
+                                    className="fs-remove"
+                                    title="Excluir"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        deleteColumn(c.id);
+                                    }}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                        ))}
+                    </>
+                ) : null}
+                {model.allColumns.some(c => c.style.hidden) ? (
+                    <>
+                        <div className="fs-props-sub">Colunas ocultas</div>
+                        {model.allColumns
+                            .filter(c => c.style.hidden)
+                            .map(c => (
+                                <div key={c.id} className="fs-list-item">
+                                    <span className="fs-list-label">{c.path.join(" › ")}</span>
+                                    <button type="button" className="fs-link" onClick={() => patchColumnStyle(c.id, { hidden: undefined })}>
+                                        mostrar
+                                    </button>
+                                </div>
+                            ))}
+                    </>
+                ) : null}
+                {draft.notes.length ? (
+                    <>
+                        <div className="fs-props-sub fs-section-row">
+                            <span>Observações ({draft.notes.length})</span>
+                            <button
+                                type="button"
+                                className="fs-link"
+                                onClick={() =>
+                                    setConfirm({
+                                        title: "Remover observações",
+                                        body: "Remover todas as observações das células?",
+                                        label: "Remover",
+                                        action: () => update(s => (s.notes = []))
+                                    })
+                                }
+                            >
+                                remover todas
+                            </button>
+                        </div>
+                        {draft.notes.map(n => (
+                            <div
+                                key={`${n.rowId}|${n.columnId}`}
+                                className="fs-list-item"
+                                onClick={() => model.columns.some(c => c.id === n.columnId) && setSelection({ type: "cell", rowId: n.rowId, colId: n.columnId })}
+                            >
+                                <span className="fs-list-label" title={n.text}>
+                                    <b>{rowsById.get(n.rowId)?.label ?? n.rowId.replace(/^n:/, "")}</b> · {colLabel(n.columnId)}: {n.text}
+                                </span>
+                                <button
+                                    type="button"
+                                    className="fs-remove"
+                                    title="Remover"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        setNote(n.rowId, n.columnId, "");
+                                    }}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                        ))}
+                    </>
+                ) : null}
+                {draft.adjustments.length ? (
+                    <>
+                        <div className="fs-props-sub fs-section-row">
+                            <span>Provisões e valores modificados ({draft.adjustments.length})</span>
+                            <button
+                                type="button"
+                                className="fs-link"
+                                onClick={() =>
+                                    setConfirm({
+                                        title: "Remover ajustes",
+                                        body: "Remover todas as provisões e valores modificados?",
+                                        label: "Remover",
+                                        action: () => removeAdjustments(() => true)
+                                    })
+                                }
+                            >
+                                remover todos
+                            </button>
+                        </div>
+                        <div className="fs-hint">Clique numa célula de valor para provisionar ou modificar.</div>
+                        <button type="button" className="fs-btn" title="Conta, período, tipo, valor, cenário e motivo, em colunas para colar no Excel" onClick={copyAdjustments}>
+                            {adjCopied || "Copiar lista de provisões"}
+                        </button>
+                    </>
+                ) : null}
+                <details className="fs-tip">
+                <summary>Dicas e atalhos</summary>
+                {matrixEditor ? (
+                    <ul className="fs-howto">
+                        <li><b>▾</b> no cabeçalho de cada coluna: renomear, ícone, ordenar, agrupar e <b>Personalizar coluna</b> (tipo, largura, cores e regras).</li>
+                        <li><b>⚙</b> na barra da tabela: título, linhas por página, busca por coluna, gráficos, total e exportar.</li>
+                        <li><b>Matriz · Degraus · Tabela</b> muda o formato; <b>Campos</b> escolhe níveis, colunas e a ordem.</li>
+                        <li>Clique na barra ou no rodapé da prévia para abrir as opções deles.</li>
+                        <li>Essas opções ficam salvas na hora. O que está na aba <b>Estilo</b> vale ao clicar em <b>Salvar</b>.</li>
+                    </ul>
+                ) : showBsPreview ? (
+                    <ul className="fs-howto">
+                        <li><b>Clique</b> numa conta da prévia para editar nome, cores, letra e o <b>Lado no balanço</b>.</li>
+                        <li>Para fórmulas, provisões e observações por mês, troque para <b>Tabela</b> no topo.</li>
+                    </ul>
+                ) : (
+                    <ul className="fs-howto">
+                        <li><b>Clique</b> numa linha ou cabeçalho para editar.</li>
+                        <li><b>Botão direito</b> para inserir linha/coluna, ocultar ou excluir.</li>
+                        <li><b>Duplo clique</b> numa linha calculada abre a fórmula.</li>
+                        <li>Com a barra <b>fx</b> ativa, clique nas linhas para montar a conta.</li>
+                    </ul>
+                )}
+                </details>
+            </>
+        );
+    };
+
     // -----------------------------------------------------------------------
 
     const fxEnabled = editingFormula.editable;
+    const searching = !!cfgQuery.trim();
 
     return (
-        <div className="fs-studio fs-studio-light" ref={rootRef} onClick={() => menu && setMenu(null)}>
+        <div className="fs-studio fs-studio-light" ref={rootRef} onClick={() => { if (menu) setMenu(null); if (openMenu) setOpenMenu(null); }}>
             {specError ? (
                 <div className="fs-spec-error" role="alert" title={specError}>
                     <b>O modelo salvo neste visual não pôde ser lido</b> e a tabela abriu sem linhas criadas, fórmulas e provisões.
@@ -2777,38 +3075,13 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             <path d="M2 6h12M6 6v7.5" />
                         </svg>
                     </span>
-                    Editar tabela
+                    <span className="fs-sh-name">Editar tabela</span>
                     <span className={`fs-pill${dirty ? " warn" : " ok"}`}>
                         <i />
-                        {dirty ? "Não salvo" : "Salvo"}
+                        {dirty ? "Falta salvar" : "Salvo"}
                     </span>
                 </div>
                 <div className="fs-sh-actions">
-                    <button
-                        type="button"
-                        className={`fs-btn fs-ap-btn${appearanceOpen ? " active" : ""}`}
-                        title="Aparência e todas as opções do painel de formatação, em abas"
-                        onClick={() => {
-                            setAppearanceOpen(o => !o);
-                            setCalcOpen(false);
-                            setSelection(null);
-                            setMulti(null);
-                        }}
-                    >
-                        ⚙ Configurações
-                    </button>
-                    <button
-                        type="button"
-                        className={`fs-btn fs-ap-btn${calcOpen ? " active" : ""}`}
-                        title="Como cada linha é calculada: totais, fórmulas, contas e provisões"
-                        onClick={() => {
-                            setCalcOpen(o => !o);
-                            setCalcEdit(null);
-                            setAppearanceOpen(false);
-                        }}
-                    >
-                        🧮 Cálculo
-                    </button>
                     <select className="fs-input fs-input-sm" value={statementType} onChange={e => onStatementTypeChange(e.target.value as StatementType)} title="Tipo de tabela">
                         <option value="dre">Financeiro (DRE / DFC)</option>
                         <option value="balance">Balanço Patrimonial</option>
@@ -2875,9 +3148,9 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     </button>
                     {openMenu === "row" ? (
                         <div className="fs-dd-menu" onMouseLeave={() => setOpenMenu(null)}>
-                            <button type="button" onClick={() => { setOpenMenu(null); insertRowAt("calculated", selectedRow?.id, "below"); }}>Linha calculada</button>
-                            <button type="button" onClick={() => { setOpenMenu(null); insertRowAt("header", selectedRow?.id, "below"); }}>Título de seção</button>
-                            <button type="button" onClick={() => { setOpenMenu(null); insertRowAt("separator", selectedRow?.id, "below"); }}>Separador</button>
+                            <button type="button" onClick={() => { setOpenMenu(null); insertRowAt("calculated", selectedRow?.id, "below"); }}><b>Linha calculada</b><small>Com fórmula ou valores digitados</small></button>
+                            <button type="button" onClick={() => { setOpenMenu(null); insertRowAt("header", selectedRow?.id, "below"); }}><b>Título de seção</b><small>Texto que separa blocos</small></button>
+                            <button type="button" onClick={() => { setOpenMenu(null); insertRowAt("separator", selectedRow?.id, "below"); }}><b>Separador</b><small>Espaço em branco</small></button>
                         </div>
                     ) : null}
                 </div>
@@ -2887,10 +3160,10 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     </button>
                     {openMenu === "col" ? (
                         <div className="fs-dd-menu" onMouseLeave={() => setOpenMenu(null)}>
-                            <button type="button" onClick={() => { setOpenMenu(null); insertColumn("blank"); }}>Em branco (com fórmula)</button>
-                            <button type="button" onClick={() => { setOpenMenu(null); insertColumn("variance"); }}>Variação (A − B)</button>
-                            <button type="button" onClick={() => { setOpenMenu(null); insertColumn("variancePct"); }}>Variação %</button>
-                            <button type="button" onClick={() => { setOpenMenu(null); insertColumn("vertical"); }}>Análise vertical %</button>
+                            <button type="button" onClick={() => { setOpenMenu(null); insertColumn("blank"); }}><b>Coluna com fórmula</b><small>Você escreve a conta</small></button>
+                            <button type="button" onClick={() => { setOpenMenu(null); insertColumn("variance"); }}><b>Variação</b><small>Uma coluna menos a outra</small></button>
+                            <button type="button" onClick={() => { setOpenMenu(null); insertColumn("variancePct"); }}><b>Variação %</b><small>Diferença em percentual</small></button>
+                            <button type="button" onClick={() => { setOpenMenu(null); insertColumn("vertical"); }}><b>Análise vertical %</b><small>Peso de cada conta</small></button>
                         </div>
                     ) : null}
                 </div>
@@ -2937,7 +3210,54 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             YoY %
                         </button>
                     </div>
-                    {analysis.vertical || analysis.horizontal || analysis.yoy ? (
+                </div>
+                ) : null}
+                <div className="fs-dd">
+                    <button type="button" className="fs-btn" aria-expanded={openMenu === "view"} onClick={e => { e.stopPropagation(); setOpenMenu(openMenu === "view" ? null : "view"); }}>
+                        Exibição ▾
+                    </button>
+                    {openMenu === "view" ? (
+                        <div className="fs-dd-menu fs-view-menu" onClick={e => e.stopPropagation()}>
+                            <Prop label="Ordem dos períodos">
+                    <select className="fs-input fs-input-sm" value={columnOrder} onChange={e => onColumnOrderChange(e.target.value as ColumnOrder)}>
+                        <option value="yearsDesc">Ano recente primeiro (jan → dez)</option>
+                        <option value="allDesc">Mais recente primeiro (dez → jan)</option>
+                        <option value="chrono">Cronológica (antigo → recente)</option>
+                    </select>
+                            </Prop>
+                            {model.rows.some(r => r.hasChildren) ? (
+                                <Prop label="Ao abrir o relatório">
+                        <select
+                            className="fs-input fs-input-sm"
+                            title="Como o relatório abre (vale para quem vê)"
+                            value={openState}
+                            onChange={e => onOpenStateChange(e.target.value as OpenState)}
+                        >
+                            <option value="collapsed">Tudo fechado</option>
+                            <option value="expanded">Tudo aberto</option>
+                            <option value="level2">Aberto até o 2º nível</option>
+                            <option value="level3">Aberto até o 3º nível</option>
+                        </select>
+                                </Prop>
+                            ) : null}
+                            {levelNames.length > 1 ? (
+                                <Prop label="Mostrar contas até o nível">
+                        <div className="fs-seg">
+                            {levelNames.map((n, i) => (
+                                <button
+                                    key={i}
+                                    type="button"
+                                    className={(maxLevel === 0 ? levelNames.length : maxLevel) === i + 1 ? "active" : ""}
+                                    onClick={() => update(s => (s.maxLevel = i + 1 >= levelNames.length ? 0 : i + 1))}
+                                >
+                                    {n}
+                                </button>
+                            ))}
+                        </div>
+                                </Prop>
+                            ) : null}
+                            {statementType !== "matrix" && (analysis.vertical || analysis.horizontal || analysis.yoy) ? (
+                                <Prop label="Onde ficam AV / AH / YoY">
                         <div className="fs-seg">
                             <button type="button" className={analysis.display === "columns" ? "active" : ""} onClick={() => onAnalysisChange({ display: "columns" })}>
                                 Ao lado
@@ -2946,8 +3266,10 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 Abaixo
                             </button>
                         </div>
-                    ) : null}
-                    {analysis.vertical ? (
+                                </Prop>
+                            ) : null}
+                            {statementType !== "matrix" && analysis.vertical ? (
+                                <Prop label="AV calculada sobre">
                         <select
                             className="fs-input fs-input-sm"
                             title="Linha base da AV (100%)"
@@ -2968,36 +3290,10 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                     </option>
                                 ))}
                         </select>
-                    ) : null}
-                </div>
-                ) : null}
-                <div className="fs-levels">
-                    <span>Ordem</span>
-                    <select className="fs-input fs-input-sm" value={columnOrder} onChange={e => onColumnOrderChange(e.target.value as ColumnOrder)}>
-                        <option value="yearsDesc">Ano recente primeiro (jan → dez)</option>
-                        <option value="allDesc">Mais recente primeiro (dez → jan)</option>
-                        <option value="chrono">Cronológica (antigo → recente)</option>
-                    </select>
-                </div>
-                {levelNames.length > 1 ? (
-                    <div className="fs-levels">
-                        <span>Mostrar até</span>
-                        <div className="fs-seg">
-                            {levelNames.map((n, i) => (
-                                <button
-                                    key={i}
-                                    type="button"
-                                    className={(maxLevel === 0 ? levelNames.length : maxLevel) === i + 1 ? "active" : ""}
-                                    onClick={() => update(s => (s.maxLevel = i + 1 >= levelNames.length ? 0 : i + 1))}
-                                >
-                                    {n}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                ) : null}
-                {model.rows.some(r => r.hasChildren) ? (
-                    <div className="fs-levels">
+                                </Prop>
+                            ) : null}
+                            {model.rows.some(r => r.hasChildren) ? (
+                                <Prop label="Só aqui no editor">
                         <div className="fs-seg">
                             <button type="button" title="Fecha todas as contas aqui" onClick={() => setCollapsed(new Set(model.rows.filter(r => r.hasChildren).map(r => r.id)))}>
                                 ▸ Recolher tudo
@@ -3006,20 +3302,11 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                                 ▾ Expandir tudo
                             </button>
                         </div>
-                        <span>Ao abrir</span>
-                        <select
-                            className="fs-input fs-input-sm"
-                            title="Como o relatório abre (vale para quem vê)"
-                            value={openState}
-                            onChange={e => onOpenStateChange(e.target.value as OpenState)}
-                        >
-                            <option value="collapsed">Tudo fechado</option>
-                            <option value="expanded">Tudo aberto</option>
-                            <option value="level2">Aberto até o 2º nível</option>
-                            <option value="level3">Aberto até o 3º nível</option>
-                        </select>
-                    </div>
-                ) : null}
+                                </Prop>
+                            ) : null}
+                        </div>
+                    ) : null}
+                </div>
             </div>
 
             ) : null}
@@ -3224,32 +3511,50 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                     />
                 </div>
                 )}
-                <div className={`fs-props${appearanceOpen ? " fs-props-ap" : ""}`} ref={propsRef}>
-                    <div className="fs-props-search">
-                        <input
-                            value={cfgQuery}
-                            placeholder="🔍 Buscar opção (ex.: negativos, largura, totais)"
-                            onChange={e => setCfgQuery(e.target.value)}
-                            onKeyDown={e => e.key === "Escape" && setCfgQuery("")}
-                        />
-                        {cfgQuery ? (
-                            <button type="button" title="Limpar busca" onClick={() => setCfgQuery("")}>
-                                ×
-                            </button>
-                        ) : null}
+                <div className="fs-props" ref={propsRef}>
+                    <div className="fs-props-top">
+                        <div className="fs-tabs" role="tablist" aria-label="Painel de edição">
+                            {(
+                                [
+                                    ["sel", "Seleção", "O que está selecionado na tabela"],
+                                    ["style", "Estilo", "Aparência da tabela inteira"],
+                                    ["opts", "Opções", "O que aparece e como se comporta"],
+                                    ...(matrixEditor ? [] : [["calc", "Cálculo", "Como cada linha é calculada: totais, fórmulas, contas e provisões"]])
+                                ] as [PanelTab, string, string][]
+                            ).map(([k, l, h]) => (
+                                <button
+                                    key={k}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={tab === k && !searching}
+                                    className={tab === k && !searching ? "active" : ""}
+                                    title={h}
+                                    onClick={() => {
+                                        setTab(k);
+                                        setCfgQuery("");
+                                        setCalcEdit(null);
+                                    }}
+                                >
+                                    {l}
+                                </button>
+                            ))}
+                        </div>
+                        <div className="fs-props-search">
+                            <input
+                                value={cfgQuery}
+                                placeholder="⌕ Buscar opção (ex.: negativos, largura)"
+                                aria-label="Buscar opção"
+                                onChange={e => setCfgQuery(e.target.value)}
+                                onKeyDown={e => e.key === "Escape" && setCfgQuery("")}
+                            />
+                            {cfgQuery ? (
+                                <button type="button" title="Limpar busca" onClick={() => setCfgQuery("")}>
+                                    ×
+                                </button>
+                            ) : null}
+                        </div>
                     </div>
-                    {cfgQuery.trim() ? renderSearch() : null}
-                    {cfgQuery.trim() ? null : appearanceOpen ? (
-                        <button type="button" className="fs-props-home" onClick={() => setAppearanceOpen(false)}>
-                            ← ⚙ Geral
-                        </button>
-                    ) : null}
-                    {cfgQuery.trim() ? null : appearanceOpen ? renderConfig() : selection ? (
-                        <button type="button" className="fs-props-home" onClick={() => { setSelection(null); setMulti(null); }}>
-                            ← ⚙ Geral e Aparência
-                        </button>
-                    ) : null}
-                    {multiCount && !appearanceOpen && !cfgQuery.trim() ? (
+                    {multiCount && tab === "sel" && !searching ? (
                         <div className="fs-multi-banner">
                             <b>
                                 {multiCount} {multi?.type === "row" ? "linhas" : multi?.type === "column" ? "colunas" : "células"} selecionadas
@@ -3260,22 +3565,21 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
                             </button>
                         </div>
                     ) : null}
-                    {calcOpen && !cfgQuery.trim() ? (
-                        <button type="button" className="fs-props-home" onClick={() => setCalcOpen(false)}>
-                            ← fechar o cálculo
-                        </button>
-                    ) : null}
-                    {calcOpen && !cfgQuery.trim()
+                    {searching
+                        ? renderSearch()
+                        : tab === "style"
+                        ? renderStyle()
+                        : tab === "opts"
+                        ? renderOptions()
+                        : tab === "calc" && !matrixEditor
                         ? renderCalc()
-                        : appearanceOpen || cfgQuery.trim()
-                        ? null
                         : selectedCell && selectedCell.row && selectedCell.col
                         ? renderCellProps(selectedCell.row, selectedCell.col)
                         : selectedRow
                         ? renderRowProps(selectedRow)
                         : selectedColumn
                         ? renderColumnProps(selectedColumn)
-                        : renderEmptyProps()}
+                        : renderStart()}
                 </div>
             </div>
 

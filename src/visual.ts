@@ -10,7 +10,7 @@
 
 import powerbi from "powerbi-visuals-api";
 import { isTableDataView, tableToMatrix } from "./engine/tableToMatrix";
-import { SavedView, parseViews } from "./types/savedViews";
+import { SavedView, ViewMemory, parseMemory, parseViews } from "./types/savedViews";
 import * as React from "react";
 import { Root, createRoot } from "react-dom/client";
 import { FormattingSettingsService, formattingSettings } from "powerbi-visuals-utils-formattingmodel";
@@ -102,6 +102,10 @@ import ITooltipService = powerbi.extensibility.ITooltipService;
 import VisualTooltipDataItem = powerbi.extensibility.VisualTooltipDataItem;
 import DataView = powerbi.DataView;
 
+/** Identificador do tipo de filtro, como o Power BI espera (não é um endereço acessado). */
+// eslint-disable-next-line powerbi-visuals/no-http-string
+const FILTER_SCHEMA = "http://powerbi.com/product/schema#";
+
 export class Visual implements IVisual {
     private readonly host: IVisualHost;
     private readonly events: IVisualEventService;
@@ -128,6 +132,16 @@ export class Visual implements IVisual {
     private widthsText = "";
     private savedWidths: Record<string, number> | undefined = undefined;
     private savedViews: SavedView[] | null = null;
+    /** Tela lembrada (período, contas abertas, análises...). */
+    private memoryText = "";
+    /** Último texto que o Power BI mandou. */
+    private memoryHost = "";
+    private memory: ViewMemory | null = null;
+    /** Muda quando a tela lembrada vem de fora (indicador, desfazer, "voltar ao padrão"): remonta a tela com ela. */
+    private memoryEpoch = 0;
+    /** Textos que nós mesmos gravamos há pouco: quando o Power BI os devolve, não é mudança de fora. */
+    private memorySent: { text: string; at: number }[] = [];
+    private editorOpen = false;
     /** Caches para não recalcular a tabela inteira a cada clique/redimensionamento. */
     private themeKey = "";
     private themeCache: ReturnType<VisualFormattingSettingsModel["toTheme"]> | undefined;
@@ -232,6 +246,10 @@ export class Visual implements IVisual {
                     codeHierarchy: fs.codeHierarchy,
                     hideCodes: fs.hideCodes,
                     showGrandTotal: fs.showGrandTotal,
+                    highlightTotals: fs.highlightTotals,
+                    totalSkipsTotals: fs.matrixSkipTotals,
+                    projection: flags?.projection,
+                    simulation: flags?.simulation,
                     showColumnSubtotals: fs.showColumnSubtotals,
                     totalColumn:
                         flags?.totalColumn === undefined
@@ -307,6 +325,20 @@ export class Visual implements IVisual {
                     merge: [{ objectName: "financialSpec", selector: null as unknown as powerbi.data.Selector, properties: { viewsSpec: text } }]
                 });
                 this.render();
+            },
+            saveMemory: (text, epoch) => {
+                // Tela antiga sendo desmontada (chegou outra de fora): não grava por cima da nova.
+                if (epoch !== this.memoryEpoch || text === this.memoryText) return;
+                this.writeMemory(text);
+            },
+            resetMemory: () => {
+                this.writeMemory("");
+                this.memoryEpoch++;
+                this.render();
+            },
+            applyPageFilter: model => this.applyPageFilter(model),
+            editorState: open => {
+                this.editorOpen = open;
             },
             saveMatrix: config => {
                 const text = JSON.stringify(config);
@@ -527,7 +559,9 @@ export class Visual implements IVisual {
                 this.loadingMore = false;
                 if (incoming && DRILL_DISABLED && !this.fromTable()) this.autoExpand();
             }
-            if (this.dataView) {
+            // Sem dados novos (só redimensionar): os objetos em mãos são os antigos. Relê-los desfaria
+            // o que acabou de ser salvo e o Power BI ainda não devolveu.
+            if (this.dataView && incoming) {
                 this.formattingSettings = this.formattingSettingsService.populateFormattingSettingsModel(
                     VisualFormattingSettingsModel,
                     this.dataView
@@ -547,52 +581,7 @@ export class Visual implements IVisual {
 
             this.formattingSettings.applyVisibility();
 
-            const objects = this.dataView?.metadata?.objects;
-            const text = String((objects?.financialSpec?.spec as string | undefined) ?? "");
-            const wText = String((objects?.financialSpec?.widths as string | undefined) ?? "");
-            if (wText !== this.widthsText) {
-                this.widthsText = wText;
-                try {
-                    const w = wText ? JSON.parse(wText) : undefined;
-                    this.savedWidths = w && typeof w === "object" ? (w as Record<string, number>) : undefined;
-                } catch {
-                    this.savedWidths = undefined;
-                }
-            }
-            const vText = String((objects?.financialSpec?.viewsSpec as string | undefined) ?? "");
-            if (vText !== this.viewsText) {
-                this.viewsText = vText;
-                this.savedViews = parseViews(vText);
-            }
-            const mText = String((objects?.financialSpec?.matrixSpec as string | undefined) ?? "");
-            if (mText !== this.matrixText) {
-                this.matrixText = mText;
-                try {
-                    const parsed = mText ? (JSON.parse(mText) as Partial<MatrixConfig>) : {};
-                    this.matrixConfig = {
-                        ...DEFAULT_MATRIX_CONFIG,
-                        ...parsed,
-                        microCharts: Array.isArray(parsed.microCharts) ? parsed.microCharts : [],
-                        columns: parsed.columns && typeof parsed.columns === "object" ? parsed.columns : {},
-                        views: Array.isArray(parsed.views) ? parsed.views : []
-                    };
-                } catch {
-                    this.matrixConfig = { ...DEFAULT_MATRIX_CONFIG };
-                }
-            }
-            if (text !== this.specText) {
-                this.specText = text;
-                const parsed = parseSpecText(text);
-                this.spec = parsed.spec;
-                this.specError = parsed.errors.length && text.trim() ? parsed.errors.join("\n") : undefined;
-                if (this.specError) this.corruptSpecText = text;
-                if (parsed.errors.length) {
-                    this.host.displayWarningIcon(
-                        "Spec do Financial Studio inválida",
-                        parsed.errors.join("\n")
-                    );
-                }
-            }
+            if (incoming || !this.dataView) this.readObjects();
 
             this.canEdit = options.viewMode !== undefined && options.viewMode !== powerbi.ViewMode.View;
             this.onObject.update(options);
@@ -628,6 +617,160 @@ export class Visual implements IVisual {
                 )
             );
             this.events.renderingFailed(options, String(error));
+        }
+    }
+
+    private pageFilterText = "";
+    private pageFilterRead = false;
+    /**
+     * Filtro de período valendo para a página: manda ao Power BI os anos e meses visíveis, como uma
+     * segmentação de dados. model = colunas por mês do período escolhido; null = sem filtro.
+     * Devolve o motivo quando não dá para filtrar.
+     */
+    private applyPageFilter(model: ProcessedModel | null): string {
+        const send = (filter: object | null): void => {
+            const text = filter ? JSON.stringify(filter) : "";
+            // Filtro gravado de uma sessão anterior: também precisa ser tirado.
+            const saved = !this.pageFilterRead && !!(this.dataView?.metadata?.objects as Record<string, Record<string, unknown>> | undefined)?.general?.filter;
+            this.pageFilterRead = true;
+            if (text === this.pageFilterText && !(saved && !text)) return;
+            this.pageFilterText = text;
+            // 0 = merge, 1 = remove (const enum da API escrito à mão).
+            this.host.applyJsonFilter((filter ?? null) as unknown as powerbi.IFilter, "general", "filter", (filter ? 0 : 1) as unknown as powerbi.FilterAction);
+        };
+        try {
+            const levels = (this.dataView?.matrix?.columns?.levels ?? []).map(l => (l.sources ?? []).filter(s => !s.isMeasure)[0]).filter((s): s is powerbi.DataViewMetadataColumn => !!s);
+            const cols = model?.columns.filter(c => c.kind === "data" && !c.derived && !c.isSubtotal && !c.projected) ?? [];
+            if (!model || !cols.length || !levels.length) {
+                send(null);
+                return "";
+            }
+            const targets = levels.map(s => {
+                const name = String(s.queryName ?? "");
+                const e = s.expr as unknown as { ref?: string; source?: { entity?: string } } | undefined;
+                const dot = name.indexOf(".");
+                return { table: e?.source?.entity ?? name.slice(0, dot), column: e?.ref ?? name.slice(dot + 1), date: !!s.type?.dateTime, bad: /\.Variation\.|Hierarch|Hierarquia/i.test(name) || dot < 1 };
+            });
+            const paths = cols.flatMap(c => c.matrixNodeSets ?? (c.matrixNodes ? [c.matrixNodes] : []));
+            const n = paths.reduce((a, p) => Math.min(a, p.length), targets.length);
+            const use = targets.slice(0, n);
+            if (!n || use.some(t => t.bad)) {
+                send(null);
+                return "O filtro da página precisa de colunas de Ano e Mês (ou Data) de uma tabela calendário, não da hierarquia automática de datas.";
+            }
+            const at = ({ table, column }: { table: string; column: string }): object => ({ table, column });
+            const d = use.findIndex(t => t.date);
+            if (d >= 0) {
+                // Coluna de Data: do primeiro ao último dia do período.
+                const days = paths.map(p => p[d].value).map(v => (v instanceof Date ? v : new Date(String(v)))).filter(x => !isNaN(x.getTime())).sort((a, b) => a.getTime() - b.getTime());
+                if (!days.length) return "";
+                const months = Array.from(new Set(days.map(x => x.getFullYear() * 12 + x.getMonth()))).sort((a, b) => a - b);
+                if (months[months.length - 1] - months[0] + 1 !== months.length) {
+                    send(null);
+                    return "O filtro da página não aceita meses salteados quando a coluna é uma Data. Escolha meses seguidos.";
+                }
+                const first = new Date(Math.floor(months[0] / 12), months[0] % 12, 1);
+                const after = new Date(Math.floor(months[months.length - 1] / 12), (months[months.length - 1] % 12) + 1, 1);
+                send({
+                    $schema: FILTER_SCHEMA + "advanced",
+                    target: at(use[d]),
+                    logicalOperator: "And",
+                    conditions: [{ operator: "GreaterThanOrEqual", value: first.toJSON() }, { operator: "LessThan", value: after.toJSON() }],
+                    filterType: 0
+                });
+                return "";
+            }
+            const seen = new Set<string>();
+            const rows = paths.map(p => p.slice(0, n).map(x => x.value as string | number)).filter(v => {
+                const k = JSON.stringify(v);
+                return seen.has(k) ? false : !!seen.add(k);
+            });
+            send(
+                n === 1
+                    ? { $schema: FILTER_SCHEMA + "basic", target: at(use[0]), operator: "In", values: rows.map(r => r[0]), filterType: 1 }
+                    : { $schema: FILTER_SCHEMA + "tuple", target: use.map(at), operator: "In", values: rows.map(r => r.map(value => ({ value }))), filterType: 6 }
+            );
+            return "";
+        } catch {
+            return "O Power BI não aceitou o filtro da página neste ambiente.";
+        }
+    }
+
+    /** Lê o que está gravado no relatório: modelo, Matriz, visões, larguras e tela lembrada. */
+    private readObjects(): void {
+        const objects = this.dataView?.metadata?.objects;
+        const text = String((objects?.financialSpec?.spec as string | undefined) ?? "");
+        const wText = String((objects?.financialSpec?.widths as string | undefined) ?? "");
+        if (wText !== this.widthsText) {
+            this.widthsText = wText;
+            try {
+                const w = wText ? JSON.parse(wText) : undefined;
+                this.savedWidths = w && typeof w === "object" ? (w as Record<string, number>) : undefined;
+            } catch {
+                this.savedWidths = undefined;
+            }
+        }
+        const vText = String((objects?.financialSpec?.viewsSpec as string | undefined) ?? "");
+        if (vText !== this.viewsText) {
+            this.viewsText = vText;
+            this.savedViews = parseViews(vText);
+        }
+        const mText = String((objects?.financialSpec?.matrixSpec as string | undefined) ?? "");
+        if (mText !== this.matrixText) {
+            this.matrixText = mText;
+            try {
+                const parsed = mText ? (JSON.parse(mText) as Partial<MatrixConfig>) : {};
+                this.matrixConfig = {
+                    ...DEFAULT_MATRIX_CONFIG,
+                    ...parsed,
+                    microCharts: Array.isArray(parsed.microCharts) ? parsed.microCharts : [],
+                    columns: parsed.columns && typeof parsed.columns === "object" ? parsed.columns : {},
+                    views: Array.isArray(parsed.views) ? parsed.views : []
+                };
+            } catch {
+                this.matrixConfig = { ...DEFAULT_MATRIX_CONFIG };
+            }
+        }
+        if (text !== this.specText) {
+            this.specText = text;
+            const parsed = parseSpecText(text);
+            this.spec = parsed.spec;
+            this.specError = parsed.errors.length && text.trim() ? parsed.errors.join("\n") : undefined;
+            if (this.specError) this.corruptSpecText = text;
+            if (parsed.errors.length) {
+                this.host.displayWarningIcon(
+                    "Spec do Financial Studio inválida",
+                    parsed.errors.join("\n")
+                );
+            }
+        }
+        const memText = String((objects?.financialSpec?.viewMemory as string | undefined) ?? "");
+        // Só interessa quando o relatório mudou de verdade. Onde o Power BI não guarda o que o leitor
+        // faz, ele devolve sempre o mesmo texto antigo, e isso não pode apagar a tela atual.
+        if (memText !== this.memoryHost) {
+            this.memoryHost = memText;
+            const now = Date.now();
+            this.memorySent = this.memorySent.filter(x => now - x.at < 5000);
+            const ours = memText === this.memoryText || this.memorySent.some(x => x.text === memText);
+            // Com o editor aberto não remonta (perderia o rascunho); vale na próxima abertura.
+            if (!ours && !this.editorOpen) {
+                this.memoryText = memText;
+                this.memory = parseMemory(memText);
+                this.memoryEpoch++;
+            }
+        }
+    }
+
+    private writeMemory(text: string): void {
+        this.memorySent.push({ text: this.memoryText, at: Date.now() }, { text, at: Date.now() });
+        this.memoryText = text;
+        this.memory = parseMemory(text);
+        try {
+            this.host.persistProperties({
+                merge: [{ objectName: "financialSpec", selector: null as unknown as powerbi.data.Selector, properties: { viewMemory: text } }]
+            });
+        } catch {
+            // Visual já fechado: a última gravação continua valendo.
         }
     }
 
@@ -821,6 +964,13 @@ export class Visual implements IVisual {
             React.createElement(ReadySignal, { onReady: this.onReady },
             React.createElement(ErrorBoundary, { resetKey: this.dataVersion, details: this.canEdit },
             React.createElement(FinancialStudioApp, {
+                key: `m${this.memoryEpoch}`,
+                memory: this.formattingSettings.rememberView ? this.memory : null,
+                memoryEpoch: this.memoryEpoch,
+                rememberView: this.formattingSettings.rememberView,
+                pageFilter: this.formattingSettings.pageFilter,
+                cardAccounts: this.formattingSettings.cardAccounts,
+                matrixSkipTotals: this.formattingSettings.matrixSkipTotals,
                 // Modo Matriz: sem linhas calculadas nem estilos do Studio.
                 spec: this.currentSpec(financial),
                 matrixConfig: this.matrixConfig,
@@ -866,6 +1016,8 @@ export class Visual implements IVisual {
                     this.formattingSettings.totalsPosition,
                     this.formattingSettings.averageBase,
                     this.formattingSettings.showGrandTotal,
+                    this.formattingSettings.highlightTotals,
+                    this.formattingSettings.matrixSkipTotals,
                     this.formattingSettings.showColumnSubtotals,
                     this.formattingSettings.statementType,
                     this.formattingSettings.codeHierarchy,
@@ -1106,10 +1258,9 @@ export class Visual implements IVisual {
                 }
                 if (months > 1) items.push({ displayName: `Acumulado ${year} (${months} meses)`, value: fmt(ytd) });
             }
-            // Peso sobre a linha base da AV (a 1ª conta, normalmente a receita).
-            const baseName = this.formattingSettings.analysisOptions.verticalBase.trim().toLowerCase();
+            // Peso sobre a mesma linha base da AV % (Receita Líquida, Bruta ou a escolhida pelo nome).
             const base =
-                (baseName && model.rows.find(r => r.label.toLowerCase() === baseName || r.code.toLowerCase() === baseName)) ||
+                (model.avBase && model.rows.find(r => r.id === model.avBase?.id)) ||
                 model.rows.find(r => r.kind === "native" && r.depth === 0 && r.hasValues);
             const bv = base && ci >= 0 ? base.cells[ci]?.display : null;
             if (base && base.id !== row.id && typeof bv === "number" && bv !== 0) {

@@ -68,7 +68,7 @@ export interface PeriodUi {
 }
 export const DEFAULT_PERIOD_UI: PeriodUi = { control: "buttons", style: "segmented", presets: true };
 
-type PresetId = "ytd" | "thisYear" | "lastYear" | "thisMonth" | "lastMonth" | "lastQuarter" | "lastSemester";
+export type PresetId = "ytd" | "thisYear" | "lastYear" | "thisMonth" | "lastMonth" | "lastQuarter" | "lastSemester";
 
 const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
@@ -157,6 +157,23 @@ function presetRange(id: PresetId, periods: PeriodInfo[]): { from: number; to: n
         }
     }
     return null;
+}
+
+/**
+ * A escolha do usuário continua valendo com estes períodos? Atalhos são recalculados; seleção fixa
+ * vale enquanto os dados tiverem os anos (ou algum dos períodos). null = volta para o padrão.
+ */
+export function keepSelection(sel: PeriodSelection, periods: PeriodInfo[]): PeriodSelection | null {
+    if (sel.preset && PRESETS.some(p => p.id === sel.preset)) {
+        const r = presetSelection(sel.preset, periods);
+        return r && visibleKeys(periods, r)?.length ? r : null;
+    }
+    if (sel.keys) {
+        const have = new Set(periods.map(p => p.key));
+        return sel.keys.some(k => have.has(k)) ? sel : null;
+    }
+    const years = new Set(periods.map(p => p.year));
+    return sel.years.every(y => years.has(y)) ? sel : null;
 }
 
 function presetSelection(id: PresetId, periods: PeriodInfo[]): PeriodSelection | null {

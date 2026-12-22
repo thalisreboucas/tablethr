@@ -3,6 +3,7 @@
  */
 
 import {
+    AlertRule,
     CellPaint,
     CalculatedColumnDefinition,
     DEFAULT_FORMAT,
@@ -277,8 +278,15 @@ export function normalizeSpec(input: unknown): SpecValidation {
                 columnId: x.columnId as string,
                 kind: x.kind === "set" || x.kind === "pct" ? x.kind : "add",
                 value: x.value as number,
-                ...(typeof x.note === "string" && x.note ? { note: x.note } : {})
+                ...(typeof x.note === "string" && x.note ? { note: x.note } : {}),
+                ...(x.scenario === "opt" || x.scenario === "pes" ? { scenario: x.scenario } : {})
             }));
+    }
+    if (Array.isArray(input.alerts)) {
+        const alerts = input.alerts
+            .filter((x): x is Record<string, unknown> => isObject(x) && typeof x.rowId === "string" && typeof x.value === "number" && Number.isFinite(x.value) && ["lt", "gt", "avlt", "avgt", "var"].includes(str(x.op)))
+            .map((x, i) => ({ id: str(x.id, `al_${i}`), rowId: x.rowId as string, op: x.op as AlertRule["op"], value: x.value as number }));
+        if (alerts.length) spec.alerts = alerts;
     }
     if (typeof input.maxLevel === "number") spec.maxLevel = Math.max(0, Math.min(10, Math.trunc(input.maxLevel)));
 
@@ -300,6 +308,13 @@ export function parseSpecText(text: string): SpecValidation {
 
 export function serializeSpec(spec: FinancialSpec, pretty = false): string {
     return JSON.stringify(spec, null, pretty ? 2 : 0);
+}
+
+/** Texto para comparar modelos: a ordem dos campos não conta ("falta salvar" só quando algo mudou mesmo). */
+export function specKey(spec: FinancialSpec): string {
+    return JSON.stringify(spec, (_k, v: unknown) =>
+        isObject(v) && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v
+    );
 }
 
 export function cloneSpec(spec: FinancialSpec): FinancialSpec {

@@ -21,6 +21,10 @@ export interface BarButtons {
     adjustments: boolean;
     /** Balanço: botão Consolidado / Mês a mês. */
     balanceToggle?: boolean;
+    /** Financeiro: menu Análise (cartões, cascata, ponte, comparar, projeção, cenários). */
+    insights?: boolean;
+    /** Financeiro: buscar conta, esconder zeradas e pequenas. */
+    accounts?: boolean;
     save: boolean;
 }
 
@@ -43,6 +47,8 @@ export const ALL_BUTTONS: BarButtons = {
     exportBtn: true,
     adjustments: true,
     balanceToggle: true,
+    insights: true,
+    accounts: true,
     save: false,
 };
 

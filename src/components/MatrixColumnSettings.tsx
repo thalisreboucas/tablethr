@@ -272,7 +272,7 @@ export const MatrixColumnSettings: React.FC<MatrixColumnSettingsProps> = ({ colu
                             <input type="checkbox" checked={!!r.bold} onChange={e => patchRule(r.id, { bold: e.target.checked || undefined })} />N
                         </label>
                         <button type="button" className="mx-trash" onClick={() => setRules(rules.filter(x => x.id !== r.id))}>
-                            🗑
+                            ×
                         </button>
                     </div>
                 ))}
